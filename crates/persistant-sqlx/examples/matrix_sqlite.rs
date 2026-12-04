@@ -49,6 +49,8 @@ async fn run() {
         .into_iter()
         .map(|c| c.row)
         .collect();
+    // `kv.in_relational_transaction`: the operations on a transaction the caller owns.
+    rows.push(persistant_kv::tx_conformance::certify(&kv, &config, &env).await);
     // `text.index`: the text index over this kv.
     rows.push(
         persistant_kv::text_conformance::certify(&kv, kv.backend(), kv.version(), &config, &env)
@@ -95,6 +97,7 @@ async fn run() {
             .into_iter()
             .map(|c| c.row),
     );
+    rows.push(persistant_kv::tx_conformance::certify(&full, &config, &env).await);
     rows.push(
         persistant_kv::text_conformance::certify(
             &full,

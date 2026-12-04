@@ -14,6 +14,7 @@
 //! - [`index::Indexed`]: secondary-key lookup as a layer over `batch` and `ordered_scan_values` (leaf `kv.index`).
 //! - `text::TextIndex` (feature `text-index`): postings, document lengths and corpus totals over `batch` and `ordered_scan_values`; the consumer ranks (`docs/DESIGN-TEXT-INDEX.md`).
 //! - [`rate::RateWindow`]: a sliding-window limit and a token bucket over `compare_and_swap` (leaf `kv.rate_window`).
+//! - [`tx_conformance`]: `kv.in_relational_transaction`, the `*_in` methods of [`KvOnRelational`].
 //! - [`MemoryKv`]: a reference backend with injectable [`Defect`]s for known-bad controls.
 //! - [`choose`]: stage 4, "best backend for X": a ranked list with its evidence, from the contract,
 //!   a stated durability minimum and measurements in one environment; never a silent choice.
@@ -56,6 +57,7 @@ pub mod text_tokenizer;
 #[cfg(feature = "tracing")]
 mod traced;
 mod translate;
+pub mod tx_conformance;
 
 pub use backend::{
     BatchOp, BoundedProbe, KeyPage, KvBackend, KvError, ValuePage, count_prefix_paged,

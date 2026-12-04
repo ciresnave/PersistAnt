@@ -150,6 +150,6 @@ required-features = ["registry"]
 
 [dev-dependencies]
 # tests/capant_view.rs asks capant the questions the gate answers.
-capant = "0.1.0"
+capant = "0.1.15"
 tempfile = "3.27.0"
 tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros"] }
