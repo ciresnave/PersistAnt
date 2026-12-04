@@ -141,6 +141,27 @@ fn malformed(column: &str, ty: &str, why: String) -> RelError {
     RelError::Backend(format!("column {column:?} ({ty}): {why}"))
 }
 
+/// The error sqlx itself reports for a value its type cannot hold.
+fn column_decode(i: usize, why: String) -> RelError {
+    classify(sqlx::Error::ColumnDecode {
+        index: i.to_string(),
+        source: why.into(),
+    })
+}
+
+/// A date or time from its binary wire form, the only format a prepared query returns.
+fn temporal<T>(
+    i: usize,
+    raw: &sqlx::postgres::PgValueRef<'_>,
+    parse: impl Fn(&[u8]) -> Result<T, String>,
+) -> Result<T, RelError> {
+    if !matches!(raw.format(), sqlx::postgres::PgValueFormat::Binary) {
+        return Err(column_decode(i, "expected the binary format".to_string()));
+    }
+    let bytes = raw.as_bytes().map_err(decode_failed)?;
+    parse(bytes).map_err(|why| column_decode(i, why))
+}
+
 fn decode(row: &PgRow) -> Result<Row, RelError> {
     let mut values = Vec::with_capacity(row.columns().len());
     for (i, col) in row.columns().iter().enumerate() {
@@ -199,22 +220,14 @@ fn decode(row: &PgRow) -> Result<Row, RelError> {
                     _ => return Err(malformed(col.name(), &name, "unknown jsonb version".into())),
                 }
             }
-            "DATE" => Value::Text(decode::date_text(
-                row.try_get::<sqlx::types::chrono::NaiveDate, _>(i)
-                    .map_err(classify)?,
-            )),
-            "TIME" => Value::Text(decode::time_text(
-                row.try_get::<sqlx::types::chrono::NaiveTime, _>(i)
-                    .map_err(classify)?,
-            )),
-            "TIMESTAMP" => Value::Text(decode::naive_text(
-                row.try_get::<sqlx::types::chrono::NaiveDateTime, _>(i)
-                    .map_err(classify)?,
-            )),
-            "TIMESTAMPTZ" => Value::Text(decode::utc_text(
-                row.try_get::<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>, _>(i)
-                    .map_err(classify)?,
-            )),
+            "DATE" => Value::Text(decode::date_text(temporal(i, &raw, decode::pg_date)?)),
+            "TIME" => Value::Text(decode::time_text(temporal(i, &raw, decode::pg_time)?)),
+            "TIMESTAMP" => {
+                Value::Text(decode::naive_text(temporal(i, &raw, decode::pg_timestamp)?))
+            }
+            "TIMESTAMPTZ" => {
+                Value::Text(decode::utc_text(temporal(i, &raw, decode::pg_timestamp)?))
+            }
             other => {
                 return Err(RelError::Unsupported(format!(
                     "column {:?} has type {other}, which Value cannot carry; use PgBackend::pool",

@@ -36,7 +36,9 @@ where
             handle.block_on(async move {
                 let mut tx = db.begin(Isolation::ReadCommitted).await.unwrap();
                 for s in &c.setup {
-                    tx.execute(s, &[]).await.unwrap_or_else(|e| panic!("{s}: {e}"));
+                    tx.execute(s, &[])
+                        .await
+                        .unwrap_or_else(|e| panic!("{s}: {e}"));
                 }
                 let got = tx.query(&c.sql, &[]).await;
                 let _ = tx.rollback().await;
@@ -55,6 +57,26 @@ where
     lines
 }
 
+/// A decode error's wording after this point is whose parser refused the value, not what the
+/// caller gets: both are an error for the same column.
+fn kind(line: &str) -> &str {
+    line.find(DECODE_ERROR)
+        .map_or(line, |i| &line[..i + DECODE_ERROR.len()])
+}
+
+const DECODE_ERROR: &str = "error occurred while decoding column 0:";
+
+/// The one named difference from the chrono decoder (ROADMAP row 54): jiff's years end at 9999, so
+/// a later PostgreSQL year, which chrono printed, is now an error.
+fn expected(recorded: &str) -> String {
+    match recorded.split_once("=> Text(\"") {
+        Some((label, text)) if text.find('-').is_some_and(|i| i > 4) => {
+            format!("{label}=> ERR database: {DECODE_ERROR}")
+        }
+        _ => kind(recorded).to_string(),
+    }
+}
+
 fn compare(server: &str, lines: Vec<String>) {
     let path = format!(
         "{}/tests/data/temporal-{server}.txt",
@@ -71,7 +93,7 @@ fn compare(server: &str, lines: Vec<String>) {
     let differ: Vec<String> = got
         .lines()
         .zip(want.lines())
-        .filter(|(g, w)| g != w)
+        .filter(|(g, w)| kind(g) != expected(w))
         .map(|(g, w)| format!("recorded: {w}\n     got: {g}"))
         .collect();
     assert!(differ.is_empty(), "\n{}", differ.join("\n"));
@@ -149,9 +171,15 @@ async fn postgres() {
         for v in stamps {
             // A literal is read when the statement is prepared, and sqlx caches the statement: the
             // zone is part of the text so that each zone prepares its own.
-            cases.push(case(&[&set], format!("SELECT '{v}'::timestamptz /* {zone} */")));
+            cases.push(case(
+                &[&set],
+                format!("SELECT '{v}'::timestamptz /* {zone} */"),
+            ));
             // The same wall clock, without a zone: the session zone must not move it.
-            cases.push(case(&[&set], format!("SELECT '{v}'::timestamp /* {zone} */")));
+            cases.push(case(
+                &[&set],
+                format!("SELECT '{v}'::timestamp /* {zone} */"),
+            ));
         }
     }
     cases.push(case(&[], "SELECT '12:34:56+02'::timetz".to_string()));
@@ -193,10 +221,7 @@ async fn mysql_or_mariadb() {
                 "0000-01-01",
             ],
         ),
-        (
-            "DATETIME",
-            &["2026-10-17 12:34:56", "2026-10-17 00:00:00"],
-        ),
+        ("DATETIME", &["2026-10-17 12:34:56", "2026-10-17 00:00:00"]),
         (
             "DATETIME(6)",
             &[
@@ -220,7 +245,13 @@ async fn mysql_or_mariadb() {
         ),
         (
             "TIME",
-            &["00:00:00", "12:34:56", "838:59:59", "-838:59:59", "-00:00:01"],
+            &[
+                "00:00:00",
+                "12:34:56",
+                "838:59:59",
+                "-838:59:59",
+                "-00:00:01",
+            ],
         ),
         (
             "TIME(6)",

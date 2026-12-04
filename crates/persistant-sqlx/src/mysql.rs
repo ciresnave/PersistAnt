@@ -105,6 +105,17 @@ async fn require_utc_for_timestamp(
     )))
 }
 
+/// A date or time from its binary wire form. sqlx exposes the raw bytes only as a `&[u8]` decode.
+fn temporal(row: &MySqlRow, i: usize) -> Result<jiff::civil::DateTime, RelError> {
+    let bytes = row.try_get_unchecked::<&[u8], _>(i).map_err(classify)?;
+    crate::decode::mysql_datetime(bytes).map_err(|why| {
+        classify(sqlx::Error::ColumnDecode {
+            index: i.to_string(),
+            source: why.into(),
+        })
+    })
+}
+
 fn decode(row: &MySqlRow) -> Result<Row, RelError> {
     let mut values = Vec::with_capacity(row.len());
     for i in 0..row.len() {
@@ -150,18 +161,10 @@ fn decode(row: &MySqlRow) -> Result<Row, RelError> {
             "DECIMAL" | "ENUM" | "JSON" => {
                 Value::Text(row.try_get_unchecked::<String, _>(i).map_err(classify)?)
             }
-            "DATE" => Value::Text(crate::decode::date_text(
-                row.try_get::<sqlx::types::chrono::NaiveDate, _>(i)
-                    .map_err(classify)?,
-            )),
-            "DATETIME" => Value::Text(crate::decode::naive_text(
-                row.try_get::<sqlx::types::chrono::NaiveDateTime, _>(i)
-                    .map_err(classify)?,
-            )),
-            "TIMESTAMP" => Value::Text(crate::decode::utc_text(
-                row.try_get::<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>, _>(i)
-                    .map_err(classify)?,
-            )),
+            "DATE" => Value::Text(crate::decode::date_text(temporal(row, i)?.date())),
+            "DATETIME" => Value::Text(crate::decode::naive_text(temporal(row, i)?)),
+            // The session's `time_zone` is `+00:00` unless the caller changed it (sqlx sets it).
+            "TIMESTAMP" => Value::Text(crate::decode::utc_text(temporal(row, i)?)),
             "TIME" => Value::Text(crate::decode::mysql_time_text(
                 &row.try_get::<sqlx::mysql::types::MySqlTime, _>(i)
                     .map_err(classify)?,

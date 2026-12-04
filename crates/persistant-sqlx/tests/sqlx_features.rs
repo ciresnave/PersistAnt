@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A consumer that uses `chrono` must keep `sqlx::query!` returning chrono types.
+//! This crate must not choose the types a consumer's `sqlx::query!` returns: a consumer that wants
+//! chrono types enables sqlx's `chrono` feature itself.
 //!
 //! sqlx's macros return `time` types as soon as sqlx's `time` feature is on anywhere in the
 //! build, and cargo unifies features across the graph. 0.16.8 enabled `time` here, which turned
 //! every `query!` site of a chrono consumer (Humboldt: 39 of them) into a compile error. This
 //! reads the resolved feature set of sqlx for what a consumer builds (normal and build edges, no
-//! dev-dependencies, which enable `chrono` for the tests only) and refuses `time`.
+//! dev-dependencies, which may enable `chrono` for the tests) and refuses `time` and `chrono`.
 //!
-//! Mutation: put `"time"` back in the `sqlx` features of this crate's `Cargo.toml` and both tests
+//! Mutation: put `"time"` or `"chrono"` back in the `sqlx` features of this crate's `Cargo.toml` and both tests
 //! fail.
 
 use std::process::Command;
@@ -43,10 +44,13 @@ fn check(features: &[String]) {
         features.iter().any(|f| f == "postgres"),
         "feature list not read: {features:?}"
     );
-    assert!(
-        !features.iter().any(|f| f == "time"),
-        "persistant-sqlx enables sqlx's `time` feature, which breaks sqlx::query! for a chrono consumer: {features:?}"
-    );
+    // Cargo unifies features: either one here changes what a consumer's `sqlx::query!` returns.
+    for refused in ["time", "chrono"] {
+        assert!(
+            !features.iter().any(|f| f == refused),
+            "persistant-sqlx enables sqlx's `{refused}` feature: {features:?}"
+        );
+    }
 }
 
 #[test]
