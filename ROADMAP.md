@@ -243,7 +243,7 @@ Promised and present: capability declaration with refusal, atomic replace, typed
 
 | # | Gap | Evidence | Done when |
 |---|---|---|---|
-| 48 | `README` is behind the code: "Not yet" lists lock and expiry helpers and non-SQL migrations as absent although `ledger` and `retention` exist (row 19); the status line names only `fs` and `memory` | `README` against row 19 | the text matches the code |
+| 48 | `README` is behind the code: "Not yet" lists lock and expiry helpers and non-SQL migrations as absent although `ledger` and `retention` exist (row 19); the status line names only `fs` and `memory` | `README` against row 19 | the text matches the code. **Done** |
 | 49 | No error-behaviour guide: which errors a caller can retry, which refuse at open, what a stalled server does (MySQL on a full disk needs `Bounded`) | no such file in `docs/` | `docs/ERRORS.md`, each claim pointing at its test |
 | 50 | No upgrade guide: breaking releases are described only inside `CHANGELOG.md`; what happens to data written by an older version is not stated in one place | no file in `docs/` | `docs/UPGRADING.md`: per breaking minor, code change and stored-data compatibility |
 | 51 | No threat or security note: `SECURITY.md` says how to report, not what is and is not protected (TLS default, secrets in memory, file permissions, plaintext at rest, erasure limits) | `SECURITY.md` | a threat note with the limits already measured. **Built** (`SECURITY.md`, with row 56) |
