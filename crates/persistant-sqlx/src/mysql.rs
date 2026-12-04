@@ -99,7 +99,9 @@ async fn require_utc_for_timestamp(
         return Ok(());
     }
     Err(RelError::Unsupported(format!(
-        "a TIMESTAMP read under session time_zone {zone} cannot be given as UTC; set time_zone to          '+00:00', or select it as text with CAST(.. AS CHAR)"
+        "session time_zone is {zone}, not UTC: the server sends a TIMESTAMP as that zone's wall \
+         clock with no offset, so it cannot be given as UTC. Set time_zone to '+00:00' (drop the \
+         URL's timezone parameter or SET time_zone), or select it as text with CAST(.. AS CHAR)"
     )))
 }
 
