@@ -506,3 +506,13 @@ async fn the_migration_leaves_certify_on() {
             .unwrap();
     }
 }
+
+/// `kv.in_relational_transaction` on this server, with its controls.
+#[tokio::test]
+async fn kv_operations_join_the_callers_transaction() {
+    let Some(db) = backend().await else { return };
+    let _serial = SERVER.lock().await;
+    let kv = KvOnRelational::open(db).await.expect("open");
+    let row = persistant_kv::tx_conformance::certify(&kv, &Config::new(), &Config::new()).await;
+    assert!(row.enabled, "{:?} {}", row.reason, row.note);
+}

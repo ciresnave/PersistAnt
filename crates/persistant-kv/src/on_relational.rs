@@ -75,6 +75,51 @@ fn err(e: RelError) -> KvError {
     }
 }
 
+fn key_value(key: &str) -> Value {
+    Value::Bytes(key.as_bytes().to_vec())
+}
+
+const DELETE_SQL: &str = "DELETE FROM persistant_kv WHERE k = $1";
+
+fn get_sql() -> String {
+    format!(
+        "SELECT v FROM persistant_kv WHERE k = $1 \
+         AND (expires_ms IS NULL OR expires_ms > {NOW})"
+    )
+}
+
+fn put_sql() -> String {
+    format!(
+        "INSERT INTO persistant_kv (k, v, expires_ms) \
+         VALUES ($1, $2, CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END) \
+         ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, expires_ms = EXCLUDED.expires_ms"
+    )
+}
+
+/// Inserts, or reclaims an expired row; a live row makes the `DO UPDATE`'s `WHERE` false, so no row
+/// is affected. Not for MySQL and MariaDB (see `claim_two_step`).
+fn put_if_absent_sql() -> String {
+    format!(
+        "{put} WHERE persistant_kv.expires_ms IS NOT NULL AND persistant_kv.expires_ms <= {NOW}",
+        put = put_sql()
+    )
+}
+
+fn compare_and_swap_sql() -> String {
+    format!(
+        "UPDATE persistant_kv \
+         SET v = $3, expires_ms = CASE WHEN $4 < 0 THEN NULL ELSE {NOW} + $4 END \
+         WHERE k = $1 AND v = $2 AND (expires_ms IS NULL OR expires_ms > {NOW})"
+    )
+}
+
+fn compare_and_delete_sql() -> String {
+    format!(
+        "DELETE FROM persistant_kv \
+         WHERE k = $1 AND v = $2 AND (expires_ms IS NULL OR expires_ms > {NOW})"
+    )
+}
+
 fn ttl_ms(ttl: Option<Duration>) -> Value {
     // -1: no expiry. A zero or sub-millisecond ttl is one millisecond, as in `KvOnBlob`.
     Value::Int(ttl.map_or(-1, |d| {
@@ -417,6 +462,111 @@ impl<R: RelationalBackend> KvOnRelational<R> {
         }
     }
 
+    /// [`KvBackend::get`] inside the caller's transaction (`kv.in_relational_transaction`): it sees
+    /// the transaction's own writes.
+    ///
+    /// The `*_in` methods (leaf `kv.in_relational_transaction`, [`crate::tx_conformance`]) run on a
+    /// transaction the caller began on [`backend_handle`](Self::backend_handle), so the program's own
+    /// rows and these keys commit or roll back together. Nothing can check that the transaction came
+    /// from this database: one from another pool of the same type writes to that one. They never
+    /// commit, roll back or retry. An error is returned unchanged, so a deadlock or serialisation
+    /// victim ([`RelError::Deadlock`], [`RelError::Serialization`]) is the caller's to retry as a
+    /// whole transaction; on PostgreSQL a failed statement leaves the transaction able only to roll
+    /// back. They do not take the lock `batch` takes. The contract is certified at
+    /// [`Isolation::ReadCommitted`]; stronger levels are unverified. Expiry is judged by the server's
+    /// clock as of each statement.
+    pub async fn get_in(&self, tx: &mut R::Tx<'_>, key: &str) -> Result<Option<Vec<u8>>, RelError> {
+        let rows = self.tx_qry(tx, &get_sql(), &[key_value(key)]).await?;
+        Ok(rows.first().and_then(|r| r.bytes(0)).map(<[u8]>::to_vec))
+    }
+
+    /// [`KvBackend::put`] inside the caller's transaction; see [`get_in`](Self::get_in).
+    pub async fn put_in(
+        &self,
+        tx: &mut R::Tx<'_>,
+        key: &str,
+        value: Vec<u8>,
+        ttl: Option<Duration>,
+    ) -> Result<(), RelError> {
+        self.tx_exec(
+            tx,
+            &put_sql(),
+            &[key_value(key), Value::Bytes(value), ttl_ms(ttl)],
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// [`KvBackend::delete`] inside the caller's transaction; see [`get_in`](Self::get_in).
+    pub async fn delete_in(&self, tx: &mut R::Tx<'_>, key: &str) -> Result<(), RelError> {
+        self.tx_exec(tx, DELETE_SQL, &[key_value(key)]).await?;
+        Ok(())
+    }
+
+    /// [`KvBackend::put_if_absent`] inside the caller's transaction; see [`get_in`](Self::get_in).
+    pub async fn put_if_absent_in(
+        &self,
+        tx: &mut R::Tx<'_>,
+        key: &str,
+        value: Vec<u8>,
+        ttl: Option<Duration>,
+    ) -> Result<bool, RelError> {
+        if matches!(self.tr.dialect(), Dialect::MySql | Dialect::MariaDb) {
+            return self.claim_two_step(tx, key, &value, ttl).await;
+        }
+        let n = self
+            .tx_exec(
+                tx,
+                &put_if_absent_sql(),
+                &[key_value(key), Value::Bytes(value), ttl_ms(ttl)],
+            )
+            .await?;
+        Ok(n == 1)
+    }
+
+    /// [`KvBackend::compare_and_swap`] inside the caller's transaction; see
+    /// [`get_in`](Self::get_in).
+    pub async fn compare_and_swap_in(
+        &self,
+        tx: &mut R::Tx<'_>,
+        key: &str,
+        expected: &[u8],
+        new: Vec<u8>,
+        ttl: Option<Duration>,
+    ) -> Result<bool, RelError> {
+        let n = self
+            .tx_exec(
+                tx,
+                &compare_and_swap_sql(),
+                &[
+                    key_value(key),
+                    Value::Bytes(expected.to_vec()),
+                    Value::Bytes(new),
+                    ttl_ms(ttl),
+                ],
+            )
+            .await?;
+        Ok(n == 1)
+    }
+
+    /// [`KvBackend::compare_and_delete`] inside the caller's transaction; see
+    /// [`get_in`](Self::get_in).
+    pub async fn compare_and_delete_in(
+        &self,
+        tx: &mut R::Tx<'_>,
+        key: &str,
+        expected: &[u8],
+    ) -> Result<bool, RelError> {
+        let n = self
+            .tx_exec(
+                tx,
+                &compare_and_delete_sql(),
+                &[key_value(key), Value::Bytes(expected.to_vec())],
+            )
+            .await?;
+        Ok(n == 1)
+    }
+
     /// How many batches were aborted by the server (deadlock or serialisation victim) and run again since this
     /// store was opened. Zero is the plan; `bench/pg-store-lock-design.md` tests that it stays zero.
     pub fn batch_retries(&self) -> u64 {
@@ -553,31 +703,14 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
     }
 
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
-        let rows = self
-            .qry(
-                &format!(
-                    "SELECT v FROM persistant_kv WHERE k = $1 \
-                     AND (expires_ms IS NULL OR expires_ms > {NOW})"
-                ),
-                &[Value::Bytes(key.as_bytes().to_vec())],
-            )
-            .await
-            .map_err(err)?;
+        let rows = self.qry(&get_sql(), &[key_value(key)]).await.map_err(err)?;
         Ok(rows.first().and_then(|r| r.bytes(0)).map(<[u8]>::to_vec))
     }
 
     async fn put(&self, key: &str, value: Vec<u8>, ttl: Option<Duration>) -> Result<(), KvError> {
         self.exec(
-            &format!(
-                "INSERT INTO persistant_kv (k, v, expires_ms) \
-                     VALUES ($1, $2, CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END) \
-                     ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, expires_ms = EXCLUDED.expires_ms"
-            ),
-            &[
-                Value::Bytes(key.as_bytes().to_vec()),
-                Value::Bytes(value),
-                ttl_ms(ttl),
-            ],
+            &put_sql(),
+            &[key_value(key), Value::Bytes(value), ttl_ms(ttl)],
         )
         .await
         .map_err(err)?;
@@ -585,12 +718,9 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
     }
 
     async fn delete(&self, key: &str) -> Result<(), KvError> {
-        self.exec(
-            "DELETE FROM persistant_kv WHERE k = $1",
-            &[Value::Bytes(key.as_bytes().to_vec())],
-        )
-        .await
-        .map_err(err)?;
+        self.exec(DELETE_SQL, &[key_value(key)])
+            .await
+            .map_err(err)?;
         Ok(())
     }
 
@@ -623,21 +753,11 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
             tx.commit().await.map_err(err)?;
             return Ok(won);
         }
-        // Inserts, or reclaims an expired row; a live row makes the DO UPDATE's WHERE false, so
-        // no row is affected. Concurrent callers serialise on the row.
+        // One statement; concurrent callers serialise on the row.
         let n = self
             .exec(
-                &format!(
-                    "INSERT INTO persistant_kv (k, v, expires_ms) \
-                     VALUES ($1, $2, CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END) \
-                     ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, expires_ms = EXCLUDED.expires_ms \
-                     WHERE persistant_kv.expires_ms IS NOT NULL AND persistant_kv.expires_ms <= {NOW}"
-                ),
-                &[
-                    Value::Bytes(key.as_bytes().to_vec()),
-                    Value::Bytes(value),
-                    ttl_ms(ttl),
-                ],
+                &put_if_absent_sql(),
+                &[key_value(key), Value::Bytes(value), ttl_ms(ttl)],
             )
             .await
             .map_err(err)?;
@@ -653,13 +773,9 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
     ) -> Result<bool, KvError> {
         let n = self
             .exec(
-                &format!(
-                    "UPDATE persistant_kv \
-                     SET v = $3, expires_ms = CASE WHEN $4 < 0 THEN NULL ELSE {NOW} + $4 END \
-                     WHERE k = $1 AND v = $2 AND (expires_ms IS NULL OR expires_ms > {NOW})"
-                ),
+                &compare_and_swap_sql(),
                 &[
-                    Value::Bytes(key.as_bytes().to_vec()),
+                    key_value(key),
                     Value::Bytes(expected.to_vec()),
                     Value::Bytes(new),
                     ttl_ms(ttl),
@@ -673,14 +789,8 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
     async fn compare_and_delete(&self, key: &str, expected: &[u8]) -> Result<bool, KvError> {
         let n = self
             .exec(
-                &format!(
-                    "DELETE FROM persistant_kv \
-                     WHERE k = $1 AND v = $2 AND (expires_ms IS NULL OR expires_ms > {NOW})"
-                ),
-                &[
-                    Value::Bytes(key.as_bytes().to_vec()),
-                    Value::Bytes(expected.to_vec()),
-                ],
+                &compare_and_delete_sql(),
+                &[key_value(key), Value::Bytes(expected.to_vec())],
             )
             .await
             .map_err(err)?;

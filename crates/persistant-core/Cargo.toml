@@ -11,7 +11,7 @@ keywords = ["storage", "persistence", "capabilities", "conformance"]
 categories = ["development-tools::testing", "database-implementations"]
 
 [dependencies]
-capant = "0.1.0"
+capant = "0.1.15"
 
 # Owner-only files on Windows (src/owner_only_win.rs): the Win32 security API.
 [target.'cfg(windows)'.dependencies]

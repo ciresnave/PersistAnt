@@ -139,6 +139,10 @@ pub const SEED: &[(&str, &str)] = &[
         "a live value equal to the expected one is removed for exactly one of any number of concurrent callers; any other value is left alone",
     ),
     (
+        "kv.in_relational_transaction",
+        "get, put, delete, put_if_absent, compare_and_swap and compare_and_delete run inside the caller's relational transaction: it sees its own writes, another connection sees none until commit, and a rollback or a drop without commit leaves nothing; not a claim about isolation above read committed, or about a transaction begun on another database",
+    ),
+    (
         "kv.index",
         "a record and its secondary index entries are written, replaced and removed in one batch, so a lookup by index entry finds exactly the records that exist, a replace expecting a stale value changes nothing, and of concurrent replaces of one value exactly one wins and leaves its own entries",
     ),
