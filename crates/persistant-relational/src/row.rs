@@ -8,8 +8,9 @@
 //! The types are the intersection the engines share, and each is a documented loss against the
 //! engine's own (`docs/DECODER-AUDIT.md`): `i64` and `i32` (an integer column of any width), `f64`,
 //! `bool` (a boolean, or an integer 0 or 1: MySQL has no other), `String`, `Vec<u8>`, and `Option` of
-//! any of them for a column that can be NULL. With the features `uuid`, `chrono` and `json`, also
-//! `uuid::Uuid`, `chrono::{DateTime<Utc>, NaiveDateTime, NaiveDate, NaiveTime}` and `serde_json::Value`,
+//! any of them for a column that can be NULL. With the features `uuid`, `chrono`, `jiff` and `json`, also
+//! `uuid::Uuid`, `chrono::{DateTime<Utc>, NaiveDateTime, NaiveDate, NaiveTime}` (deprecated), with `jiff` the
+//! `jiff::Timestamp` and `jiff::civil` types, and `serde_json::Value`,
 //! read from the canonical text the drivers return. Decimals and arrays are still read with
 //! the driver's own types, through `PgBackend::pool()` and friends.
 
@@ -315,7 +316,8 @@ impl ToValue for Vec<uuid::Uuid> {
 }
 
 /// `chrono` types, read from the ISO 8601 text the drivers return (`timestamptz` in UTC with `Z`; a
-/// space for the `T` is accepted, as SQLite stores what the program wrote). Feature `chrono`.
+/// space for the `T` is accepted, as SQLite stores what the program wrote). Feature `chrono`,
+/// deprecated (`RUSTSEC-2026-0543`): `jiff` replaces it.
 #[cfg(feature = "chrono")]
 mod chrono_values {
     use super::{FieldKind, FromValue, ToValue, Value, text_of};

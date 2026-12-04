@@ -86,6 +86,7 @@ all-backends = ["registry", "registry-sqlite", "registry-postgres", "registry-my
 sql-macros = ["dep:persistant-macros", "relational", "persistant-relational/sql"]
 # `FromValue` / `ToValue` for `uuid::Uuid`, `chrono` and `serde_json::Value` (canonical text; see docs/DECODER-AUDIT.md).
 sql-uuid = ["sql-macros", "persistant-relational/uuid"]
+# Deprecated (RUSTSEC-2026-0543): to be removed no later than 2027-01-09; `sql-jiff` is the replacement.
 sql-chrono = ["sql-macros", "persistant-relational/chrono"]
 sql-jiff = ["sql-macros", "persistant-relational/jiff"]
 sql-json = ["sql-macros", "persistant-relational/json"]

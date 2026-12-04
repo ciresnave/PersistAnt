@@ -248,7 +248,7 @@ Rust side, `const _: () = assert!(..)` compares them).
 
 1. `ToValue` gains `const KIND: FieldKind = FieldKind::Any` and `const NULLABLE: bool = false` (defaults, so a
    downstream `impl ToValue` still compiles and is simply unchecked), set by PersistAnt for `i64`, `i32`,
-   `f64`, `bool`, `String`, `&str`, `Vec<u8>`, `&[u8]`, `Option<T>`, `Uuid`, `chrono`, `serde_json::Value`.
+   `f64`, `bool`, `String`, `&str`, `Vec<u8>`, `&[u8]`, `Option<T>`, `Uuid`, `jiff`, `chrono` (deprecated), `serde_json::Value`.
 2. `sql!(.., params = (i64, String), "..")` states the Rust types of the arguments at the call that defines the
    statement. The macro emits the same kind of `const _` assertions as `as T`: for `$n` with a resolved class,
    `kind_in::<Arg_n>(CLASS)` (a `String` for a numeric column is the error, naming `$n`, the column and the
