@@ -232,3 +232,35 @@ Read: `README.md`, `ROADMAP.md`, `SECURITY.md`, `bench/README.md`, `matrix/READM
 | 47 | **Batch lock is global: store-token costs 12.5x direct at 8 workers (row 30 follow-up)** | row 30 concurrency; pm-ants TASK 2026-11-24 | **measured, cause confirmed, fix is a design change, NOT built:** `bench/pg-store-lock-variant.txt` (in the next PR) (patch `bench/no-batch-lock.patch`, not in the tree): skipping only the `persistant_kv_batch` `FOR UPDATE` statement takes the store ratio at W=8 from 12.46 to 2.87 and it stops growing with workers (controls held; 0 retries, but all workers wrote different keys so this is the cost of the lock, not proof removal is safe). Design `bench/pg-store-lock-design.md` (striped per-key locks, ascending order, 4 tests incl. 2 mutations, refutable prediction). **Built (PostgreSQL only; MySQL and MariaDB keep the one row, unmeasured):** stripe rows 1..=256, a batch locks its keys' stripes in ascending order; `crates/persistant-sqlx/tests/kv_batch_stripes.rs` (red first, 2 mutations caught). Rerun `bench/pg-store-lock-stripes.txt` (in the next PR): store ratio at W=8 12.5x (variant run; 10.7x earlier) to 3.87x, no longer grows with workers; the predicted 2.7 to 3.0 was NOT met (extra lock statements, consistent not isolated). **Open:** MySQL striping (unmeasured), a one-statement multi-stripe lock, a quiet box |
 
 Counts: 15 files read, 21 rows added, 1 needs a CireSnave call (row 20). Rows 14, 15, 16 and 17 are held by design, not by a person who is blocked.
+
+## Tier-0 order and completeness rows (PM [TASK] 2026-12-04)
+
+The PM withdrew every "on demand" and "only if a consumer asks" hold (rule 6.31: demand sets the order of work, not whether there is work). This section replaces the *held* and *scheduled when a consumer asks* wording in rows 6, 9, 12, 14, 16, 17, 32 and in the C6 item. Rows are added to the table's numbering.
+
+### Completeness read (at `d3c8fe4`, 0.18.38; by reading and `git grep`, nothing built)
+
+Promised and present: capability declaration with refusal, atomic replace, typed records, fakes, blocking facade (`README`), the kind crates behind features, a recorded matrix, a security reporting policy, a consumer-CI recipe. What a stranger lacks before depending on it in production:
+
+| # | Gap | Evidence | Done when |
+|---|---|---|---|
+| 48 | `README` is behind the code: "Not yet" lists lock and expiry helpers and non-SQL migrations as absent although `ledger` and `retention` exist (row 19); the status line names only `fs` and `memory` | `README` against row 19 | the text matches the code |
+| 49 | No error-behaviour guide: which errors a caller can retry, which refuse at open, what a stalled server does (MySQL on a full disk needs `Bounded`) | no such file in `docs/` | `docs/ERRORS.md`, each claim pointing at its test |
+| 50 | No upgrade guide: breaking releases are described only inside `CHANGELOG.md`; what happens to data written by an older version is not stated in one place | no file in `docs/` | `docs/UPGRADING.md`: per breaking minor, code change and stored-data compatibility |
+| 51 | No threat or security note: `SECURITY.md` says how to report, not what is and is not protected (TLS default, secrets in memory, file permissions, plaintext at rest, erasure limits) | `SECURITY.md` | a threat note with the limits already measured |
+| 52 | Member crates have no `README` (their crates.io pages are bare) and no crate has `missing_docs` on, so undocumented public items are not counted | `git ls-files 'crates/*'`; 0 `missing_docs` hits in the `lib.rs` files | a README per published crate; the lint on, count at zero |
+| 53 | Examples cover blob and `Store` through the registry; there is none for the relational kind, migrations, or a lease | `examples/`, `crates/*/examples` (the latter are benchmarks and probes) | one compiled example each, run in CI |
+
+### Order
+
+1. Row 6 work order 1, `kv` inside a relational transaction (auth-framework: token and index commit together).
+2. C6, the `Tx` connection accessors (Humboldt).
+3. Rows 48, 49, 50, 51 (every stranger).
+4. Row 17, relational audit backend, offered to auth-framework.
+5. Row 32, native Redis backend (auth-framework uses Redis today).
+6. Row 16, ready-to-apply patches offered to fuel, mlmf, coderipper, synapse, OverMind.
+7. Row 9, secret handle option C.
+8. Rows 52, 53.
+9. Row 12, the unrowed seed leaves.
+10. Row 5, `ops.pitr`. Needs a disposable PostgreSQL with WAL archiving and a MySQL with the binary log, each restartable into a recovery target. Containers on a hosted Linux runner may be enough (unverified).
+11. Row 14, `tokio-postgres` driver.
+12. Row 15, TypeScript bindings. Non-goal 11 is not "no consumer": its stated reason is timing, CireSnave as relayed by the PM, that this waits "until our tools we're building actually work" (`DESIGN-KINDS` 6). It needs the PM to say that condition is met or lifted.
