@@ -1,5 +1,5 @@
-### Breaking
-
+kind: **BREAKING**: `persistant-sqlx` no longer depends on `chrono`; `connection()` on its transactions
+---
 - `persistant-sqlx` no longer depends on `chrono` or enables sqlx's `chrono` feature (the
   `RUSTSEC-2026-0543` unmaintained notice, ROADMAP row 54). Its row decoder reads dates and times
   into `jiff` types.
@@ -14,7 +14,7 @@
     use `PgBackend::pool`. `infinity`, `-infinity` and `24:00:00` were errors and still are; only
     the wording of the error changed.
 
-### Added
+Added:
 
 - `PgTx::connection`, `MysqlTx::connection` and `SqliteTx::connection`: the transaction's own sqlx
   connection, so `sqlx::query!` and other sqlx statements run inside a PersistAnt transaction.
