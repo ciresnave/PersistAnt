@@ -87,6 +87,7 @@ sql-macros = ["dep:persistant-macros", "relational", "persistant-relational/sql"
 # `FromValue` / `ToValue` for `uuid::Uuid`, `chrono` and `serde_json::Value` (canonical text; see docs/DECODER-AUDIT.md).
 sql-uuid = ["sql-macros", "persistant-relational/uuid"]
 sql-chrono = ["sql-macros", "persistant-relational/chrono"]
+sql-jiff = ["sql-macros", "persistant-relational/jiff"]
 sql-json = ["sql-macros", "persistant-relational/json"]
 # `persistant::sqlx_query!`, `sqlx_query_as!`, `sqlx_query_scalar!`: sqlx's argument shape, typed from `.sqlx` offline data, run through UniSQL and PersistAnt (docs/DESIGN-SQLX-BRIDGE.md). `sqlx-query-checked` also runs sqlx's own check of each literal (your crate depends on sqlx with its `macros` feature).
 sqlx-query = ["sql-macros"]

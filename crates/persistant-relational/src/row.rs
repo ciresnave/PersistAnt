@@ -267,7 +267,12 @@ impl<T: ToValue> ToValue for Option<T> {
 }
 
 /// The text a cell must hold for a type read from canonical text.
-#[cfg(any(feature = "uuid", feature = "chrono", feature = "json"))]
+#[cfg(any(
+    feature = "uuid",
+    feature = "chrono",
+    feature = "jiff",
+    feature = "json"
+))]
 fn text_of<'a>(v: &'a Value, what: &str) -> Result<&'a str, String> {
     match v {
         Value::Text(s) => Ok(s),
@@ -378,6 +383,97 @@ mod chrono_values {
     impl ToValue for NaiveTime {
         fn to_value(&self) -> Value {
             Value::Text(self.format("%H:%M:%S%.f").to_string())
+        }
+    }
+}
+
+/// `jiff` types, read from the same ISO 8601 text as the `chrono` ones and written in the same form
+/// (a fraction of 0, 3, 6 or 9 digits). A civil type refuses text with an offset or a `Z`. Feature
+/// `jiff`.
+#[cfg(feature = "jiff")]
+mod jiff_values {
+    use super::{FieldKind, FromValue, ToValue, Value, text_of};
+    use jiff::{Timestamp, civil, tz::Offset};
+
+    const DATE_TIME: &str = "%Y-%m-%dT%H:%M:%S%.f";
+
+    /// `.123`, `.123456` or `.123456789` as chrono wrote them, and nothing for a whole second:
+    /// SQLite compares these as text, so the width must not change with the library.
+    fn fraction(nanos: i32) -> String {
+        match nanos {
+            0 => String::new(),
+            n if n % 1_000_000 == 0 => format!(".{:03}", n / 1_000_000),
+            n if n % 1_000 == 0 => format!(".{:06}", n / 1_000),
+            n => format!(".{n:09}"),
+        }
+    }
+
+    fn clock(t: civil::Time) -> String {
+        let (h, m, s) = (t.hour(), t.minute(), t.second());
+        format!("{h:02}:{m:02}:{s:02}{}", fraction(t.subsec_nanosecond()))
+    }
+
+    impl FromValue for Timestamp {
+        const KIND: FieldKind = FieldKind::Text;
+        fn from_value(v: &Value) -> Result<Self, String> {
+            let s = text_of(v, "a timestamp as text")?.replacen(' ', "T", 1);
+            if let Ok(t) = s.parse::<Timestamp>() {
+                return Ok(t);
+            }
+            // No offset: the text of a `timestamp` is read as UTC, as MySQL's TIMESTAMP is.
+            civil::DateTime::strptime(DATE_TIME, &s)
+                .and_then(|n| Offset::UTC.to_timestamp(n))
+                .map_err(|e| format!("{s:?} is not a timestamp: {e}"))
+        }
+    }
+
+    impl ToValue for Timestamp {
+        fn to_value(&self) -> Value {
+            let n = Offset::UTC.to_datetime(*self);
+            Value::Text(format!("{}T{}Z", n.date(), clock(n.time())))
+        }
+    }
+
+    impl FromValue for civil::DateTime {
+        const KIND: FieldKind = FieldKind::Text;
+        fn from_value(v: &Value) -> Result<Self, String> {
+            let s = text_of(v, "a timestamp as text")?.replacen(' ', "T", 1);
+            civil::DateTime::strptime(DATE_TIME, &s)
+                .map_err(|e| format!("{s:?} is not a timestamp: {e}"))
+        }
+    }
+
+    impl ToValue for civil::DateTime {
+        fn to_value(&self) -> Value {
+            Value::Text(format!("{}T{}", self.date(), clock(self.time())))
+        }
+    }
+
+    impl FromValue for civil::Date {
+        const KIND: FieldKind = FieldKind::Text;
+        fn from_value(v: &Value) -> Result<Self, String> {
+            let s = text_of(v, "a date as text")?;
+            civil::Date::strptime("%Y-%m-%d", s).map_err(|e| format!("{s:?} is not a date: {e}"))
+        }
+    }
+
+    impl ToValue for civil::Date {
+        fn to_value(&self) -> Value {
+            Value::Text(self.to_string())
+        }
+    }
+
+    impl FromValue for civil::Time {
+        const KIND: FieldKind = FieldKind::Text;
+        fn from_value(v: &Value) -> Result<Self, String> {
+            let s = text_of(v, "a time as text")?;
+            civil::Time::strptime("%H:%M:%S%.f", s).map_err(|e| format!("{s:?} is not a time: {e}"))
+        }
+    }
+
+    impl ToValue for civil::Time {
+        fn to_value(&self) -> Value {
+            Value::Text(clock(*self))
         }
     }
 }
@@ -669,6 +765,39 @@ mod tests {
         assert!(DateTime::<Utc>::from_value(&Value::Text("yesterday".into())).is_err());
         assert!(NaiveDate::from_value(&Value::Int(1)).is_err());
         assert!(NaiveDate::from_value(&Value::Text("2026-02-30".into())).is_err());
+    }
+
+    #[cfg(feature = "jiff")]
+    #[test]
+    fn jiff_types_read_and_write_the_text_the_chrono_ones_do() {
+        use jiff::{Timestamp, civil};
+        let text = |s: &str| Value::Text(s.into());
+        for s in [
+            "2026-10-17T12:34:56Z",
+            "2026-10-17T12:34:56.500Z",
+            "2026-10-17T12:34:56.000789Z",
+            "1969-12-31T23:59:59.000000001Z",
+        ] {
+            assert_eq!(Timestamp::from_value(&text(s)).unwrap().to_value(), text(s));
+        }
+        let a = Timestamp::from_value(&text("2026-10-17T14:34:56+02:00")).unwrap();
+        let b = Timestamp::from_value(&text("2026-10-17 12:34:56")).unwrap();
+        assert_eq!(a, b);
+        let n = civil::DateTime::from_value(&text("2026-10-17 12:34:56.500")).unwrap();
+        assert_eq!(n.to_value(), text("2026-10-17T12:34:56.500"));
+        let d = civil::Date::from_value(&text("2026-10-17")).unwrap();
+        assert_eq!(d.to_value(), text("2026-10-17"));
+        let t = civil::Time::from_value(&text("12:34:56.500")).unwrap();
+        assert_eq!(t.to_value(), text("12:34:56.500"));
+        // Known bad: an offset must not be dropped, nor trailing text ignored.
+        for s in ["2026-10-17T12:34:56Z", "2026-10-17T12:34:56+02:00"] {
+            assert!(civil::DateTime::from_value(&text(s)).is_err(), "{s}");
+        }
+        assert!(civil::Date::from_value(&text("2026-10-17T12:00:00")).is_err());
+        assert!(civil::Date::from_value(&text("2026-02-30")).is_err());
+        assert!(civil::Time::from_value(&text("12:34:56+02:00")).is_err());
+        assert!(Timestamp::from_value(&text("yesterday")).is_err());
+        assert!(civil::Date::from_value(&Value::Int(1)).is_err());
     }
 
     #[cfg(feature = "json")]

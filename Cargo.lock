@@ -1089,6 +1089,7 @@ name = "persistant-relational"
 version = "0.19.0"
 dependencies = [
  "chrono",
+ "jiff 1.1.0",
  "persistant-core",
  "serde_json",
  "tokio",
