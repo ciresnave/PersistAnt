@@ -316,7 +316,7 @@ jobs:
           toolchain: stable
 
       - name: cargo test --locked persistant-sqlx --features mysql (against MariaDB)
-        run: cargo test --locked -p persistant-sqlx --features mysql --test kv_on_mysql --test connect_error_leak --test sql_macro --test rbac --test catalog --test sweep --test decode_types --test timestamp_zone --test temporal_corpus --no-fail-fast
+        run: cargo test --locked -p persistant-sqlx --features mysql --test kv_on_mysql --test connect_error_leak --test sql_macro --test rbac --test catalog --test sweep --test decode_types --test timestamp_zone --test temporal_corpus --test tx_connection --no-fail-fast
 
       - name: cargo test --locked persistant registry (MariaDB)
         run: cargo test --locked -p persistant --features registry-mysql --test registry_servers --test registry_password_leak --no-fail-fast
@@ -386,7 +386,7 @@ jobs:
           toolchain: stable
 
       - name: cargo test --locked persistant-sqlx --features mysql
-        run: cargo test --locked -p persistant-sqlx --features mysql --test kv_on_mysql --test connect_error_leak --test sql_macro --test rbac --test catalog --test durability_mysql --test sweep --test decode_types --test timestamp_zone --test temporal_corpus --no-fail-fast
+        run: cargo test --locked -p persistant-sqlx --features mysql --test kv_on_mysql --test connect_error_leak --test sql_macro --test rbac --test catalog --test durability_mysql --test sweep --test decode_types --test timestamp_zone --test temporal_corpus --test tx_connection --no-fail-fast
 
       - name: cargo test --locked persistant registry (MySQL)
         run: cargo test --locked -p persistant --features registry-mysql --test registry_servers --test registry_password_leak --no-fail-fast

@@ -503,6 +503,18 @@ pub struct MysqlTx {
     tx: sqlx::Transaction<'static, MySql>,
 }
 
+impl MysqlTx {
+    /// The transaction's own connection, so that sqlx statements (`sqlx::query!` included) run
+    /// inside it: `.execute(tx.connection())`. What they write commits or rolls back with the rest.
+    ///
+    /// Do not send transaction control (`BEGIN`, `COMMIT`, `ROLLBACK`) on it: this transaction
+    /// would not know, and a later statement would run outside it. A statement with an implicit commit
+    /// (most DDL) ends it too, here as through [`RelationalTx::execute`].
+    pub fn connection(&mut self) -> &mut sqlx::MySqlConnection {
+        &mut self.tx
+    }
+}
+
 impl RelationalTx for MysqlTx {
     async fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, RelError> {
         if params.is_empty() {

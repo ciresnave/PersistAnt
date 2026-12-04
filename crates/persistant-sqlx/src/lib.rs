@@ -347,6 +347,17 @@ pub struct PgTx<'a> {
     dedicated: bool,
 }
 
+impl PgTx<'_> {
+    /// The transaction's own connection, so that sqlx statements (`sqlx::query!` included) run
+    /// inside it: `.execute(tx.connection())`. What they write commits or rolls back with the rest.
+    ///
+    /// Do not send transaction control (`BEGIN`, `COMMIT`, `ROLLBACK`) on it: this transaction
+    /// would not know, and a later statement would run outside it.
+    pub fn connection(&mut self) -> &mut sqlx::PgConnection {
+        &mut self.tx
+    }
+}
+
 impl RelationalTx for PgTx<'_> {
     async fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, RelError> {
         let q = bind(sqlx::query(sqlx::AssertSqlSafe(sql.to_string())), params)?;

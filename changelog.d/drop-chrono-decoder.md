@@ -13,3 +13,8 @@
     was text and is now an error naming the range (`jiff` ends at 9999). Select it as `::text`, or
     use `PgBackend::pool`. `infinity`, `-infinity` and `24:00:00` were errors and still are; only
     the wording of the error changed.
+
+### Added
+
+- `PgTx::connection`, `MysqlTx::connection` and `SqliteTx::connection`: the transaction's own sqlx
+  connection, so `sqlx::query!` and other sqlx statements run inside a PersistAnt transaction.
