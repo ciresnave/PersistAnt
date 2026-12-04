@@ -11,11 +11,14 @@
 //! CI regenerates this and fails if it differs from the checked-in `matrix/sqlx-sqlite.tsv`. Rows
 //! are keyed by the SQLite library's version, so a bump of the bundled library is a visible change.
 
+mod plaintext_probe;
+
 use persistant_core::erased::ErasedTrial;
 use persistant_core::{Config, Matrix};
 use persistant_kv::conformance::Leaf;
 use persistant_kv::{KvBackend, KvOnRelational};
 use persistant_sqlx::{Bounded, SqliteBackend};
+use plaintext_probe::Profile;
 use std::time::Duration;
 
 /// The certification futures are large; a Windows main thread has a 1 MB stack, which they overflow.
@@ -211,6 +214,19 @@ async fn run() {
             "secure_delete::storage.secure_delete",
             &t,
         ));
+        drop(kv);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // `storage.no_plaintext_at_rest`: a canary searched for in the database, journal and WAL files.
+    for profile in [Profile::Plain, Profile::Durable, Profile::Secure] {
+        let secure = matches!(profile, Profile::Secure);
+        let (kv, dir) = open_kv(matches!(profile, Profile::Durable), secure, "plain-row").await;
+        let cfg = if secure {
+            config.clone().with("secure_delete", "on")
+        } else {
+            config.clone()
+        };
+        rows.push(plaintext_probe::row(profile, kv.backend(), kv.version(), cfg, &env).await);
         drop(kv);
         let _ = std::fs::remove_dir_all(&dir);
     }
