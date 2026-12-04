@@ -72,6 +72,37 @@ fn bind<'q>(
     Ok(q)
 }
 
+/// A `TIMESTAMP` arrives as the session zone's wall clock with no offset, and is printed with `Z`:
+/// refuse it unless that zone is UTC. Asked on the connection that ran the query, and only when a
+/// row holds a `TIMESTAMP`.
+async fn require_utc_for_timestamp(
+    conn: &mut sqlx::MySqlConnection,
+    rows: &[MySqlRow],
+) -> Result<(), RelError> {
+    let holds_one = rows.iter().any(|row| {
+        (0..row.len()).any(|i| {
+            row.try_get_raw(i)
+                .is_ok_and(|v| !v.is_null() && v.type_info().name() == "TIMESTAMP")
+        })
+    });
+    if !holds_one {
+        return Ok(());
+    }
+    let row = sqlx::query(
+        "SELECT IF(@@session.time_zone = 'SYSTEM', @@system_time_zone, @@session.time_zone)",
+    )
+    .fetch_one(conn)
+    .await
+    .map_err(classify)?;
+    let zone: String = row.try_get_unchecked(0).map_err(classify)?;
+    if matches!(zone.as_str(), "+00:00" | "-00:00" | "UTC" | "Etc/UTC") {
+        return Ok(());
+    }
+    Err(RelError::Unsupported(format!(
+        "a TIMESTAMP read under session time_zone {zone} cannot be given as UTC; set time_zone to          '+00:00', or select it as text with CAST(.. AS CHAR)"
+    )))
+}
+
 fn decode(row: &MySqlRow) -> Result<Row, RelError> {
     let mut values = Vec::with_capacity(row.len());
     for i in 0..row.len() {
@@ -398,7 +429,9 @@ impl RelationalBackend for MysqlBackend {
 
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Vec<Row>, RelError> {
         let q = bind(sqlx::query(AssertSqlSafe(sql.to_string())), params)?;
-        let rows = q.fetch_all(&self.pool).await.map_err(classify)?;
+        let mut conn = self.pool.acquire().await.map_err(classify)?;
+        let rows = q.fetch_all(&mut *conn).await.map_err(classify)?;
+        require_utc_for_timestamp(&mut conn, &rows).await?;
         rows.iter().map(decode).collect()
     }
 
@@ -460,6 +493,7 @@ impl RelationalTx for MysqlTx {
     async fn query(&mut self, sql: &str, params: &[Value]) -> Result<Vec<Row>, RelError> {
         let q = bind(sqlx::query(AssertSqlSafe(sql.to_string())), params)?;
         let rows = q.fetch_all(&mut *self.tx).await.map_err(classify)?;
+        require_utc_for_timestamp(&mut self.tx, &rows).await?;
         rows.iter().map(decode).collect()
     }
 
