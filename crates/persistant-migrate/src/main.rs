@@ -16,7 +16,8 @@
 //!
 //! The URL may also come from `PERSISTANT_DATABASE_URL` (preferred: a command line is visible to
 //! other users of the machine). Schemes: `postgres://`, `postgresql://`, `mysql://`, `mariadb://`,
-//! `sqlite:PATH`.
+//! `sqlite:PATH`. A server URL that names no `sslmode` (MySQL: `ssl-mode`) requires TLS; for a
+//! server without TLS write `?sslmode=disable` or `?ssl-mode=DISABLED`.
 //!
 //! Exit codes: 0 done; 2 usage; 3 an applied migration's text changed; 4 the database is newer than
 //! the directory; 5 a migration is recorded as dirty; 6 a migration failed; 7 anything else (cannot

@@ -307,11 +307,20 @@ impl MysqlBackend {
     }
 
     /// Connect with a bounded pool and read the server version.
+    ///
+    /// **TLS:** a URL that names no `ssl-mode` gets [`TlsPolicy::Require`]: encrypted or an error.
+    /// The certificate is **not** checked. A mode written in the URL is obeyed
+    /// (`?ssl-mode=DISABLED` for a server without TLS, `?ssl-mode=VERIFY_IDENTITY` to check the
+    /// certificate). A Unix socket is left as it is.
     pub async fn connect(url: &str) -> Result<Self, RelError> {
+        let mut options = MySqlConnectOptions::from_str(url).map_err(classify)?;
+        if options.get_socket().is_none() && !crate::options::names_tls_mode(url) {
+            options = options.ssl_mode(MySqlSslMode::Required);
+        }
         let pool = MySqlPoolOptions::new()
             .max_connections(16)
             .acquire_timeout(std::time::Duration::from_secs(10))
-            .connect(url)
+            .connect_with(options)
             .await
             .map_err(classify)?;
         Self::from_pool(pool).await
