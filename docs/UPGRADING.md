@@ -40,6 +40,14 @@ precondition.
 
 ## Breaking releases
 
+### 0.20.0: `persistant-sqlx` no longer depends on `chrono`
+
+If your `sqlx::query!` sites return `chrono` types, enable the feature yourself:
+`sqlx = { version = "0.9", features = ["chrono"] }`. A PostgreSQL `date`, `timestamp` or `timestamptz` in year 10000
+or later is now an error (it was text): select it as `::text`, or use `PgBackend::pool`. The `persistant` feature
+`sql-chrono` and the `persistant-relational` feature `chrono` are deprecated and will be removed no later than
+2027-01-09; `sql-jiff` and `jiff` are the replacements (`CHANGELOG.md` says what `sqlx_query!` does not check with them).
+
 ### 0.19.0: a connection string with no TLS mode requires TLS
 
 `persistant-sqlx` (`connect`, `connect_secret`), the registry (`open_named`) and `persistant-migrate`. A server
