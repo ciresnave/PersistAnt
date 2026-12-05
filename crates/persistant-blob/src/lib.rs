@@ -12,6 +12,8 @@
 //! (`blob.replace_atomic` as a whole, `blob.durable`) have **no test here yet**, so no row is
 //! produced and they stay off.
 
+#![warn(missing_docs)]
+
 mod backend;
 pub mod choose;
 pub mod concurrency;

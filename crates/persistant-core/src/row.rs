@@ -42,28 +42,57 @@ pub enum ParseError {
     MissingColumn(&'static str),
     /// A line has a different number of tab-separated fields than the header.
     FieldCount {
+        /// The line number in the text.
         line: usize,
+        /// Fields in the header.
         want: usize,
+        /// Fields on this line.
         got: usize,
     },
     /// `subject` is not a valid id.
-    BadId { line: usize, error: IdError },
+    BadId {
+        /// The line number in the text.
+        line: usize,
+        /// Why the id was refused.
+        error: IdError,
+    },
     /// `config` or `metadata` is not `k=v;k=v`.
     BadConfig {
+        /// The line number in the text.
         line: usize,
+        /// `config` or `metadata`.
         column: &'static str,
+        /// Why the column was refused.
         error: ConfigError,
     },
     /// `enabled` is not `yes` or `no`.
-    BadEnabled { line: usize, value: String },
+    BadEnabled {
+        /// The line number in the text.
+        line: usize,
+        /// The text found.
+        value: String,
+    },
     /// `reason` is not `missing`, `wrong` or `untested`.
-    BadReason { line: usize, value: String },
+    BadReason {
+        /// The line number in the text.
+        line: usize,
+        /// The text found.
+        value: String,
+    },
     /// `enabled=no` without a reason, or `enabled=yes` with one.
-    ReasonMismatch { line: usize },
+    ReasonMismatch {
+        /// The line number in the text.
+        line: usize,
+    },
     /// The header names a column twice.
     DuplicateColumn(String),
     /// `probed_at` is not `YYYY-MM-DDTHH:MM:SSZ`.
-    BadTimestamp { line: usize, value: String },
+    BadTimestamp {
+        /// The line number in the text.
+        line: usize,
+        /// The text found.
+        value: String,
+    },
     /// Any other refusal by the file reader, in its words.
     Other(String),
 }

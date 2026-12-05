@@ -59,6 +59,15 @@ jobs:
       - name: cargo run --locked persistant --example registry_blob
         run: cargo run --locked -q -p persistant --features registry --example registry_blob
 
+      - name: cargo run --locked persistant --example relational
+        run: cargo run --locked -q -p persistant --features registry-sqlite --example relational
+
+      - name: cargo run --locked persistant --example migrations
+        run: cargo run --locked -q -p persistant --features registry-sqlite --example migrations
+
+      - name: cargo run --locked persistant --example lease
+        run: cargo run --locked -q -p persistant --features registry-sqlite --example lease
+
   msrv:
     name: MSRV (rust-version in Cargo.toml)
     runs-on: ubuntu-latest

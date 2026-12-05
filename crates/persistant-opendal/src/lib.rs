@@ -9,6 +9,8 @@
 //! `list` is emulated: OpenDAL lists directories, so every key under the prefix's directory part
 //! is scanned and filtered, and the cost is a scan of that tree per page.
 
+#![warn(missing_docs)]
+
 pub mod crash;
 mod delete_erased;
 mod file_mode;

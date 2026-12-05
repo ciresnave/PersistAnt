@@ -150,6 +150,18 @@ required-features = ["registry"]
 name = "registry_instead_of_config"
 required-features = ["registry"]
 
+[[example]]
+name = "relational"
+required-features = ["registry-sqlite"]
+
+[[example]]
+name = "migrations"
+required-features = ["registry-sqlite"]
+
+[[example]]
+name = "lease"
+required-features = ["registry-sqlite"]
+
 [dev-dependencies]
 # tests/capant_view.rs asks capant the questions the gate answers.
 capant = "0.1.15"

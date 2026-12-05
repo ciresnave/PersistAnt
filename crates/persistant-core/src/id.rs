@@ -8,7 +8,10 @@ pub enum IdError {
     /// The string is empty.
     Empty,
     /// A character outside `a-z 0-9 _ . :` at this byte offset.
-    BadChar { at: usize },
+    BadChar {
+        /// The byte offset of the character.
+        at: usize,
+    },
     /// A leading, trailing or doubled `.`.
     BadDot,
 }

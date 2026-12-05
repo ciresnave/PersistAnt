@@ -2,6 +2,7 @@
 //! PersistAnt: a thin persistence layer over Apache OpenDAL, for blobs and records by key.
 //!
 #![doc = include_str!("../README.md")]
+#![warn(missing_docs)]
 
 pub mod blocking;
 mod error;

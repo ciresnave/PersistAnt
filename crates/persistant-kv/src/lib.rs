@@ -32,6 +32,8 @@
 //! memory and the SQL engines and off on a blob store. `KvOnBlob` cannot give `compare_and_swap`, `take`
 //! or `batch_atomic` on a blob store without compare-and-delete; see its docs.
 
+#![warn(missing_docs)]
+
 mod backend;
 pub mod cas;
 pub mod choose;
