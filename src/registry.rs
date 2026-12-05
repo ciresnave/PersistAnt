@@ -1906,11 +1906,16 @@ mod version_key_tests {
             .max_by_key(|v| version_key(v))
             .unwrap()
             .to_string();
-        let text = try_version("0.18+3.999.0").unwrap_err();
+        // The crate's own MAJOR.MINOR, as the rows carry it, so a version stamp does not break this.
+        let newer = concat!(
+            env!("CARGO_PKG_VERSION_MAJOR"),
+            ".",
+            env!("CARGO_PKG_VERSION_MINOR"),
+            "+3.999.0"
+        );
+        let text = try_version(newer).unwrap_err();
         assert!(
-            text.contains(&format!(
-                "no row for 0.18+3.999.0; nearest recorded {newest}"
-            )),
+            text.contains(&format!("no row for {newer}; nearest recorded {newest}")),
             "{text}"
         );
         assert!(text.contains("kv.get unverified("), "{text}");
