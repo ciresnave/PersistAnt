@@ -43,6 +43,9 @@ jobs:
 
       # The opt-in re-exports of the facade (needs the 1.94 compiler this job installs).
       - name: cargo test --locked persistant --all-features
+        # Hung once on Windows (#276, test unknown: a cancelled job keeps no log). A step that times out
+        # fails and keeps its log, where cargo names any test running over 60 s. Normally 3 to 6 minutes.
+        timeout-minutes: 15
         run: cargo test --locked -p persistant --all-features --no-fail-fast
 
       # A build with only the base registry (memory, fs): no SQLite, no server driver.
