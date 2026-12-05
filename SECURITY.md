@@ -26,7 +26,8 @@ database server.
   and the server remove TLS without a sign. `PGSSLMODE` is honoured for PostgreSQL. A Unix socket is left as it is.
 - `connect_with` takes a typed `TlsPolicy` that overrides the URL. Its default is `Require`.
 - **`Require` does not check the server's certificate**: it stops eavesdropping, not an impostor server. Over an
-  untrusted network use `VerifyFull` (`?sslmode=verify-full`, MySQL `?ssl-mode=VERIFY_IDENTITY`).
+  untrusted network use `VerifyFull` (`?sslmode=verify-full`, MySQL `?ssl-mode=VERIFY_IDENTITY`;
+  for a registry open, `OpenOptions::with_tls`, which the URL cannot weaken).
 - `from_pool` takes your pool as you configured it; nothing is added.
 - `connection_is_encrypted()` asks the server what the connection really is.
 - TLS for OpenDAL services is OpenDAL's; this project does not test it.

@@ -80,6 +80,8 @@ use persistant_relational::{
     feature = "registry-mysql"
 ))]
 use persistant_sqlx::{Bounded, BoundedTx};
+#[cfg(any(feature = "registry-postgres", feature = "registry-mysql"))]
+use persistant_sqlx::{ConnectOptions, TlsPolicy};
 #[cfg(feature = "registry-mysql")]
 use persistant_sqlx::{MysqlBackend, MysqlTx};
 #[cfg(feature = "registry-postgres")]
@@ -263,6 +265,12 @@ pub enum OpenError {
         /// The id asked for.
         id: &'static str,
     },
+    /// `OpenOptions::tls` was given for a backend that opens no network connection (anything but
+    /// `postgres`, `mysql` and `mariadb`). Nothing was touched.
+    TlsUnsupported {
+        /// The id asked for.
+        id: &'static str,
+    },
     /// A `call_bound` was given for a backend that cannot be bounded (`memory`, `fs`).
     BoundUnsupported {
         /// The id asked for.
@@ -332,6 +340,10 @@ impl fmt::Display for OpenError {
                 f,
                 "backend `{id}`: the needs include kv.bounded_call, which holds only when opened with OpenOptions::call_bound"
             ),
+            OpenError::TlsUnsupported { id } => write!(
+                f,
+                "backend `{id}` opens no network connection, so it takes no TLS policy (`postgres`, `mysql` and `mariadb` do)"
+            ),
             OpenError::BoundUnsupported { id } => {
                 write!(f, "backend `{id}` cannot be opened with a call bound")
             }
@@ -380,6 +392,14 @@ pub struct OpenOptions {
     /// Only the database providers can run it ([`OpenError::LiveCheckUnsupported`] otherwise); a
     /// failure is [`OpenError::LiveCheck`].
     pub live_check: bool,
+    /// How the server connections are secured, for `postgres`, `mysql` and `mariadb`
+    /// ([`OpenError::TlsUnsupported`] otherwise). `Some` **overrides** the URL's `sslmode`, so a
+    /// configured URL cannot weaken it: `TlsPolicy::VerifyFull` checks the server's certificate and
+    /// host name. `None` (the default) is what the URL says, and TLS without a certificate check
+    /// when it says nothing. With `Some`, a connection is waited for at most 10 s
+    /// (`persistant_sqlx::ConnectOptions`' default).
+    #[cfg(any(feature = "registry-postgres", feature = "registry-mysql"))]
+    pub tls: Option<TlsPolicy>,
 }
 
 impl OpenOptions {
@@ -392,6 +412,15 @@ impl OpenOptions {
     #[must_use]
     pub fn call_bound(mut self, bound: Duration) -> Self {
         self.call_bound = Some(bound);
+        self
+    }
+
+    /// Secure the server connections with `policy`, whatever the URL says (see
+    /// `OpenOptions::tls`).
+    #[cfg(any(feature = "registry-postgres", feature = "registry-mysql"))]
+    #[must_use]
+    pub fn with_tls(mut self, policy: TlsPolicy) -> Self {
+        self.tls = Some(policy);
         self
     }
 
@@ -1462,6 +1491,10 @@ pub async fn open_named_with(
     if options.live_check && spec.rel.is_none() {
         return Err(OpenError::LiveCheckUnsupported { id: spec.id });
     }
+    #[cfg(any(feature = "registry-postgres", feature = "registry-mysql"))]
+    if options.tls.is_some() && !matches!(spec.id, "postgres" | "mysql" | "mariadb") {
+        return Err(OpenError::TlsUnsupported { id: spec.id });
+    }
     let want = (spec.endpoint)();
     if !endpoint.fits(&want)? {
         return Err(OpenError::WrongEndpoint {
@@ -1473,7 +1506,7 @@ pub async fn open_named_with(
     let kinds = kinds_named(needs);
     let p = provider_for(spec, m, options.call_bound.is_some(), &kinds);
     provider::providers(std::slice::from_ref(&p), needs, m).map_err(OpenError::Unmet)?;
-    let kv = open_kv(spec.id, endpoint, options.call_bound).await?;
+    let kv = open_kv(spec.id, endpoint, options).await?;
     if kv.backend() != spec.kv_backend {
         return Err(OpenError::ServerMismatch {
             id: spec.id,
@@ -1486,7 +1519,7 @@ pub async fn open_named_with(
         None
     };
     let rel = if kinds.contains(&Kind::Rel) {
-        Some(open_rel(spec.id, endpoint, options.call_bound).await?)
+        Some(open_rel(spec.id, endpoint, options).await?)
     } else {
         None
     };
@@ -1497,7 +1530,7 @@ pub async fn open_named_with(
         let db: &AnyRel = match &rel {
             Some(r) => r,
             None => {
-                own = open_rel(spec.id, endpoint, options.call_bound).await?;
+                own = open_rel(spec.id, endpoint, options).await?;
                 &own
             }
         };
@@ -1637,6 +1670,30 @@ fn open_blob(id: &str, endpoint: &Endpoint) -> Result<AnyBlob, OpenError> {
     Ok(AnyBlob { inner })
 }
 
+/// Connect under `options`' TLS policy if it has one, else as the URL says.
+#[cfg(feature = "registry-postgres")]
+async fn connect_pg(url: &str, options: &OpenOptions) -> Result<PgBackend, RelError> {
+    match &options.tls {
+        None => PgBackend::connect(url).await,
+        Some(tls) => {
+            let with = ConnectOptions::default().with_tls(tls.clone());
+            PgBackend::connect_with(&ConnectionSecret::literal(url), &with).await
+        }
+    }
+}
+
+/// Connect under `options`' TLS policy if it has one, else as the URL says.
+#[cfg(feature = "registry-mysql")]
+async fn connect_mysql(url: &str, options: &OpenOptions) -> Result<MysqlBackend, RelError> {
+    match &options.tls {
+        None => MysqlBackend::connect(url).await,
+        Some(tls) => {
+            let with = ConnectOptions::default().with_tls(tls.clone());
+            MysqlBackend::connect_with(&ConnectionSecret::literal(url), &with).await
+        }
+    }
+}
+
 /// Open the relational database of provider `id`, plain or through `Bounded`. The tables of the
 /// key-value store were created first (by [`open_kv`]), so a bound never covers setup.
 #[allow(
@@ -1646,8 +1703,9 @@ fn open_blob(id: &str, endpoint: &Endpoint) -> Result<AnyBlob, OpenError> {
 async fn open_rel(
     id: &str,
     endpoint: &Endpoint,
-    bound: Option<Duration>,
+    options: &OpenOptions,
 ) -> Result<AnyRel, OpenError> {
+    let bound = options.call_bound;
     #[cfg(any(
         feature = "registry-sqlite",
         feature = "registry-postgres",
@@ -1673,7 +1731,7 @@ async fn open_rel(
         #[cfg(feature = "registry-postgres")]
         ("postgres", Endpoint::Url(_) | Endpoint::Secret(_)) => {
             let url = endpoint.url()?.unwrap_or_default();
-            let db = PgBackend::connect(&url).await.map_err(|e| open(&e))?;
+            let db = connect_pg(&url, options).await.map_err(|e| open(&e))?;
             Ok(match bound {
                 None => AnyRel::Postgres(db),
                 Some(b) => AnyRel::PostgresBounded(Bounded::new(db, b)),
@@ -1682,7 +1740,7 @@ async fn open_rel(
         #[cfg(feature = "registry-mysql")]
         ("mysql" | "mariadb", Endpoint::Url(_) | Endpoint::Secret(_)) => {
             let url = endpoint.url()?.unwrap_or_default();
-            let db = MysqlBackend::connect(&url).await.map_err(|e| open(&e))?;
+            let db = connect_mysql(&url, options).await.map_err(|e| open(&e))?;
             Ok(match bound {
                 None => AnyRel::Mysql(db),
                 Some(b) => AnyRel::MysqlBounded(Bounded::new(db, b)),
@@ -1703,11 +1761,8 @@ async fn open_rel(
     deprecated,
     reason = "`Endpoint::Url` is deprecated (0.17.0); the registry still accepts it until it is removed"
 )]
-async fn open_kv(
-    id: &str,
-    endpoint: &Endpoint,
-    bound: Option<Duration>,
-) -> Result<AnyKv, OpenError> {
+async fn open_kv(id: &str, endpoint: &Endpoint, options: &OpenOptions) -> Result<AnyKv, OpenError> {
+    let bound = options.call_bound;
     let open = |e: &dyn fmt::Display| OpenError::Open(e.to_string());
     match (id, endpoint) {
         ("memory", _) => Ok(AnyKv::Blob(KvOnBlob::new(
@@ -1755,13 +1810,13 @@ async fn open_kv(
         #[cfg(feature = "registry-postgres")]
         ("postgres", Endpoint::Url(_) | Endpoint::Secret(_)) => {
             let url = endpoint.url()?.unwrap_or_default();
-            let db = PgBackend::connect(&url).await.map_err(|e| open(&e))?;
+            let db = connect_pg(&url, options).await.map_err(|e| open(&e))?;
             let kv = KvOnRelational::open(db).await.map_err(|e| open(&e))?;
             match bound {
                 None => Ok(AnyKv::Postgres(kv)),
                 Some(b) => {
                     drop(kv);
-                    let db = PgBackend::connect(&url).await.map_err(|e| open(&e))?;
+                    let db = connect_pg(&url, options).await.map_err(|e| open(&e))?;
                     Ok(AnyKv::PostgresBounded(
                         KvOnRelational::open(Bounded::new(db, b))
                             .await
@@ -1773,13 +1828,13 @@ async fn open_kv(
         #[cfg(feature = "registry-mysql")]
         ("mysql" | "mariadb", Endpoint::Url(_) | Endpoint::Secret(_)) => {
             let url = endpoint.url()?.unwrap_or_default();
-            let db = MysqlBackend::connect(&url).await.map_err(|e| open(&e))?;
+            let db = connect_mysql(&url, options).await.map_err(|e| open(&e))?;
             let kv = KvOnRelational::open(db).await.map_err(|e| open(&e))?;
             match bound {
                 None => Ok(AnyKv::Mysql(kv)),
                 Some(b) => {
                     drop(kv);
-                    let db = MysqlBackend::connect(&url).await.map_err(|e| open(&e))?;
+                    let db = connect_mysql(&url, options).await.map_err(|e| open(&e))?;
                     Ok(AnyKv::MysqlBounded(
                         KvOnRelational::open(Bounded::new(db, b))
                             .await

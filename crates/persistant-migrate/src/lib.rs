@@ -7,6 +7,8 @@
 //! tool or by `sqlx migrate run` interchangeably. **Down files are read and checked for pairing, never
 //! run**: [`Migrates`](persistant_relational::Migrates) has no undo.
 
+#![warn(missing_docs)]
+
 use persistant_relational::Migration;
 use persistant_relational::catalog::{self, Snapshot};
 use sha2::{Digest, Sha384};

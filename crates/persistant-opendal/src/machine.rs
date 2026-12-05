@@ -31,9 +31,11 @@ pub struct Measured {
     pub acked: u32,
     /// The synced std write (positive control): cycles run and cycles that held.
     pub synced_cycles: u32,
+    /// Synced-write cycles in which every file was present.
     pub synced_held: u32,
     /// The unsynced std write (known-bad control): cycles run and cycles that lost files.
     pub unsynced_cycles: u32,
+    /// Unsynced-write cycles in which files were lost.
     pub unsynced_lost: u32,
 }
 

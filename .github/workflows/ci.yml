@@ -59,6 +59,15 @@ jobs:
       - name: cargo run --locked persistant --example registry_blob
         run: cargo run --locked -q -p persistant --features registry --example registry_blob
 
+      - name: cargo run --locked persistant --example relational
+        run: cargo run --locked -q -p persistant --features registry-sqlite --example relational
+
+      - name: cargo run --locked persistant --example migrations
+        run: cargo run --locked -q -p persistant --features registry-sqlite --example migrations
+
+      - name: cargo run --locked persistant --example lease
+        run: cargo run --locked -q -p persistant --features registry-sqlite --example lease
+
   msrv:
     name: MSRV (rust-version in Cargo.toml)
     runs-on: ubuntu-latest
@@ -319,7 +328,7 @@ jobs:
           toolchain: stable
 
       - name: cargo test --locked persistant-sqlx --features mysql (against MariaDB)
-        run: cargo test --locked -p persistant-sqlx --features mysql --test kv_on_mysql --test connect_error_leak --test sql_macro --test rbac --test catalog --test sweep --test decode_types --test timestamp_zone --test temporal_corpus --test tx_connection --no-fail-fast
+        run: cargo test --locked -p persistant-sqlx --features mysql --test kv_on_mysql --test kv_batch_stripes_mysql --test connect_error_leak --test sql_macro --test rbac --test catalog --test sweep --test decode_types --test timestamp_zone --test temporal_corpus --test tx_connection --no-fail-fast
 
       - name: cargo test --locked persistant registry (MariaDB)
         run: cargo test --locked -p persistant --features registry-mysql --test registry_servers --test registry_password_leak --no-fail-fast
@@ -389,7 +398,7 @@ jobs:
           toolchain: stable
 
       - name: cargo test --locked persistant-sqlx --features mysql
-        run: cargo test --locked -p persistant-sqlx --features mysql --test kv_on_mysql --test connect_error_leak --test sql_macro --test rbac --test catalog --test durability_mysql --test sweep --test decode_types --test timestamp_zone --test temporal_corpus --test tx_connection --no-fail-fast
+        run: cargo test --locked -p persistant-sqlx --features mysql --test kv_on_mysql --test kv_batch_stripes_mysql --test connect_error_leak --test sql_macro --test rbac --test catalog --test durability_mysql --test sweep --test decode_types --test timestamp_zone --test temporal_corpus --test tx_connection --no-fail-fast
 
       - name: cargo test --locked persistant registry (MySQL)
         run: cargo test --locked -p persistant --features registry-mysql --test registry_servers --test registry_password_leak --no-fail-fast

@@ -19,6 +19,8 @@
 //! be is a compile error. Nothing is looked up in a database; the catalog checks read the committed
 //! schema snapshot.
 
+#![warn(missing_docs)]
+
 mod checker;
 mod imp;
 mod rows;

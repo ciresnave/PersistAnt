@@ -1,0 +1,127 @@
+# ROADMAP row 47: store-token on MySQL and MariaDB, one batch lock row (old, at 1f991d9) against stripes (new).
+# 2026-12-05, Windows laptop with other work running, servers in local Docker containers; binaries alternated old/new, 3 runs each.
+# examples/mysql_store_contention.rs. control = SELECT 1 on the same pool.
+
+=== mysql
+## old run 1
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=6167833	retries=0
+W=1	control	ns_per_call=1208889	retries=0
+W=2	store	ns_per_call=3271936	retries=0
+W=2	control	ns_per_call=656014	retries=0
+W=4	store	ns_per_call=3508354	retries=0
+W=4	control	ns_per_call=382849	retries=0
+W=8	store	ns_per_call=3794986	retries=0
+W=8	control	ns_per_call=217787	retries=0
+## new run 1
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=7776557	retries=0
+W=1	control	ns_per_call=1261260	retries=0
+W=2	store	ns_per_call=4172788	retries=0
+W=2	control	ns_per_call=671701	retries=0
+W=4	store	ns_per_call=2251021	retries=0
+W=4	control	ns_per_call=383952	retries=0
+W=8	store	ns_per_call=1282167	retries=0
+W=8	control	ns_per_call=206448	retries=0
+## old run 2
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=6354707	retries=0
+W=1	control	ns_per_call=1278575	retries=0
+W=2	store	ns_per_call=3632397	retries=0
+W=2	control	ns_per_call=698236	retries=0
+W=4	store	ns_per_call=3645704	retries=0
+W=4	control	ns_per_call=373036	retries=0
+W=8	store	ns_per_call=3647960	retries=0
+W=8	control	ns_per_call=209807	retries=0
+## new run 2
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=7952631	retries=0
+W=1	control	ns_per_call=1244647	retries=0
+W=2	store	ns_per_call=4091934	retries=0
+W=2	control	ns_per_call=707644	retries=0
+W=4	store	ns_per_call=2284386	retries=0
+W=4	control	ns_per_call=369303	retries=0
+W=8	store	ns_per_call=1275126	retries=0
+W=8	control	ns_per_call=210958	retries=0
+## old run 3
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=6020572	retries=0
+W=1	control	ns_per_call=1181505	retries=0
+W=2	store	ns_per_call=3339152	retries=0
+W=2	control	ns_per_call=643874	retries=0
+W=4	store	ns_per_call=3411372	retries=0
+W=4	control	ns_per_call=365724	retries=0
+W=8	store	ns_per_call=3409880	retries=0
+W=8	control	ns_per_call=207626	retries=0
+## new run 3
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=7837607	retries=0
+W=1	control	ns_per_call=1301846	retries=0
+W=2	store	ns_per_call=4099442	retries=0
+W=2	control	ns_per_call=724343	retries=0
+W=4	store	ns_per_call=2203625	retries=0
+W=4	control	ns_per_call=376293	retries=0
+W=8	store	ns_per_call=1267882	retries=0
+W=8	control	ns_per_call=221714	retries=0
+
+=== mariadb
+## old run 1
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=6511455	retries=0
+W=1	control	ns_per_call=1282099	retries=0
+W=2	store	ns_per_call=3386180	retries=0
+W=2	control	ns_per_call=622744	retries=0
+W=4	store	ns_per_call=3252354	retries=0
+W=4	control	ns_per_call=354372	retries=0
+W=8	store	ns_per_call=3300469	retries=0
+W=8	control	ns_per_call=203964	retries=0
+## new run 1
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=7286252	retries=0
+W=1	control	ns_per_call=1194983	retries=0
+W=2	store	ns_per_call=3864996	retries=0
+W=2	control	ns_per_call=643772	retries=0
+W=4	store	ns_per_call=2152321	retries=0
+W=4	control	ns_per_call=362412	retries=0
+W=8	store	ns_per_call=1226370	retries=0
+W=8	control	ns_per_call=207817	retries=0
+## old run 2
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=6829691	retries=0
+W=1	control	ns_per_call=1210737	retries=0
+W=2	store	ns_per_call=3552940	retries=0
+W=2	control	ns_per_call=652211	retries=0
+W=4	store	ns_per_call=3403095	retries=0
+W=4	control	ns_per_call=363945	retries=0
+W=8	store	ns_per_call=3366554	retries=0
+W=8	control	ns_per_call=207433	retries=0
+## new run 2
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=6869624	retries=0
+W=1	control	ns_per_call=1205731	retries=0
+W=2	store	ns_per_call=3849992	retries=0
+W=2	control	ns_per_call=627076	retries=0
+W=4	store	ns_per_call=2082224	retries=0
+W=4	control	ns_per_call=351409	retries=0
+W=8	store	ns_per_call=1220307	retries=0
+W=8	control	ns_per_call=204997	retries=0
+## old run 3
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=6701670	retries=0
+W=1	control	ns_per_call=1271824	retries=0
+W=2	store	ns_per_call=3390850	retries=0
+W=2	control	ns_per_call=687491	retries=0
+W=4	store	ns_per_call=3547642	retries=0
+W=4	control	ns_per_call=366124	retries=0
+W=8	store	ns_per_call=3638200	retries=0
+W=8	control	ns_per_call=219798	retries=0
+## new run 3
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=7385563	retries=0
+W=1	control	ns_per_call=1190446	retries=0
+W=2	store	ns_per_call=4337126	retries=0
+W=2	control	ns_per_call=715940	retries=0
+W=4	store	ns_per_call=2346566	retries=0
+W=4	control	ns_per_call=387483	retries=0
+W=8	store	ns_per_call=1363805	retries=0
+W=8	control	ns_per_call=222013	retries=0

@@ -30,10 +30,10 @@ pub struct KvOnRelational<R> {
     retries: std::sync::atomic::AtomicU64,
 }
 
-/// How many stripe rows `persistant_kv_batch` holds on PostgreSQL (ids `1..=BATCH_STRIPES`); see [`batch_stripe`].
+/// How many stripe rows `persistant_kv_batch` holds on a server (ids `1..=BATCH_STRIPES`); see [`batch_stripe`].
 pub const BATCH_STRIPES: i64 = 256;
 
-/// The `persistant_kv_batch` row that guards `key` on PostgreSQL: FNV-1a (64-bit) over the key's bytes, modulo
+/// The `persistant_kv_batch` row that guards `key` on a server: FNV-1a (64-bit) over the key's bytes, modulo
 /// [`BATCH_STRIPES`], plus one. A fixed, process-independent hash, so every process that opens the same database
 /// agrees. A batch locks the stripes of every key it names, in ascending order (`bench/pg-store-lock-design.md`).
 #[must_use]
@@ -219,6 +219,18 @@ impl<R: RelationalBackend> KvOnRelational<R> {
             )
             .await
             .map_err(err)?;
+        } else if matches!(tr.dialect(), Dialect::MySql | Dialect::MariaDb) {
+            // The same stripes. The list is built here (no recursive CTE), the same text on both servers.
+            let ids: Vec<String> = (2..=BATCH_STRIPES).map(|i| format!("({i})")).collect();
+            db.execute(
+                &format!(
+                    "INSERT IGNORE INTO persistant_kv_batch (id) VALUES {}",
+                    ids.join(",")
+                ),
+                &[],
+            )
+            .await
+            .map_err(err)?;
         }
         let name = format!("kv-on-relational:{}", db.backend());
         let version = format!(
@@ -338,13 +350,17 @@ impl<R: RelationalBackend> KvOnRelational<R> {
         // and the server aborted one as a deadlock victim. SQLite's write transaction already
         // excludes. The retry in `batch` is the backstop, not the plan: a deadlock costs the
         // server's detection time.
-        // PostgreSQL: one row per stripe of the keys the batch names, taken one statement at a time in ascending
+        // The servers: one row per stripe of the keys the batch names, taken one statement at a time in ascending
         // order (a total order, so two batches cannot wait on each other); batches on other keys do not wait.
-        // MySQL and MariaDB keep the one row (stripe 1): their locking is unmeasured and not covered by the
-        // stripe tests. SQLite's write transaction already excludes.
+        // SQLite's write transaction already excludes.
         match self.tr.dialect() {
             Dialect::Sqlite => {}
-            Dialect::Postgres => {
+            dialect => {
+                let lock = if *dialect == Dialect::Postgres {
+                    "SELECT id FROM persistant_kv_batch WHERE id = $1 FOR UPDATE"
+                } else {
+                    "SELECT id FROM persistant_kv_batch WHERE id = ? FOR UPDATE"
+                };
                 let mut stripes: BTreeSet<i64> = BTreeSet::new();
                 for op in ops {
                     match op {
@@ -357,19 +373,8 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                     }
                 }
                 for id in stripes {
-                    tx.query(
-                        "SELECT id FROM persistant_kv_batch WHERE id = $1 FOR UPDATE",
-                        &[Value::Int(id)],
-                    )
-                    .await?;
+                    tx.query(lock, &[Value::Int(id)]).await?;
                 }
-            }
-            _ => {
-                tx.query(
-                    "SELECT id FROM persistant_kv_batch WHERE id = 1 FOR UPDATE",
-                    &[],
-                )
-                .await?;
             }
         }
         // Keys a precondition says are absent: their `Put` must not overwrite a row another
@@ -637,12 +642,8 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
             .ok_or_else(|| KvError::Unsupported("no call timeout configured".to_string()))?;
         // The row every batch locks first (SQLite: its one writer lock, taken by a write to the row).
         let key = "persistant-conformance/kv.bounded_call/blocked";
-        // On PostgreSQL the row is the probe key's stripe.
-        let stripe = if *self.tr.dialect() == Dialect::Postgres {
-            batch_stripe(key)
-        } else {
-            1
-        };
+        // On a server the row is the probe key's stripe.
+        let stripe = batch_stripe(key);
         let lock = if *self.tr.dialect() == Dialect::Sqlite {
             "UPDATE persistant_kv_batch SET id = id WHERE id = 1".to_string()
         } else {
