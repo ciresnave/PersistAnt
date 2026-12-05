@@ -153,3 +153,11 @@ required-features = ["sqlite"]
 
 [[example]]
 name = "pg_vs_auth_sql"
+
+[[test]]
+name = "kv_batch_stripes_mysql"
+required-features = ["mysql"]
+
+[[example]]
+name = "mysql_store_contention"
+required-features = ["mysql"]
