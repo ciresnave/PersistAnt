@@ -4,10 +4,11 @@ A **thin** persistence layer over [Apache OpenDAL](https://opendal.apache.org/),
 stored by key**. Programs declare the storage guarantees they need; PersistAnt refuses a backend that cannot
 give them, instead of silently doing something weaker.
 
-> Status: pre-1.0 (the API may change between minor versions). It has capability declaration with refusal, atomic replace on the `fs` and `memory`
-> backends, typed records with schema versions, and in-memory, capability-masking and
+> Status: pre-1.0 (the API may change between minor versions). Its `Store` (`fs` and `memory` backends) has capability declaration with refusal, atomic replace,
+> typed records with schema versions, and in-memory, capability-masking and
 > fault-injecting fakes, and a blocking facade (`persistant::blocking`) for synchronous code. The same crate
-> re-exports the wider layer (key-value, relational, migrations, compile-time SQL) behind features: see
+> re-exports the wider layer behind features (key-value, relational on SQLite, PostgreSQL, MySQL and MariaDB,
+> migrations, compile-time SQL): see
 > [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md) and `ROADMAP.md`.
 > The main API is async.
 
@@ -135,10 +136,15 @@ show that a program refuses a weaker production backend. Wrappers nest.
 4. **A blocking facade** for synchronous code.
 5. **OpenDAL types stay out of the public API**, so OpenDAL's breaking changes land in this crate.
 
-**Not yet (on this OpenDAL `Store`):** migrations for non-SQL stores, lock helpers and expiry helpers.
-OpenDAL has no TTL and no locks, so those would be emulated, and the documentation would say what is
-emulated and where the limits are. (The kind crates have a process lock, leases and expiry on the key-value
-backends; see `ROADMAP.md`.)
+**Not on this OpenDAL `Store`:** migrations, lock helpers and expiry helpers. OpenDAL has no TTL and no
+locks. The kind crates have what can be given honestly:
+
+- on blob stores (`persistant::blob`): `ledger::Ledger`, a migration ledger (an exclusive claim, then a done
+  marker; a migrator that died leaves a claim that names it), and `retention::purge_prefix_older_than`, for
+  keys that carry their own time;
+- on key-value backends: leases and expiry (`kv.lease`, `kv.purge_expired`). Blob stores refuse them, having
+  no compare-and-delete (see `docs/DESIGN-NONSQL-HELPERS.md`);
+- a process lock (`persistant::opendal_driver`).
 
 ## Direction
 
@@ -196,6 +202,8 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
 - **`memory` counts as atomic** because a value becomes visible in one map insert on close.
 
 ## The other kinds (opt-in features)
+
+Which errors to retry, what refuses at open and what a stalled server does: [`docs/ERRORS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/ERRORS.md).
 
 `persistant` is one name for several crates (design: `docs/DESIGN-KINDS.md`). Everything above is
 unchanged; these features, all off by default, re-export the rest under one module each:

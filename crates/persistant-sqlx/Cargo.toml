@@ -24,12 +24,12 @@ bridge = ["persistant-relational/sql"]
 persistant-core = { workspace = true }
 persistant-relational = { workspace = true, features = ["catalog"] }
 tokio = { version = "1.53.2", default-features = false, features = ["sync", "time", "rt"] }
-# The `Datelike` and `Timelike` traits, which sqlx does not re-export. sqlx's own `time` feature must stay off here: see tests/sqlx_features.rs.
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+# The date and time types the row decoder reads into. sqlx's own `time` and `chrono` features must stay off here: see tests/sqlx_features.rs.
+jiff = { version = "1", default-features = false, features = ["std"] }
 # `Bytes` and `Stream`, the types of `native` COPY (sqlx's own COPY API speaks them).
 bytes = "1"
 futures-core = "0.3"
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate", "chrono"] }
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate"] }
 
 [dev-dependencies]
 sha2 = "0.11"

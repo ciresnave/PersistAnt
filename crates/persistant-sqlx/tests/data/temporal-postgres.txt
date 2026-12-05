@@ -1,0 +1,125 @@
+ | SELECT '2026-10-17'::date => Text("2026-10-17")
+ | SELECT '2000-01-01'::date => Text("2000-01-01")
+ | SELECT '1999-12-31'::date => Text("1999-12-31")
+ | SELECT '1970-01-01'::date => Text("1970-01-01")
+ | SELECT '1969-12-31'::date => Text("1969-12-31")
+ | SELECT '1600-02-29'::date => Text("1600-02-29")
+ | SELECT '0001-01-01'::date => Text("0001-01-01")
+ | SELECT '0001-12-31 BC'::date => Text("0000-12-31")
+ | SELECT '0002-01-01 BC'::date => Text("-001-01-01")
+ | SELECT '4713-01-01 BC'::date => Text("-4712-01-01")
+ | SELECT '2262-04-12'::date => Text("2262-04-12")
+ | SELECT '9999-12-31'::date => Text("9999-12-31")
+ | SELECT '10000-01-01'::date => Text("10000-01-01")
+ | SELECT '262142-12-31'::date => Text("262142-12-31")
+ | SELECT '262144-01-01'::date => ERR database: error occurred while decoding column 0: Postgres DATE out of range for NaiveDate: 95015645 days from 2000-01-01
+ | SELECT '5874897-12-31'::date => ERR database: error occurred while decoding column 0: Postgres DATE out of range for NaiveDate: 2145031948 days from 2000-01-01
+ | SELECT 'infinity'::date => ERR database: error occurred while decoding column 0: Postgres DATE out of range for NaiveDate: 2147483647 days from 2000-01-01
+ | SELECT '-infinity'::date => ERR database: error occurred while decoding column 0: Postgres DATE out of range for NaiveDate: -2147483648 days from 2000-01-01
+ | SELECT '00:00:00'::time => Text("00:00:00")
+ | SELECT '12:34:56'::time => Text("12:34:56")
+ | SELECT '12:34:56.789'::time => Text("12:34:56.789")
+ | SELECT '12:34:56.000001'::time => Text("12:34:56.000001")
+ | SELECT '12:34:56.1234565'::time => Text("12:34:56.123456")
+ | SELECT '23:59:59.999999'::time => Text("23:59:59.999999")
+ | SELECT '24:00:00'::time => ERR database: error occurred while decoding column 0: Postgres TIME out of range for NaiveTime: 86400000000 microseconds from midnight
+ | SELECT '2026-10-17 12:34:56.789'::timestamp => Text("2026-10-17T12:34:56.789")
+ | SELECT '2000-01-01 00:00:00'::timestamp => Text("2000-01-01T00:00:00")
+ | SELECT '1999-12-31 23:59:59.999999'::timestamp => Text("1999-12-31T23:59:59.999999")
+ | SELECT '1969-12-31 23:59:59.999999'::timestamp => Text("1969-12-31T23:59:59.999999")
+ | SELECT '0001-01-01 00:00:00'::timestamp => Text("0001-01-01T00:00:00")
+ | SELECT '0001-12-31 23:59:59.5 BC'::timestamp => Text("0000-12-31T23:59:59.5")
+ | SELECT '4713-01-01 00:00:00 BC'::timestamp => Text("-4712-01-01T00:00:00")
+ | SELECT '2262-04-12 00:00:00'::timestamp => Text("2262-04-12T00:00:00")
+ | SELECT '9999-12-31 23:59:59.999999'::timestamp => Text("9999-12-31T23:59:59.999999")
+ | SELECT '10000-01-01 00:00:00'::timestamp => Text("10000-01-01T00:00:00")
+ | SELECT '262142-12-31 23:59:59'::timestamp => Text("262142-12-31T23:59:59")
+ | SELECT '294276-12-31 23:59:59.999999'::timestamp => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223371331199999999 microseconds from 2000-01-01
+ | SELECT 'infinity'::timestamp => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223372036854775807 microseconds from 2000-01-01
+ | SELECT '-infinity'::timestamp => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: -9223372036854775808 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'UTC' | SELECT '2026-10-17 12:34:56.789'::timestamptz /* UTC */ => Text("2026-10-17T12:34:56.789Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '2026-10-17 12:34:56.789'::timestamp /* UTC */ => Text("2026-10-17T12:34:56.789")
+SET LOCAL TimeZone = 'UTC' | SELECT '2000-01-01 00:00:00'::timestamptz /* UTC */ => Text("2000-01-01T00:00:00Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '2000-01-01 00:00:00'::timestamp /* UTC */ => Text("2000-01-01T00:00:00")
+SET LOCAL TimeZone = 'UTC' | SELECT '1999-12-31 23:59:59.999999'::timestamptz /* UTC */ => Text("1999-12-31T23:59:59.999999Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '1999-12-31 23:59:59.999999'::timestamp /* UTC */ => Text("1999-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'UTC' | SELECT '1969-12-31 23:59:59.999999'::timestamptz /* UTC */ => Text("1969-12-31T23:59:59.999999Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '1969-12-31 23:59:59.999999'::timestamp /* UTC */ => Text("1969-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'UTC' | SELECT '0001-01-01 00:00:00'::timestamptz /* UTC */ => Text("0001-01-01T00:00:00Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '0001-01-01 00:00:00'::timestamp /* UTC */ => Text("0001-01-01T00:00:00")
+SET LOCAL TimeZone = 'UTC' | SELECT '0001-12-31 23:59:59.5 BC'::timestamptz /* UTC */ => Text("0000-12-31T23:59:59.5Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '0001-12-31 23:59:59.5 BC'::timestamp /* UTC */ => Text("0000-12-31T23:59:59.5")
+SET LOCAL TimeZone = 'UTC' | SELECT '4713-01-01 00:00:00 BC'::timestamptz /* UTC */ => Text("-4712-01-01T00:00:00Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '4713-01-01 00:00:00 BC'::timestamp /* UTC */ => Text("-4712-01-01T00:00:00")
+SET LOCAL TimeZone = 'UTC' | SELECT '2262-04-12 00:00:00'::timestamptz /* UTC */ => Text("2262-04-12T00:00:00Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '2262-04-12 00:00:00'::timestamp /* UTC */ => Text("2262-04-12T00:00:00")
+SET LOCAL TimeZone = 'UTC' | SELECT '9999-12-31 23:59:59.999999'::timestamptz /* UTC */ => Text("9999-12-31T23:59:59.999999Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '9999-12-31 23:59:59.999999'::timestamp /* UTC */ => Text("9999-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'UTC' | SELECT '10000-01-01 00:00:00'::timestamptz /* UTC */ => Text("10000-01-01T00:00:00Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '10000-01-01 00:00:00'::timestamp /* UTC */ => Text("10000-01-01T00:00:00")
+SET LOCAL TimeZone = 'UTC' | SELECT '262142-12-31 23:59:59'::timestamptz /* UTC */ => Text("262142-12-31T23:59:59Z")
+SET LOCAL TimeZone = 'UTC' | SELECT '262142-12-31 23:59:59'::timestamp /* UTC */ => Text("262142-12-31T23:59:59")
+SET LOCAL TimeZone = 'UTC' | SELECT '294276-12-31 23:59:59.999999'::timestamptz /* UTC */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223371331199999999 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'UTC' | SELECT '294276-12-31 23:59:59.999999'::timestamp /* UTC */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223371331199999999 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'UTC' | SELECT 'infinity'::timestamptz /* UTC */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223372036854775807 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'UTC' | SELECT 'infinity'::timestamp /* UTC */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223372036854775807 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'UTC' | SELECT '-infinity'::timestamptz /* UTC */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: -9223372036854775808 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'UTC' | SELECT '-infinity'::timestamp /* UTC */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: -9223372036854775808 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '2026-10-17 12:34:56.789'::timestamptz /* Asia/Kolkata */ => Text("2026-10-17T07:04:56.789Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '2026-10-17 12:34:56.789'::timestamp /* Asia/Kolkata */ => Text("2026-10-17T12:34:56.789")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '2000-01-01 00:00:00'::timestamptz /* Asia/Kolkata */ => Text("1999-12-31T18:30:00Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '2000-01-01 00:00:00'::timestamp /* Asia/Kolkata */ => Text("2000-01-01T00:00:00")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '1999-12-31 23:59:59.999999'::timestamptz /* Asia/Kolkata */ => Text("1999-12-31T18:29:59.999999Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '1999-12-31 23:59:59.999999'::timestamp /* Asia/Kolkata */ => Text("1999-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '1969-12-31 23:59:59.999999'::timestamptz /* Asia/Kolkata */ => Text("1969-12-31T18:29:59.999999Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '1969-12-31 23:59:59.999999'::timestamp /* Asia/Kolkata */ => Text("1969-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '0001-01-01 00:00:00'::timestamptz /* Asia/Kolkata */ => Text("0000-12-31T18:06:32Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '0001-01-01 00:00:00'::timestamp /* Asia/Kolkata */ => Text("0001-01-01T00:00:00")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '0001-12-31 23:59:59.5 BC'::timestamptz /* Asia/Kolkata */ => Text("0000-12-31T18:06:31.5Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '0001-12-31 23:59:59.5 BC'::timestamp /* Asia/Kolkata */ => Text("0000-12-31T23:59:59.5")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '4713-01-01 00:00:00 BC'::timestamptz /* Asia/Kolkata */ => Text("-4713-12-31T18:06:32Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '4713-01-01 00:00:00 BC'::timestamp /* Asia/Kolkata */ => Text("-4712-01-01T00:00:00")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '2262-04-12 00:00:00'::timestamptz /* Asia/Kolkata */ => Text("2262-04-11T18:30:00Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '2262-04-12 00:00:00'::timestamp /* Asia/Kolkata */ => Text("2262-04-12T00:00:00")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '9999-12-31 23:59:59.999999'::timestamptz /* Asia/Kolkata */ => Text("9999-12-31T18:29:59.999999Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '9999-12-31 23:59:59.999999'::timestamp /* Asia/Kolkata */ => Text("9999-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '10000-01-01 00:00:00'::timestamptz /* Asia/Kolkata */ => Text("9999-12-31T18:30:00Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '10000-01-01 00:00:00'::timestamp /* Asia/Kolkata */ => Text("10000-01-01T00:00:00")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '262142-12-31 23:59:59'::timestamptz /* Asia/Kolkata */ => Text("262142-12-31T18:29:59Z")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '262142-12-31 23:59:59'::timestamp /* Asia/Kolkata */ => Text("262142-12-31T23:59:59")
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '294276-12-31 23:59:59.999999'::timestamptz /* Asia/Kolkata */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223371311399999999 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '294276-12-31 23:59:59.999999'::timestamp /* Asia/Kolkata */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223371331199999999 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT 'infinity'::timestamptz /* Asia/Kolkata */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223372036854775807 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT 'infinity'::timestamp /* Asia/Kolkata */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223372036854775807 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '-infinity'::timestamptz /* Asia/Kolkata */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: -9223372036854775808 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'Asia/Kolkata' | SELECT '-infinity'::timestamp /* Asia/Kolkata */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: -9223372036854775808 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'America/New_York' | SELECT '2026-10-17 12:34:56.789'::timestamptz /* America/New_York */ => Text("2026-10-17T16:34:56.789Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '2026-10-17 12:34:56.789'::timestamp /* America/New_York */ => Text("2026-10-17T12:34:56.789")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '2000-01-01 00:00:00'::timestamptz /* America/New_York */ => Text("2000-01-01T05:00:00Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '2000-01-01 00:00:00'::timestamp /* America/New_York */ => Text("2000-01-01T00:00:00")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '1999-12-31 23:59:59.999999'::timestamptz /* America/New_York */ => Text("2000-01-01T04:59:59.999999Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '1999-12-31 23:59:59.999999'::timestamp /* America/New_York */ => Text("1999-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '1969-12-31 23:59:59.999999'::timestamptz /* America/New_York */ => Text("1970-01-01T04:59:59.999999Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '1969-12-31 23:59:59.999999'::timestamp /* America/New_York */ => Text("1969-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '0001-01-01 00:00:00'::timestamptz /* America/New_York */ => Text("0001-01-01T04:56:02Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '0001-01-01 00:00:00'::timestamp /* America/New_York */ => Text("0001-01-01T00:00:00")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '0001-12-31 23:59:59.5 BC'::timestamptz /* America/New_York */ => Text("0001-01-01T04:56:01.5Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '0001-12-31 23:59:59.5 BC'::timestamp /* America/New_York */ => Text("0000-12-31T23:59:59.5")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '4713-01-01 00:00:00 BC'::timestamptz /* America/New_York */ => Text("-4712-01-01T04:56:02Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '4713-01-01 00:00:00 BC'::timestamp /* America/New_York */ => Text("-4712-01-01T00:00:00")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '2262-04-12 00:00:00'::timestamptz /* America/New_York */ => Text("2262-04-12T04:00:00Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '2262-04-12 00:00:00'::timestamp /* America/New_York */ => Text("2262-04-12T00:00:00")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '9999-12-31 23:59:59.999999'::timestamptz /* America/New_York */ => Text("10000-01-01T04:59:59.999999Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '9999-12-31 23:59:59.999999'::timestamp /* America/New_York */ => Text("9999-12-31T23:59:59.999999")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '10000-01-01 00:00:00'::timestamptz /* America/New_York */ => Text("10000-01-01T05:00:00Z")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '10000-01-01 00:00:00'::timestamp /* America/New_York */ => Text("10000-01-01T00:00:00")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '262142-12-31 23:59:59'::timestamptz /* America/New_York */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 8209320209999000000 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'America/New_York' | SELECT '262142-12-31 23:59:59'::timestamp /* America/New_York */ => Text("262142-12-31T23:59:59")
+SET LOCAL TimeZone = 'America/New_York' | SELECT '294276-12-31 23:59:59.999999'::timestamptz /* America/New_York */ => ERR database error 22008: timestamp out of range: "294276-12-31 23:59:59.999999"
+SET LOCAL TimeZone = 'America/New_York' | SELECT '294276-12-31 23:59:59.999999'::timestamp /* America/New_York */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223371331199999999 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'America/New_York' | SELECT 'infinity'::timestamptz /* America/New_York */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223372036854775807 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'America/New_York' | SELECT 'infinity'::timestamp /* America/New_York */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: 9223372036854775807 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'America/New_York' | SELECT '-infinity'::timestamptz /* America/New_York */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: -9223372036854775808 microseconds from 2000-01-01
+SET LOCAL TimeZone = 'America/New_York' | SELECT '-infinity'::timestamp /* America/New_York */ => ERR database: error occurred while decoding column 0: Postgres TIMESTAMP out of range for NaiveDateTime: -9223372036854775808 microseconds from 2000-01-01
+ | SELECT '12:34:56+02'::timetz => ERR database does not support: column "timetz" has type TIMETZ, which Value cannot carry; use PgBackend::pool
+ | SELECT '1 day 2 hours'::interval => ERR database does not support: column "interval" has type INTERVAL, which Value cannot carry; use PgBackend::pool

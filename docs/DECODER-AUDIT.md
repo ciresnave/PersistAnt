@@ -55,6 +55,13 @@ column's scale (`-0.50`, never a float); dates and times ISO 8601 (`2026-10-17`,
 | `interval`, `timetz`, other arrays (`int4[]`, `uuid[]`), `macaddr`, `money`, `oid`, `xml`, `bit`, `point`, ranges, `tsvector`, enum types, `record` | **loud**, naming the type | | | |
 | `BIT`, `GEOMETRY` | | **loud** | **loud** | |
 
+**Dates and times (ROADMAP row 54).** Read from the binary wire form into `jiff` civil types.
+Years -9999 to 9999 are carried; a later PostgreSQL year, `infinity`, `-infinity` and `24:00:00`
+are loud. A MySQL date with a zero month or day is loud, and an all-zero date is `Null`. MySQL
+`TIMESTAMP` is labelled `Z` because sqlx sets the session `time_zone` to `+00:00`; a caller that
+changes `time_zone` gets that zone's wall clock with the same `Z` (silent, ROADMAP row 55). The
+values are pinned per server in `tests/data/temporal-*.txt` (`tests/temporal_corpus.rs`).
+
 SQLite types the **value**, not the column: a `DATE`, `UUID` or `JSON` column returns whatever was
 stored in it (text, or a blob for a 16-byte uuid), and an `INTEGER` column holding text returns that
 text. That is SQLite's own rule and is pinned by the tests, not changed.

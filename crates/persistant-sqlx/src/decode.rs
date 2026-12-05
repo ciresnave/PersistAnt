@@ -8,8 +8,8 @@
 //!
 //! These are the pure formatters; each driver decides which column types reach them.
 
-use chrono::{Datelike, Timelike};
-use sqlx::types::chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use jiff::SignedDuration;
+use jiff::civil::{Date, DateTime, Time};
 use std::fmt::Write;
 
 /// A text array as JSON array text: `["a","b"]`, a `NULL` element as `null`. The canonical text of a
@@ -164,26 +164,109 @@ fn fraction(s: &mut String, micros: u32) {
 }
 
 /// `2026-10-17`
-pub(crate) fn date_text(d: NaiveDate) -> String {
+pub(crate) fn date_text(d: Date) -> String {
     format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day())
 }
 
 /// `12:34:56` or `12:34:56.789` (the fraction only when there is one, trailing zeros trimmed).
-pub(crate) fn time_text(t: NaiveTime) -> String {
+pub(crate) fn time_text(t: Time) -> String {
     let mut s = format!("{:02}:{:02}:{:02}", t.hour(), t.minute(), t.second());
-    // a leap second carries nanoseconds above one billion: keep the sub-second part only
-    fraction(&mut s, (t.nanosecond() % 1_000_000_000) / 1_000);
+    fraction(&mut s, t.subsec_nanosecond().unsigned_abs() / 1_000);
     s
 }
 
 /// `2026-10-17T12:34:56.789`, no zone.
-pub(crate) fn naive_text(t: NaiveDateTime) -> String {
+pub(crate) fn naive_text(t: DateTime) -> String {
     format!("{}T{}", date_text(t.date()), time_text(t.time()))
 }
 
-/// `2026-10-17T10:34:56.789Z`, always UTC.
-pub(crate) fn utc_text(t: DateTime<Utc>) -> String {
-    format!("{}Z", naive_text(t.naive_utc()))
+/// `2026-10-17T10:34:56.789Z`: the caller passes the time in UTC.
+pub(crate) fn utc_text(t: DateTime) -> String {
+    format!("{}Z", naive_text(t))
+}
+
+/// PostgreSQL counts dates and timestamps from this day.
+const PG_EPOCH: Date = Date::constant(2000, 1, 1);
+
+fn out_of_range(ty: &str, n: i64) -> String {
+    format!(
+        "{ty} out of range ({n}): only years -9999 to 9999 are carried, and not infinity; use PgBackend::pool"
+    )
+}
+
+/// PostgreSQL's binary `date`: days from 2000-01-01, 4 bytes.
+pub(crate) fn pg_date(b: &[u8]) -> Result<Date, String> {
+    let days = i32::from_be_bytes(b.try_into().map_err(|_| "a date is 4 bytes".to_string())?);
+    PG_EPOCH
+        .checked_add(SignedDuration::from_secs(i64::from(days) * 86_400))
+        .map_err(|_| out_of_range("DATE", i64::from(days)))
+}
+
+fn pg_i64(b: &[u8]) -> Result<i64, String> {
+    Ok(i64::from_be_bytes(
+        b.try_into().map_err(|_| "expected 8 bytes".to_string())?,
+    ))
+}
+
+/// PostgreSQL's binary `time`: microseconds from midnight. `24:00:00` is refused.
+pub(crate) fn pg_time(b: &[u8]) -> Result<Time, String> {
+    let us = pg_i64(b)?;
+    if !(0..86_400_000_000).contains(&us) {
+        return Err(out_of_range("TIME", us));
+    }
+    PG_EPOCH
+        .at(0, 0, 0, 0)
+        .checked_add(SignedDuration::from_micros(us))
+        .map(|t| t.time())
+        .map_err(|_| out_of_range("TIME", us))
+}
+
+/// PostgreSQL's binary `timestamp` and `timestamptz` (UTC): microseconds from 2000-01-01.
+pub(crate) fn pg_timestamp(b: &[u8]) -> Result<DateTime, String> {
+    let us = pg_i64(b)?;
+    PG_EPOCH
+        .at(0, 0, 0, 0)
+        .checked_add(SignedDuration::from_micros(us))
+        .map_err(|_| out_of_range("TIMESTAMP", us))
+}
+
+/// MySQL's binary `DATE`, `DATETIME` and `TIMESTAMP`: a length byte (4, 7 or 11), then year (2 bytes,
+/// little endian), month, day, and optionally hour, minute, second and microseconds (4 bytes). A
+/// date with a zero month or day is refused.
+#[cfg(any(feature = "mysql", test))]
+pub(crate) fn mysql_datetime(b: &[u8]) -> Result<DateTime, String> {
+    let bad = || format!("malformed date or time ({} bytes)", b.len());
+    let (&len, v) = b.split_first().ok_or_else(bad)?;
+    if usize::from(len) != v.len() || !matches!(len, 4 | 7 | 11) {
+        return Err(bad());
+    }
+    let year = u16::from_le_bytes([v[0], v[1]]);
+    let (month, day) = (v[2], v[3]);
+    let (hour, minute, second) = if v.len() >= 7 {
+        (v[4], v[5], v[6])
+    } else {
+        (0, 0, 0)
+    };
+    let micros = if v.len() == 11 {
+        u32::from_le_bytes([v[7], v[8], v[9], v[10]])
+    } else {
+        0
+    };
+    let invalid = || format!("server returned invalid date: {year}/{month}/{day}");
+    let nanos = micros
+        .checked_mul(1_000)
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or_else(invalid)?;
+    DateTime::new(
+        i16::try_from(year).map_err(|_| invalid())?,
+        i8::try_from(month).map_err(|_| invalid())?,
+        i8::try_from(day).map_err(|_| invalid())?,
+        i8::try_from(hour).map_err(|_| invalid())?,
+        i8::try_from(minute).map_err(|_| invalid())?,
+        i8::try_from(second).map_err(|_| invalid())?,
+        nanos,
+    )
+    .map_err(|_| invalid())
 }
 
 #[cfg(feature = "mysql")]
@@ -292,22 +375,62 @@ mod tests {
 
     #[test]
     fn dates_and_times() {
-        let d = NaiveDate::from_yo_opt(2026, 290).unwrap();
+        let d = jiff::civil::date(2026, 10, 17);
         assert_eq!(date_text(d), "2026-10-17");
-        let t = NaiveTime::from_hms_micro_opt(12, 34, 56, 789_000).unwrap();
+        let t = jiff::civil::time(12, 34, 56, 789_000_000);
         assert_eq!(time_text(t), "12:34:56.789");
+        assert_eq!(time_text(jiff::civil::time(12, 34, 56, 0)), "12:34:56");
+        let at = DateTime::from_parts(d, t);
+        assert_eq!(naive_text(at), "2026-10-17T12:34:56.789");
+        assert_eq!(utc_text(at), "2026-10-17T12:34:56.789Z");
+    }
+
+    #[test]
+    fn postgres_wire_values() {
         assert_eq!(
-            time_text(NaiveTime::from_hms_opt(12, 34, 56).unwrap()),
-            "12:34:56"
+            date_text(pg_date(&0i32.to_be_bytes()).unwrap()),
+            "2000-01-01"
         );
         assert_eq!(
-            naive_text(NaiveDateTime::new(d, t)),
-            "2026-10-17T12:34:56.789"
+            date_text(pg_date(&(-1i32).to_be_bytes()).unwrap()),
+            "1999-12-31"
         );
-        let at = NaiveDateTime::new(d, t)
-            .and_local_timezone(sqlx::types::chrono::FixedOffset::east_opt(2 * 3600).unwrap())
-            .unwrap()
-            .with_timezone(&Utc);
-        assert_eq!(utc_text(at), "2026-10-17T10:34:56.789Z");
+        for bad in [i32::MAX, i32::MIN, 3_000_000] {
+            assert!(pg_date(&bad.to_be_bytes()).is_err(), "{bad}");
+        }
+        assert!(pg_date(&[0; 3]).is_err());
+        let us = |n: i64| n.to_be_bytes();
+        assert_eq!(
+            naive_text(pg_timestamp(&us(-1)).unwrap()),
+            "1999-12-31T23:59:59.999999"
+        );
+        for bad in [i64::MAX, i64::MIN] {
+            assert!(pg_timestamp(&us(bad)).is_err(), "{bad}");
+        }
+        assert_eq!(
+            time_text(pg_time(&us(86_399_999_999)).unwrap()),
+            "23:59:59.999999"
+        );
+        assert!(pg_time(&us(86_400_000_000)).is_err());
+        assert!(pg_time(&us(-1)).is_err());
+    }
+
+    #[test]
+    fn mysql_wire_values() {
+        let day = [4, 0xea, 0x07, 10, 17];
+        assert_eq!(
+            naive_text(mysql_datetime(&day).unwrap()),
+            "2026-10-17T00:00:00"
+        );
+        let full = [11, 0xea, 0x07, 10, 17, 12, 34, 56, 1, 0, 0, 0];
+        assert_eq!(
+            naive_text(mysql_datetime(&full).unwrap()),
+            "2026-10-17T12:34:56.000001"
+        );
+        // Zero month, a text-protocol value, a short buffer.
+        assert!(mysql_datetime(&[4, 0xea, 0x07, 0, 0]).is_err());
+        assert!(mysql_datetime(b"2026-10-17").is_err());
+        assert!(mysql_datetime(&[7, 0xea, 0x07, 10, 17]).is_err());
+        assert!(mysql_datetime(&[]).is_err());
     }
 }
