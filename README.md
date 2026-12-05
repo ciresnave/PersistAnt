@@ -203,6 +203,8 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
 
 ## The other kinds (opt-in features)
 
+Which errors to retry, what refuses at open and what a stalled server does: [`docs/ERRORS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/ERRORS.md).
+
 `persistant` is one name for several crates (design: `docs/DESIGN-KINDS.md`). Everything above is
 unchanged; these features, all off by default, re-export the rest under one module each:
 
