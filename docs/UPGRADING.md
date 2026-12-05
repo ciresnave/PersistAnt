@@ -24,9 +24,19 @@ cannot renew or release it: it takes the key over only after it expires. Upgrade
 ### Rolling upgrades across 0.18.36 (PostgreSQL)
 
 Before 0.18.36 every `batch` locked one row; from 0.18.36 it locks one row per key stripe. While both run against
-one database, an old and a new batch on the same key do not necessarily wait for each other. By reading the code,
-preconditions still hold (a `Require` locks the row it reads, and a write that requires absence is an insert that
-refuses an existing row), and what can appear is a deadlock that `batch` retries. **This mix is not tested.**
+one database, an old and a new batch on the same key do not wait for each other on that lock. Preconditions still
+hold, by reading the code (a `Require` locks the row it reads, and a write that requires absence is an insert that
+refuses an existing row), and by one measurement:
+
+Measured 2026-12-05, `persistant-kv` and `persistant-sqlx` 0.18.30 (crates.io) beside 0.19.0, one local
+PostgreSQL 16, one process, three runs. Four workers of each version incremented one key (800 increments) and three
+keys named in opposite orders (400 each); old and new raced for 200 pairs of absent keys. No update was lost, no
+pair had two winners, no winner or a split write, and no call returned an error. The new side retried 39 batches
+over the whole program (0.18.30 does not count its retries). Controls: a held old lock row stopped the 0.18.30 batch
+and not the 0.19.0 one, and the same workers without preconditions lost updates (104 of 800 kept).
+
+Not measured: other versions below 0.18.36, several processes or hosts, and batches whose writes have no
+precondition.
 
 ## Breaking releases
 
