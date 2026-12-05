@@ -49,7 +49,8 @@ add `epoch_columns` and `json_columns` to `Rendered` literals. A `Sql` that asks
 The same release changes MySQL and MariaDB batch locking from one row of `persistant_kv_batch` to one per key
 stripe. While old and new processes share a store they do not exclude each other on the old row, so the deadlock
 it prevented can return and the retry is the backstop. A mixed run (8 workers each, the same three keys, 3 runs per
-server) lost no update and saw no error or retry.
+server) lost no update and saw no error or retry. The retry is bounded (16 attempts), so under sustained
+opposite-order contention `batch` can return an error.
 
 ### 0.20.0: `persistant-sqlx` no longer depends on `chrono`
 
