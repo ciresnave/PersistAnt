@@ -206,7 +206,7 @@ async fn the_relational_leaves_certify_on() {
         .map(|c| format!("{}: {:?} {}", c.leaf.id(), c.row.reason, c.row.note))
         .collect();
     // SQLite has no row locks (a write locks the whole database) and its `begin` holds that lock, so the
-    // probes that need a concurrent commit or transaction cannot run: those three leaves are honestly off.
+    // probes that need a concurrent commit or transaction cannot run: those leaves are honestly off.
     let ids: Vec<&str> = off.iter().map(|o| o.split(':').next().unwrap()).collect();
     assert_eq!(
         ids,
@@ -215,6 +215,7 @@ async fn the_relational_leaves_certify_on() {
             "rel.isolation.repeatable_read",
             "rel.isolation.serializable",
             "rel.row_lock",
+            "rel.skip_locked",
             "rel.advisory_lock"
         ],
         "{off:#?}"

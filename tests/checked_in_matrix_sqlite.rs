@@ -68,6 +68,7 @@ fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
             !matches!(
                 r.subject.as_str(),
                 "rel.row_lock"
+                    | "rel.skip_locked"
                     | "rel.advisory_lock"
                     | "rel.error.deadlock"
                     | "rel.isolation.repeatable_read"

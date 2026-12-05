@@ -68,6 +68,8 @@ pub enum Leaf {
     Savepoint,
     /// `rel.row_lock`
     RowLock,
+    /// `rel.skip_locked`
+    SkipLocked,
     /// `rel.advisory_lock`
     AdvisoryLock,
     /// `rel.upsert_where`
@@ -76,7 +78,7 @@ pub enum Leaf {
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 13] = [
+    pub const ALL: [Leaf; 14] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -88,6 +90,7 @@ impl Leaf {
         Leaf::IsolationSerializable,
         Leaf::Savepoint,
         Leaf::RowLock,
+        Leaf::SkipLocked,
         Leaf::AdvisoryLock,
         Leaf::UpsertWhere,
     ];
@@ -106,6 +109,7 @@ impl Leaf {
             Leaf::IsolationSerializable => "rel.isolation.serializable",
             Leaf::Savepoint => "rel.savepoint",
             Leaf::RowLock => "rel.row_lock",
+            Leaf::SkipLocked => "rel.skip_locked",
             Leaf::AdvisoryLock => "rel.advisory_lock",
             Leaf::UpsertWhere => "rel.upsert_where",
         }
@@ -120,6 +124,7 @@ impl Leaf {
             | Leaf::IsolationSerializable
             | Leaf::Savepoint
             | Leaf::RowLock
+            | Leaf::SkipLocked
             | Leaf::AdvisoryLock => &[Defect::NoTransactions],
             Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
             Leaf::UniqueClassified => &[Defect::UnclassifiedErrors],
@@ -404,6 +409,7 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::IsolationSerializable => serializable(b, &s).await,
         Leaf::Savepoint => savepoint(b, &s).await,
         Leaf::RowLock => row_lock(b, &s).await,
+        Leaf::SkipLocked => skip_locked(b, &s).await,
         Leaf::AdvisoryLock => advisory_lock(b, &s).await,
         Leaf::UpsertWhere => upsert_where(b, &s, constrained).await,
     }
@@ -952,6 +958,63 @@ async fn row_lock<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
         tx.commit().await?;
         if b.query(&probe, &[]).await?.len() != 1 {
             return wrong("the row is still locked after the transaction committed");
+        }
+        Ok(())
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.skip_locked`: a work queue read. With one of three rows locked by an open transaction,
+/// another connection gets exactly the other two; once it ends, all three.
+async fn skip_locked<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_skip_locked";
+    if matches!(s.0, Dialect::Sqlite) {
+        return Err(Failure::Backend(RelError::Unsupported(
+            "SQLite has no row locks: a write locks the whole database".to_string(),
+        )));
+    }
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, n BIGINT NOT NULL){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    for id in 1..=3 {
+        b.execute(
+            &format!("INSERT INTO {T} (id, n) VALUES ({}, {})", s.p(1), s.p(2)),
+            &[Value::Int(id), Value::Int(id)],
+        )
+        .await?;
+    }
+    let lock = format!("SELECT id FROM {T} WHERE id = 2 FOR UPDATE");
+    let take = format!("SELECT id FROM {T} ORDER BY id FOR UPDATE SKIP LOCKED");
+    let result = async {
+        let mut tx = b.begin(Isolation::ReadCommitted).await?;
+        if tx.query(&lock, &[]).await?.len() != 1 {
+            return wrong("FOR UPDATE did not return the row it locks");
+        }
+        // `b.query` runs on another connection, outside `tx`, and its own locks end with it.
+        let held = match b.query(&take, &[]).await {
+            Ok(rows) => rows,
+            Err(e) => {
+                let _ = tx.rollback().await;
+                return Err(e.into());
+            }
+        };
+        let ids: Vec<Vec<Value>> = held.iter().map(|r| r.values.clone()).collect();
+        if ids != [vec![Value::Int(1)], vec![Value::Int(3)]] {
+            let _ = tx.rollback().await;
+            return wrong("SKIP LOCKED did not return exactly the rows that are not locked");
+        }
+        tx.commit().await?;
+        if b.query(&take, &[]).await?.len() != 3 {
+            return wrong("a row is still skipped after the transaction committed");
         }
         Ok(())
     }
