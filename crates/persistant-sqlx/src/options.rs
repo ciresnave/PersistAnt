@@ -36,6 +36,40 @@ pub enum TlsPolicy {
     },
 }
 
+/// Whether the connection string itself says which TLS mode it wants (`sslmode` or `ssl-mode`, the
+/// two spellings sqlx reads, percent-encoded or not).
+pub(crate) fn names_tls_mode(url: &str) -> bool {
+    let url = url.split('#').next().unwrap_or_default();
+    let Some((_, query)) = url.split_once('?') else {
+        return false;
+    };
+    query.split('&').any(|pair| {
+        let key = pair.split('=').next().unwrap_or_default();
+        matches!(decode(key).as_slice(), b"sslmode" | b"ssl-mode")
+    })
+}
+
+/// Percent-decoding, as the URL query is read: a `%` not followed by two hex digits stays.
+fn decode(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let hex = |i: usize| b.get(i).and_then(|&c| (c as char).to_digit(16));
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Settings for [`PgBackend::connect_with`] (and `MysqlBackend::connect_with`, feature `mysql`).
 ///
 /// `#[non_exhaustive]`: build one from [`ConnectOptions::default`] and set what differs, with the
@@ -171,5 +205,31 @@ impl PgBackend {
             .fetch_one(&self.pool)
             .await
             .map_err(classify)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_tls_mode;
+
+    #[test]
+    fn only_a_query_key_names_a_mode() {
+        for url in [
+            "postgres://h/db?sslmode=disable",
+            "mysql://h/db?charset=x&ssl-mode=DISABLED",
+            "postgres://h/db?ssl%6dode=prefer",
+        ] {
+            assert!(names_tls_mode(url), "{url}");
+        }
+        for url in [
+            "postgres://h/db",
+            "postgres://u:sslmode@h/sslmode",
+            "postgres://h/db?application_name=sslmode",
+            "postgres://h/db?SSLMODE=disable",
+            "postgres://h/db#?sslmode=disable",
+            "postgres://h/db?sslmode%",
+        ] {
+            assert!(!names_tls_mode(url), "{url}");
+        }
     }
 }

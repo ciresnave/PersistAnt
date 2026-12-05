@@ -37,9 +37,10 @@ pub use testdb::{Cleanup, TestDb, TestDbOptions, TestTemplate};
 use persistant_relational::{
     Dialect, Isolation, RelError, RelationalBackend, RelationalTx, Row, Value,
 };
-use sqlx::postgres::{PgArguments, PgPoolOptions, PgRow};
+use sqlx::postgres::{PgArguments, PgConnectOptions, PgPoolOptions, PgRow, PgSslMode};
 use sqlx::query::Query;
 use sqlx::{Column, Postgres, Row as SqlxRow, TypeInfo, ValueRef};
+use std::str::FromStr;
 
 /// Classify an sqlx error by SQLSTATE (https://www.postgresql.org/docs/current/errcodes-appendix.html).
 pub(crate) fn classify(e: sqlx::Error) -> RelError {
@@ -237,10 +238,20 @@ impl PgBackend {
     /// Connect with default pool settings and read the server version.
     ///
     /// Prefer [`PgBackend::connect_secret`]: a `&str` URL is one `Debug` print from a log file.
+    ///
+    /// **TLS:** a URL that names no `sslmode` (with `PGSSLMODE` unset) gets
+    /// [`TlsPolicy::Require`]: encrypted or an error. The certificate is **not** checked. A mode
+    /// written in the URL is obeyed (`?sslmode=disable` for a server without TLS,
+    /// `?sslmode=verify-full` to check the certificate). A Unix socket is left as it is.
     pub async fn connect(url: &str) -> Result<Self, RelError> {
+        let mut options = PgConnectOptions::from_str(url).map_err(classify)?;
+        let socket = options.get_socket().is_some() || options.get_host().starts_with('/');
+        if !socket && std::env::var_os("PGSSLMODE").is_none() && !options::names_tls_mode(url) {
+            options = options.ssl_mode(PgSslMode::Require);
+        }
         let pool = PgPoolOptions::new()
             .max_connections(16)
-            .connect(url)
+            .connect_with(options)
             .await
             .map_err(classify)?;
         Self::from_pool(pool).await

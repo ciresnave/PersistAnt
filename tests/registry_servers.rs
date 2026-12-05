@@ -341,7 +341,9 @@ async fn a_role_without_temp_is_refused_by_the_live_check_and_only_by_it() {
     let admin_url = std::env::var(&var).unwrap();
     let (scheme, rest) = admin_url.split_once("://").unwrap();
     let (credentials, host_and_db) = rest.rsplit_once('@').unwrap();
-    let (host, _db) = host_and_db.split_once('/').unwrap();
+    let (host, db_and_query) = host_and_db.split_once('/').unwrap();
+    // The query carries the TLS mode, so the URLs built below keep it.
+    let query = db_and_query.find('?').map_or("", |i| &db_and_query[i..]);
     let admin = PgBackend::connect(&admin_url).await.unwrap();
     let suffix = std::process::id();
     let db = format!("persistant_live_check_{suffix}");
@@ -357,7 +359,7 @@ async fn a_role_without_temp_is_refused_by_the_live_check_and_only_by_it() {
         admin.execute(&sql, &[]).await.unwrap();
     }
     // The role must be able to make the key-value tables, or the open fails for another reason.
-    let inside = PgBackend::connect(&format!("{scheme}://{credentials}@{host}/{db}"))
+    let inside = PgBackend::connect(&format!("{scheme}://{credentials}@{host}/{db}{query}"))
         .await
         .unwrap();
     inside
@@ -365,7 +367,7 @@ async fn a_role_without_temp_is_refused_by_the_live_check_and_only_by_it() {
         .await
         .unwrap();
     drop(inside);
-    let role_url = format!("{scheme}://{role}:lc-test@{host}/{db}");
+    let role_url = format!("{scheme}://{role}:lc-test@{host}/{db}{query}");
     let ep = Endpoint::Url(role_url);
     let outcome = async {
         // Without the option: opens (the matrix is the gate), so the refusal below is the check's.
