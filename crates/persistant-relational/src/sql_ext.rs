@@ -45,6 +45,19 @@ pub fn prepare(
             params.len()
         )));
     }
+    // No column codec can be declared here, so a coded value could be neither bound nor decoded.
+    if !rendered.epoch_columns.is_empty()
+        || !rendered.json_columns.is_empty()
+        || rendered
+            .param_bindings
+            .iter()
+            .any(|b| matches!(b, Binding::EpochSeconds | Binding::JsonText))
+    {
+        return Err(RelError::Unsupported(
+            "the statement was translated with a column codec, which persistant does not support"
+                .into(),
+        ));
+    }
     if let Some(n) = rendered
         .param_bindings
         .iter()
@@ -214,18 +227,24 @@ mod tests {
                 sql: "SELECT ?2, ?1, ?1",
                 param_order: &[2, 1, 1],
                 param_bindings: &[Binding::Scalar, Binding::Scalar],
+                epoch_columns: &[],
+                json_columns: &[],
             },
             Rendered {
                 target: Target::Mysql,
                 sql: "SELECT ?, ?, ?",
                 param_order: &[2, 1, 1],
                 param_bindings: &[Binding::Scalar, Binding::Scalar],
+                epoch_columns: &[],
+                json_columns: &[],
             },
             Rendered {
                 target: Target::Postgres,
                 sql: "SELECT $2, $1, $1",
                 param_order: &[1, 2],
                 param_bindings: &[Binding::Scalar, Binding::NativeArray],
+                epoch_columns: &[],
+                json_columns: &[],
             },
         ],
     };
@@ -318,6 +337,8 @@ mod tests {
             sql: "UPDATE t SET a = $2 WHERE id = $1",
             param_order: &[2, 1],
             param_bindings: &[Binding::Scalar, Binding::Scalar],
+            epoch_columns: &[],
+            json_columns: &[],
         }],
     };
 
@@ -329,8 +350,60 @@ mod tests {
             sql: "SELECT 1 WHERE a = ANY($1)",
             param_order: &[1],
             param_bindings: &[Binding::NativeArray],
+            epoch_columns: &[],
+            json_columns: &[],
         }],
     };
+
+    /// persistant declares no column codecs, so it cannot bind or decode a coded value: a `Sql` that
+    /// asks for one is refused before anything is sent.
+    #[test]
+    fn a_column_codec_is_refused_before_it_is_sent() {
+        const BIND: Sql = Query {
+            params: 1,
+            constructs: &[],
+            rendered: &[Rendered {
+                target: Target::Sqlite,
+                sql: "SELECT ?1",
+                param_order: &[1],
+                param_bindings: &[Binding::EpochSeconds],
+                epoch_columns: &[],
+                json_columns: &[],
+            }],
+        };
+        const JSON_BIND: Sql = Query {
+            rendered: &[Rendered {
+                param_bindings: &[Binding::JsonText],
+                ..BIND.rendered[0]
+            }],
+            ..BIND
+        };
+        const EPOCH_COLUMN: Sql = Query {
+            rendered: &[Rendered {
+                param_bindings: &[Binding::Scalar],
+                epoch_columns: &[0],
+                ..BIND.rendered[0]
+            }],
+            ..BIND
+        };
+        const JSON_COLUMN: Sql = Query {
+            rendered: &[Rendered {
+                param_bindings: &[Binding::Scalar],
+                json_columns: &[0],
+                ..BIND.rendered[0]
+            }],
+            ..BIND
+        };
+        for q in [&BIND, &JSON_BIND, &EPOCH_COLUMN, &JSON_COLUMN] {
+            let db = fake(Dialect::Sqlite);
+            let e = block(db.query_sql(q, &[Value::Int(1)])).unwrap_err();
+            assert!(
+                matches!(&e, RelError::Unsupported(m) if m.contains("column codec")),
+                "{e:?}"
+            );
+            assert!(db.seen.0.lock().unwrap().is_empty());
+        }
+    }
 
     #[test]
     fn a_native_array_placeholder_takes_an_array_value_on_postgres_only() {
@@ -389,6 +462,8 @@ mod tests {
                 sql: "SELECT 1",
                 param_order: &[],
                 param_bindings: &[],
+                epoch_columns: &[],
+                json_columns: &[],
             }],
         };
         // The control: the named dialect runs.

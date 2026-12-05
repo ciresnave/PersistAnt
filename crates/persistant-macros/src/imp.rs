@@ -329,6 +329,8 @@ fn render(path: &str, e: &unisql_macro_core::Expansion) -> String {
                         "scalar" => "Scalar",
                         "native_array" => "NativeArray",
                         "json_array_text" => "JsonArrayText",
+                        "epoch_seconds" => "EpochSeconds",
+                        "json_text" => "JsonText",
                         other => unreachable!("unknown binding {other}"),
                     };
                     format!("{path}::Binding::{v}")
@@ -336,10 +338,12 @@ fn render(path: &str, e: &unisql_macro_core::Expansion) -> String {
                 .collect();
             format!(
                 "{path}::Rendered {{ target: {path}::Target::{target}, sql: {sql:?}, \
-                 param_order: &[{order}], param_bindings: &[{bindings}] }}",
+                 param_order: &[{order}], param_bindings: &[{bindings}], \n                 epoch_columns: &{epoch:?}, json_columns: &{json:?} }}",
                 sql = r.sql,
                 order = order.join(", "),
-                bindings = bindings.join(", ")
+                bindings = bindings.join(", "),
+                epoch = r.epoch_columns,
+                json = r.json_columns
             )
         })
         .collect();

@@ -30,6 +30,8 @@ const COUNT_ANY_M: Sql = Query {
         sql: "SELECT count(*) FROM arr_m WHERE id = ANY($1)",
         param_order: &[1],
         param_bindings: &[Binding::NativeArray],
+        epoch_columns: &[],
+        json_columns: &[],
     }],
 };
 
@@ -41,6 +43,8 @@ const COUNT_ANY: Sql = Query {
         sql: "SELECT count(*) FROM arr_t WHERE id = ANY($1)",
         param_order: &[1],
         param_bindings: &[Binding::NativeArray],
+        epoch_columns: &[],
+        json_columns: &[],
     }],
 };
 
@@ -52,6 +56,8 @@ const COUNT_UUID_ANY: Sql = Query {
         sql: "SELECT count(*) FROM arr_u WHERE id = ANY($1)",
         param_order: &[1],
         param_bindings: &[Binding::NativeArray],
+        epoch_columns: &[],
+        json_columns: &[],
     }],
 };
 
@@ -216,6 +222,8 @@ async fn misuse_is_a_typed_error_never_a_panic_or_a_cast() {
             sql: "SELECT count(*) FROM arr_m WHERE id = $1",
             param_order: &[1],
             param_bindings: &[Binding::Scalar],
+            epoch_columns: &[],
+            json_columns: &[],
         }],
     };
     let e = count(&db, &SCALAR, Value::Array(vec![Value::Int(1)]), None)
