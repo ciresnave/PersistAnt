@@ -3,7 +3,9 @@
 //! `time_zone`. Needs `PERSISTANT_TEST_MYSQL_URL` (MySQL or MariaDB).
 #![cfg(feature = "mysql")]
 
-use persistant_relational::{Isolation, RelError, RelationalBackend, RelationalTx, Row, Value};
+use persistant_relational::{
+    Dialect, Isolation, RelError, RelationalBackend, RelationalTx, Row, Value,
+};
 use persistant_sqlx::MysqlBackend;
 use sqlx::mysql::MySqlPoolOptions;
 
@@ -11,7 +13,10 @@ const STORED: &str = "2026-12-04T12:00:00Z";
 const OFFSET: &str = "SET SESSION time_zone = '+05:30'";
 
 fn refused(got: Result<Vec<Row>, RelError>) {
-    assert!(matches!(got, Err(RelError::Unsupported(_))), "{got:?}");
+    let Err(RelError::Unsupported(why)) = got else {
+        panic!("{got:?}");
+    };
+    assert!(why.contains("+05:30") && why.contains("+00:00"), "{why}");
 }
 
 fn stored(got: Result<Vec<Row>, RelError>) {
@@ -85,6 +90,21 @@ async fn a_timestamp_is_utc_or_refused() {
     tx.rollback().await.expect("rollback");
     one.execute(OFFSET, &[]).await.expect("set");
     refused(one.query(&select, &[]).await);
+
+    // MariaDB: a write that returns the refused `TIMESTAMP` is not kept.
+    if db.dialect() == Dialect::MariaDb {
+        let insert = format!("INSERT INTO {table} (c) VALUES (NOW()) RETURNING c");
+        refused(by_url.query(&insert, &[]).await);
+        let count = db
+            .query(&format!("SELECT COUNT(*) FROM {table}"), &[])
+            .await;
+        assert_eq!(count.expect("count"), vec![Row::new(vec![Value::Int(1)])]);
+        assert_eq!(db.query(&insert, &[]).await.expect("utc insert").len(), 1);
+        let count = db
+            .query(&format!("SELECT COUNT(*) FROM {table}"), &[])
+            .await;
+        assert_eq!(count.expect("count"), vec![Row::new(vec![Value::Int(2)])]);
+    }
 
     db.execute(&format!("DROP TABLE {table}"), &[])
         .await

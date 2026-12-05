@@ -431,9 +431,20 @@ impl RelationalBackend for MysqlBackend {
 
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Vec<Row>, RelError> {
         let q = bind(sqlx::query(AssertSqlSafe(sql.to_string())), params)?;
-        let mut conn = self.pool.acquire().await.map_err(classify)?;
-        let rows = q.fetch_all(&mut *conn).await.map_err(classify)?;
-        require_utc_for_timestamp(&mut conn, &rows).await?;
+        // The refusal comes after the statement ran, so one that writes and returns rows
+        // (`RETURNING`) runs in a transaction: a refused write is rolled back, not committed.
+        let rows = if sql.to_ascii_lowercase().contains("returning") {
+            let mut tx = self.pool.begin().await.map_err(classify)?;
+            let rows = q.fetch_all(&mut *tx).await.map_err(classify)?;
+            require_utc_for_timestamp(&mut tx, &rows).await?;
+            tx.commit().await.map_err(classify)?;
+            rows
+        } else {
+            let mut conn = self.pool.acquire().await.map_err(classify)?;
+            let rows = q.fetch_all(&mut *conn).await.map_err(classify)?;
+            require_utc_for_timestamp(&mut conn, &rows).await?;
+            rows
+        };
         rows.iter().map(decode).collect()
     }
 

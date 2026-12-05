@@ -6,3 +6,9 @@ kind: `persistant-sqlx`: a MySQL `TIMESTAMP` is given as UTC or refused
   `Unsupported` error; set `time_zone` to `+00:00` (sqlx's default) or select it as text with
   `CAST(.. AS CHAR)`. A query that returns a `TIMESTAMP` now asks the session for its zone, one
   more round trip.
+- The refusal comes after the statement ran. A `RETURNING` statement outside a transaction is rolled
+  back when refused (it now runs in one); a stored procedure that writes and returns a `TIMESTAMP`
+  keeps what it wrote. Inside your own transaction, roll it back. Statements run directly on
+  `MysqlBackend::pool` are sqlx's own and are not checked. A procedure that changes `time_zone` and
+  restores it while returning rows is not detected, and after a refused or accepted `TIMESTAMP`
+  query `FOUND_ROWS()` answers for the zone check.
