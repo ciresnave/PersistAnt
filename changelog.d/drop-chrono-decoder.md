@@ -1,4 +1,4 @@
-kind: **BREAKING**: `persistant-sqlx` no longer depends on `chrono`; `connection()` on its transactions
+kind: **BREAKING**: `persistant-sqlx` no longer depends on `chrono`; `connection()` added on its transactions
 ---
 - `persistant-sqlx` no longer depends on `chrono` or enables sqlx's `chrono` feature (the
   `RUSTSEC-2026-0543` unmaintained notice, ROADMAP row 54). Its row decoder reads dates and times
@@ -21,7 +21,9 @@ Added:
   the `chrono` ones.
   - **They do not pass sqlx's own check.** With sqlx 0.9.1, a `jiff` value as a checked parameter or
     `query_as!` field does not compile, `as _` included. Under `sqlx-query-checked`, such a call needs
-    `sqlx = none` (no sqlx check). `sqlx_query!` still gives date and time columns `chrono` types;
+    the option `sqlx = none,` written inside the macro call, before the SQL string
+    (`sqlx_query!(sqlx = none, "SELECT ..", value)`); that call then gets no sqlx check.
+    `sqlx_query!` still gives date and time columns `chrono` types;
     name a `jiff` type in the column to change that.
 - `PgTx::connection`, `MysqlTx::connection` and `SqliteTx::connection`: the transaction's own sqlx
   connection, so `sqlx::query!` and other sqlx statements run inside a PersistAnt transaction.
