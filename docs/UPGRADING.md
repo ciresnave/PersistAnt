@@ -40,6 +40,17 @@ precondition.
 
 ## Breaking releases
 
+### The release after 0.20.0: `unisql` 0.28.0
+
+If you use `persistant::relational::embed`: give matches on `Binding` arms for `EpochSeconds` and `JsonText`, and
+add `epoch_columns` and `json_columns` to `Rendered` literals. A `Sql` that asks for a column codec is refused with
+`RelError::Unsupported`.
+
+The same release changes MySQL and MariaDB batch locking from one row of `persistant_kv_batch` to one per key
+stripe. While old and new processes share a store they do not exclude each other on the old row, so the deadlock
+it prevented can return and the retry is the backstop. A mixed run (8 workers each, the same three keys, 3 runs per
+server) lost no update and saw no error or retry.
+
 ### 0.20.0: `persistant-sqlx` no longer depends on `chrono`
 
 If your `sqlx::query!` sites return `chrono` types, enable the feature yourself:
