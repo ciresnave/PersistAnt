@@ -66,6 +66,11 @@ async fn assert_pg_refuses(query: &str) {
 
 #[tokio::test]
 async fn postgres_without_a_mode_refuses_a_server_without_tls() {
+    // `PGSSLMODE` is the operator naming a mode, so there is nothing to default here.
+    if std::env::var_os("PGSSLMODE").is_some() {
+        eprintln!("skipped: PGSSLMODE is set in this environment");
+        return;
+    }
     assert_pg_refuses("").await;
     assert_pg_refuses("?application_name=x").await;
 }

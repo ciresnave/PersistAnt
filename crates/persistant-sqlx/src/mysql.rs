@@ -7,8 +7,8 @@
 //! 8.4; `ROW_COUNT()` follows the same flag). A caller that must tell them apart does not use an
 //! upsert's count: `KvOnRelational::claim_two_step` is written around that.
 //! TLS: [`MysqlBackend::connect_with`] takes a typed [`crate::TlsPolicy`] that overrides the URL's
-//! `ssl-mode`. `connect` and `connect_secret` leave the URL's `ssl-mode` in charge (sqlx's default
-//! is `PREFERRED`, a silent downgrade). `VerifyCa` maps to `VERIFY_CA`, `VerifyFull` to
+//! `ssl-mode`. `connect` and `connect_secret` obey a mode written in the URL; a URL that names none
+//! requires TLS (without checking the certificate) and does not fall back to plain text. `VerifyCa` maps to `VERIFY_CA`, `VerifyFull` to
 //! `VERIFY_IDENTITY`.
 
 use crate::{ConnectOptions, TlsPolicy};
