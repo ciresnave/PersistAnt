@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// One test at a time on the shared server (they share `persistant_kv` and its stripe rows).
+/// Taken before `store()`: on MySQL and MariaDB opening a store inserts every stripe row, which waits on a
+/// held one while locking the rows below it.
 static SERVER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A key under `prefix` whose stripe satisfies `ok`, and that is not already in `taken`.
@@ -34,8 +36,8 @@ fn prefix(test: &str) -> String {
 /// and finishes once released. With one global lock row this fails (the row held is not the row taken).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn disjoint_stripes_run_while_a_stripe_is_held() {
-    let Some(kv) = store().await else { return };
     let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
     let p = prefix("disjoint");
     let a = key_where(&p, &[], |s| s != 1);
     let sa = batch_stripe(&a);
@@ -92,8 +94,8 @@ async fn disjoint_stripes_run_while_a_stripe_is_held() {
 /// SAFE: 8 workers read-modify-write ONE key. No lost update, no error, no deadlock retry.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn same_key_workers_lose_no_update() {
-    let Some(kv) = store().await else { return };
     let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
     let kv = Arc::new(kv);
     let key = format!("{}/counter", prefix("samekey"));
     let before = kv.batch_retries();
@@ -133,8 +135,8 @@ async fn same_key_workers_lose_no_update() {
 /// added for. All three counters must reach 64 together and no retry may be needed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn overlapping_keys_in_opposite_order_do_not_deadlock() {
-    let Some(kv) = store().await else { return };
     let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
     let kv = Arc::new(kv);
     let p = prefix("overlap");
     // Three keys in three different stripes (so a stripe scheme has to order them).
@@ -202,8 +204,8 @@ async fn overlapping_keys_in_opposite_order_do_not_deadlock() {
 /// Exactly one wins each round, the other is told `false`, no error, no retry.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn absent_keys_in_opposite_order_one_winner_no_retry() {
-    let Some(kv) = store().await else { return };
     let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
     let kv = Arc::new(kv);
     let p = prefix("absent");
     let before = kv.batch_retries();
@@ -248,8 +250,8 @@ async fn absent_keys_in_opposite_order_one_winner_no_retry() {
 /// batch cut off while waiting for a held lock leaves none either.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_refused_or_cut_off_batch_leaves_no_partial_rows() {
-    let Some(kv) = store().await else { return };
     let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
     let p = prefix("rollback");
     let (x, y, z) = (format!("{p}/x"), format!("{p}/y"), format!("{p}/z"));
     kv.put(&z, b"real".to_vec(), None).await.unwrap();
@@ -313,8 +315,8 @@ async fn a_refused_or_cut_off_batch_leaves_no_partial_rows() {
 /// by the design's gate (at most 1 per 100 batches).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn neighbouring_keys_workers_do_not_deadlock() {
-    let Some(kv) = store().await else { return };
     let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
     let kv = Arc::new(kv);
     let p = prefix("neighbour");
     let before = kv.batch_retries();
