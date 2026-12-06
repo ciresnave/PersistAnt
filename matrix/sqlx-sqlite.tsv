@@ -328,6 +328,7 @@ capability	rel.isolation.repeatable_read	sqlite	3.54.1	dialect=sqlite	no	missing
 capability	rel.isolation.serializable	sqlite	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=linux;probe=rel::rel.isolation.serializable	database does not support: begin() is BEGIN IMMEDIATE: it holds the write lock, so no other connection can commit during the transaction and the probe cannot run
 capability	rel.savepoint	sqlite	3.54.1	dialect=sqlite	yes		arch=x86_64;os=linux;probe=rel::rel.savepoint	
 capability	rel.row_lock	sqlite	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=linux;probe=rel::rel.row_lock	database does not support: SQLite has no row locks: a write locks the whole database
+capability	rel.skip_locked	sqlite	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=linux;probe=rel::rel.skip_locked	database does not support: SQLite has no row locks: a write locks the whole database
 capability	rel.advisory_lock	sqlite	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=linux;probe=rel::rel.advisory_lock	database does not support: sqlite has no transaction-scoped named lock
 capability	rel.upsert_where	sqlite	3.54.1	dialect=sqlite	yes		arch=x86_64;os=linux;probe=rel::rel.upsert_where	
 capability	rel.migrate.apply	sqlite	3.54.1	dialect=sqlite	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
@@ -374,6 +375,7 @@ capability	rel.isolation.repeatable_read	sqlite-full	3.54.1	dialect=sqlite	no	mi
 capability	rel.isolation.serializable	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=linux;probe=rel::rel.isolation.serializable	database does not support: begin() is BEGIN IMMEDIATE: it holds the write lock, so no other connection can commit during the transaction and the probe cannot run
 capability	rel.savepoint	sqlite-full	3.54.1	dialect=sqlite	yes		arch=x86_64;os=linux;probe=rel::rel.savepoint	
 capability	rel.row_lock	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=linux;probe=rel::rel.row_lock	database does not support: SQLite has no row locks: a write locks the whole database
+capability	rel.skip_locked	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=linux;probe=rel::rel.skip_locked	database does not support: SQLite has no row locks: a write locks the whole database
 capability	rel.advisory_lock	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=linux;probe=rel::rel.advisory_lock	database does not support: sqlite has no transaction-scoped named lock
 capability	rel.upsert_where	sqlite-full	3.54.1	dialect=sqlite	yes		arch=x86_64;os=linux;probe=rel::rel.upsert_where	
 capability	rel.migrate.apply	sqlite-full	3.54.1	dialect=sqlite	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
@@ -389,6 +391,9 @@ capability	kv.delete_erased	kv-on-relational:sqlite-full	0.21+3.54.1	dialect=sql
 capability	kv.delete_erased	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=x86_64;controls=held;os=linux;probe=delete_erased::kv.delete_erased	
 capability	text.index.erased	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=x86_64;controls=held;os=linux;probe=text::text.index.erased	
 capability	storage.secure_delete	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=x86_64;controls=held;os=linux;probe=secure_delete::storage.secure_delete	
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	no	missing	arch=x86_64;controls=held;os=linux;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -journal, db
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite-full	0.21+3.54.1	dialect=sqlite	no	missing	arch=x86_64;controls=held;os=linux;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -wal, db
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	no	missing	arch=x86_64;controls=held;os=linux;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -journal, db
 capability	kv.get	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=kv::kv.get	
 capability	kv.put	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=kv::kv.put	
 capability	kv.delete	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=kv::kv.delete	
@@ -427,6 +432,7 @@ capability	rel.isolation.repeatable_read	sqlite	3.54.1	dialect=sqlite	no	missing
 capability	rel.isolation.serializable	sqlite	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=windows;probe=rel::rel.isolation.serializable	database does not support: begin() is BEGIN IMMEDIATE: it holds the write lock, so no other connection can commit during the transaction and the probe cannot run
 capability	rel.savepoint	sqlite	3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=rel::rel.savepoint	
 capability	rel.row_lock	sqlite	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=windows;probe=rel::rel.row_lock	database does not support: SQLite has no row locks: a write locks the whole database
+capability	rel.skip_locked	sqlite	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=windows;probe=rel::rel.skip_locked	database does not support: SQLite has no row locks: a write locks the whole database
 capability	rel.advisory_lock	sqlite	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=windows;probe=rel::rel.advisory_lock	database does not support: sqlite has no transaction-scoped named lock
 capability	rel.upsert_where	sqlite	3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=rel::rel.upsert_where	
 capability	rel.migrate.apply	sqlite	3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=rel::rel.migrate.apply	
@@ -473,6 +479,7 @@ capability	rel.isolation.repeatable_read	sqlite-full	3.54.1	dialect=sqlite	no	mi
 capability	rel.isolation.serializable	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=windows;probe=rel::rel.isolation.serializable	database does not support: begin() is BEGIN IMMEDIATE: it holds the write lock, so no other connection can commit during the transaction and the probe cannot run
 capability	rel.savepoint	sqlite-full	3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=rel::rel.savepoint	
 capability	rel.row_lock	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=windows;probe=rel::rel.row_lock	database does not support: SQLite has no row locks: a write locks the whole database
+capability	rel.skip_locked	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=windows;probe=rel::rel.skip_locked	database does not support: SQLite has no row locks: a write locks the whole database
 capability	rel.advisory_lock	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=x86_64;os=windows;probe=rel::rel.advisory_lock	database does not support: sqlite has no transaction-scoped named lock
 capability	rel.upsert_where	sqlite-full	3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=rel::rel.upsert_where	
 capability	rel.migrate.apply	sqlite-full	3.54.1	dialect=sqlite	yes		arch=x86_64;os=windows;probe=rel::rel.migrate.apply	
@@ -488,6 +495,9 @@ capability	kv.delete_erased	kv-on-relational:sqlite-full	0.21+3.54.1	dialect=sql
 capability	kv.delete_erased	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=x86_64;controls=held;os=windows;probe=delete_erased::kv.delete_erased	
 capability	text.index.erased	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=x86_64;controls=held;os=windows;probe=text::text.index.erased	
 capability	storage.secure_delete	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=x86_64;controls=held;os=windows;probe=secure_delete::storage.secure_delete	
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	no	missing	arch=x86_64;controls=held;os=windows;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -journal, db
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite-full	0.21+3.54.1	dialect=sqlite	no	missing	arch=x86_64;controls=held;os=windows;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -wal, db
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	no	missing	arch=x86_64;controls=held;os=windows;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -journal, db
 capability	kv.get	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=kv::kv.get	
 capability	kv.put	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=kv::kv.put	
 capability	kv.delete	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=kv::kv.delete	
@@ -526,6 +536,7 @@ capability	rel.isolation.repeatable_read	sqlite	3.54.1	dialect=sqlite	no	missing
 capability	rel.isolation.serializable	sqlite	3.54.1	dialect=sqlite	no	missing	arch=aarch64;os=macos;probe=rel::rel.isolation.serializable	database does not support: begin() is BEGIN IMMEDIATE: it holds the write lock, so no other connection can commit during the transaction and the probe cannot run
 capability	rel.savepoint	sqlite	3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=rel::rel.savepoint	
 capability	rel.row_lock	sqlite	3.54.1	dialect=sqlite	no	missing	arch=aarch64;os=macos;probe=rel::rel.row_lock	database does not support: SQLite has no row locks: a write locks the whole database
+capability	rel.skip_locked	sqlite	3.54.1	dialect=sqlite	no	missing	arch=aarch64;os=macos;probe=rel::rel.skip_locked	database does not support: SQLite has no row locks: a write locks the whole database
 capability	rel.advisory_lock	sqlite	3.54.1	dialect=sqlite	no	missing	arch=aarch64;os=macos;probe=rel::rel.advisory_lock	database does not support: sqlite has no transaction-scoped named lock
 capability	rel.upsert_where	sqlite	3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=rel::rel.upsert_where	
 capability	rel.migrate.apply	sqlite	3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=rel::rel.migrate.apply	
@@ -572,6 +583,7 @@ capability	rel.isolation.repeatable_read	sqlite-full	3.54.1	dialect=sqlite	no	mi
 capability	rel.isolation.serializable	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=aarch64;os=macos;probe=rel::rel.isolation.serializable	database does not support: begin() is BEGIN IMMEDIATE: it holds the write lock, so no other connection can commit during the transaction and the probe cannot run
 capability	rel.savepoint	sqlite-full	3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=rel::rel.savepoint	
 capability	rel.row_lock	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=aarch64;os=macos;probe=rel::rel.row_lock	database does not support: SQLite has no row locks: a write locks the whole database
+capability	rel.skip_locked	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=aarch64;os=macos;probe=rel::rel.skip_locked	database does not support: SQLite has no row locks: a write locks the whole database
 capability	rel.advisory_lock	sqlite-full	3.54.1	dialect=sqlite	no	missing	arch=aarch64;os=macos;probe=rel::rel.advisory_lock	database does not support: sqlite has no transaction-scoped named lock
 capability	rel.upsert_where	sqlite-full	3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=rel::rel.upsert_where	
 capability	rel.migrate.apply	sqlite-full	3.54.1	dialect=sqlite	yes		arch=aarch64;os=macos;probe=rel::rel.migrate.apply	
@@ -587,3 +599,6 @@ capability	kv.delete_erased	kv-on-relational:sqlite-full	0.21+3.54.1	dialect=sql
 capability	kv.delete_erased	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=aarch64;controls=held;os=macos;probe=delete_erased::kv.delete_erased	
 capability	text.index.erased	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=aarch64;controls=held;os=macos;probe=text::text.index.erased	
 capability	storage.secure_delete	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	yes		arch=aarch64;controls=held;os=macos;probe=secure_delete::storage.secure_delete	
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite	no	missing	arch=aarch64;controls=held;os=macos;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -journal, db
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite-full	0.21+3.54.1	dialect=sqlite	no	missing	arch=aarch64;controls=held;os=macos;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -wal, db
+capability	storage.no_plaintext_at_rest	kv-on-relational:sqlite	0.21+3.54.1	dialect=sqlite;secure_delete=on	no	missing	arch=aarch64;controls=held;os=macos;probe=plaintext_probe::storage.no_plaintext_at_rest	canary found raw in: -journal, db
