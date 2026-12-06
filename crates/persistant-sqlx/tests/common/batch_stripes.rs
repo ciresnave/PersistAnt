@@ -7,8 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// One test at a time on the shared server (they share `persistant_kv` and its stripe rows).
-/// Taken before `store()`: on MySQL and MariaDB opening a store inserts every stripe row, which waits on a
-/// held one while locking the rows below it.
+/// Taken before `store()`: seeding a fresh database inserts every stripe row, which waits on a held one.
 static SERVER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A key under `prefix` whose stripe satisfies `ok`, and that is not already in `taken`.
@@ -341,4 +340,55 @@ async fn neighbouring_keys_workers_do_not_deadlock() {
     let retries = kv.batch_retries() - before;
     println!("neighbouring keys: {retries} retries in 8000 batches");
     assert!(retries <= 80, "{retries} retries in 8000 batches");
+}
+
+/// USEFUL (row 60): opening a store on an already seeded database waits on no held stripe row, so it neither
+/// stalls nor holds locks that stall batches on other stripes. Stripe 1 is seeded by its own statement,
+/// so it is held in a second round.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn open_does_not_block_batches_while_a_stripe_is_held() {
+    let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
+    for held in [129, 1] {
+        let b = key_where(&prefix("open"), &[], |s| s > 1 && s < 129);
+        let lock = format!("SELECT id FROM persistant_kv_batch WHERE id = {held} FOR UPDATE");
+        let mut holder = kv
+            .backend_handle()
+            .begin(Isolation::ReadCommitted)
+            .await
+            .unwrap();
+        holder.query(&lock, &[]).await.unwrap();
+        let opening = tokio::spawn(async { store().await.is_some() });
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        let batch = tokio::time::timeout(
+            Duration::from_secs(5),
+            kv.batch(&[BatchOp::put(&b, b"b".to_vec())]),
+        )
+        .await;
+        let batch_done = matches!(batch, Ok(Ok(true)));
+        let open_done = opening.is_finished();
+        holder.rollback().await.unwrap();
+        assert!(opening.await.unwrap());
+        assert!(batch_done, "stripe {held} held: a batch on another stripe was blocked by an open");
+        assert!(open_done, "stripe {held} held: open waited for it");
+        kv.delete(&b).await.unwrap();
+    }
+}
+
+/// SAFE (row 60): an open still seeds a database that is short of stripe rows (the control on skipping).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn open_restores_a_missing_stripe_row() {
+    let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
+    kv.backend_handle()
+        .execute("DELETE FROM persistant_kv_batch WHERE id IN (1, 200)", &[])
+        .await
+        .unwrap();
+    assert!(store().await.is_some());
+    let rows = kv
+        .backend_handle()
+        .query("SELECT COUNT(*) FROM persistant_kv_batch", &[])
+        .await
+        .unwrap();
+    assert_eq!(rows[0].int(0), Some(persistant_kv::BATCH_STRIPES));
 }
