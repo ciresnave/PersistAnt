@@ -202,35 +202,57 @@ impl<R: RelationalBackend> KvOnRelational<R> {
             ],
         )
         .await?;
-        match db
-            .execute("INSERT INTO persistant_kv_batch (id) VALUES (1)", &[])
-            .await
-        {
-            Ok(_) | Err(RelError::UniqueViolation { .. }) => {}
-            Err(e) => return Err(err(e)),
-        }
-        if *tr.dialect() == Dialect::Postgres {
-            // The other stripes (id 1 is stripe 1). One statement; a database that has them is left alone.
-            db.execute(
+        // SQLite locks nothing per row and uses only row 1.
+        let wanted = if *tr.dialect() == Dialect::Sqlite {
+            1
+        } else {
+            BATCH_STRIPES
+        };
+        // Seed only when a row is missing, found by a plain (non-locking) read. An insert of an existing row
+        // waits on a transaction that holds it, and on MySQL and MariaDB keeps the locks it took before
+        // waiting, so an open would stall batches on other stripes.
+        let seeded = db
+            .query(
                 &format!(
-                    "INSERT INTO persistant_kv_batch (id) SELECT g FROM generate_series(2, {BATCH_STRIPES}) g                      ON CONFLICT DO NOTHING"
+                    "SELECT COUNT(*) FROM persistant_kv_batch WHERE id BETWEEN 1 AND {wanted}"
                 ),
                 &[],
             )
             .await
-            .map_err(err)?;
-        } else if matches!(tr.dialect(), Dialect::MySql | Dialect::MariaDb) {
-            // The same stripes. The list is built here (no recursive CTE), the same text on both servers.
-            let ids: Vec<String> = (2..=BATCH_STRIPES).map(|i| format!("({i})")).collect();
-            db.execute(
-                &format!(
-                    "INSERT IGNORE INTO persistant_kv_batch (id) VALUES {}",
-                    ids.join(",")
-                ),
-                &[],
-            )
-            .await
-            .map_err(err)?;
+            .map_err(err)?
+            .first()
+            .and_then(|r| r.int(0));
+        if seeded != Some(wanted) {
+            match db
+                .execute("INSERT INTO persistant_kv_batch (id) VALUES (1)", &[])
+                .await
+            {
+                Ok(_) | Err(RelError::UniqueViolation { .. }) => {}
+                Err(e) => return Err(err(e)),
+            }
+            if *tr.dialect() == Dialect::Postgres {
+                // The other stripes (id 1 is stripe 1). One statement; a database that has them is left alone.
+                db.execute(
+                    &format!(
+                        "INSERT INTO persistant_kv_batch (id) SELECT g FROM generate_series(2, {BATCH_STRIPES}) g                      ON CONFLICT DO NOTHING"
+                    ),
+                    &[],
+                )
+                .await
+                .map_err(err)?;
+            } else if matches!(tr.dialect(), Dialect::MySql | Dialect::MariaDb) {
+                // The same stripes. The list is built here (no recursive CTE), the same text on both servers.
+                let ids: Vec<String> = (2..=BATCH_STRIPES).map(|i| format!("({i})")).collect();
+                db.execute(
+                    &format!(
+                        "INSERT IGNORE INTO persistant_kv_batch (id) VALUES {}",
+                        ids.join(",")
+                    ),
+                    &[],
+                )
+                .await
+                .map_err(err)?;
+            }
         }
         let name = format!("kv-on-relational:{}", db.backend());
         let version = format!(
