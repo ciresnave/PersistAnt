@@ -81,3 +81,16 @@ fn an_id_with_no_files_of_its_own_refuses_both() {
         "{e}"
     );
 }
+
+#[test]
+fn a_file_mode_need_is_met_only_with_owner_only() {
+    let needs = ProviderNeeds::new(
+        vec![CapabilityId::new("blob.file_mode").expect("a literal id")],
+        Durability::Volatile,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let at = Endpoint::path(dir.path().join("s"));
+    let e = registry::open_named_with("fs", &at, &needs, &OpenOptions::new()).unwrap_err();
+    assert!(matches!(e, OpenError::Unmet(_)), "{e}");
+    registry::open_named_with("fs", &at, &needs, &OpenOptions::new().with_owner_only()).unwrap();
+}

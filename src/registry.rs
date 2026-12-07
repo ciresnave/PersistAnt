@@ -836,7 +836,10 @@ fn weakest_declared(surfaces: &[(Kind, Surface)]) -> Option<Declared> {
 }
 
 fn provider_for(s: &Spec, matrix: &Matrix, bounded: bool, kinds: &[Kind]) -> Provider {
-    let surfaces = surfaces_for(s, matrix, bounded, kinds);
+    provider_of(s, surfaces_for(s, matrix, bounded, kinds))
+}
+
+fn provider_of(s: &Spec, surfaces: Vec<(Kind, Surface)>) -> Provider {
     let declared = weakest_declared(&surfaces);
     Provider::new(
         s.id,
@@ -1553,7 +1556,14 @@ pub async fn open_named_with(
         });
     }
     let kinds = kinds_named(needs);
-    let p = provider_for(spec, m, options.call_bound.is_some(), &kinds);
+    let mut planned = surfaces_for(spec, m, options.call_bound.is_some(), &kinds);
+    if options.owner_only {
+        // The blob store will be opened owner-only, so the `file_mode` rows apply to it.
+        for (_, surface) in planned.iter_mut().filter(|(k, _)| *k == Kind::Blob) {
+            surface.config = surface.config.clone().with("file_mode", "owner_only");
+        }
+    }
+    let p = provider_of(spec, planned);
     provider::providers(std::slice::from_ref(&p), needs, m).map_err(OpenError::Unmet)?;
     let kv = open_kv(spec.id, endpoint, options).await?;
     if kv.backend() != spec.kv_backend {
