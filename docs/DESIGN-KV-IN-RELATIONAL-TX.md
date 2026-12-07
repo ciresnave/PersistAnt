@@ -103,3 +103,19 @@ Each is one PR and a minor bump. The capability and leaf are additive; nothing i
 3. **The in-tx `batch` skips the batch lock: confirmed.** It can therefore be a deadlock victim and returns
    the error unchanged (no retry); that is documented on the method and asserted in the capability leaf.
 4. Items in section 7 stay listed as unverified.
+
+## 9. Work order 3 (trait and wrapper forwarding): held on a consumer (pm-ants, 2026-12-07)
+
+Orders 1 and 2 are built as option A. Order 3 would promote A to option B (section 3). It is **held until
+a consumer asks for kind-generic code over a transaction**; it is not declined. The question that
+blocked it was the error type, and the trade-off is:
+
+| Choice | Shape | For | Against |
+|---|---|---|---|
+| A (as built) | Inherent `*_in` methods on `KvOnRelational`, errors returned as `RelError` unchanged | Done; no new trait; no error mapping to get wrong | `Traced` / `Faulty` cannot wrap it; kind-generic code cannot call it |
+| B | A trait over a tx-bound adapter with `KvBackend`'s method names, error `KvError` | One method set; wrappers can forward | Needs a `RelError` to `KvError` mapping that keeps deadlock and serialization failures retryable by the caller; the mapping is a new place to lose information |
+| C | Same trait, error `RelError` | No mapping | A kv trait whose errors are relational ones; wrappers and callers written against `KvError` do not fit |
+
+Decision (pm-ants, 2026-12-07): **skip the trait until a consumer asks**; keep A. When one does, the
+error type is decided with that consumer's call site in front of us, not in advance. Nothing here was
+built or run.
