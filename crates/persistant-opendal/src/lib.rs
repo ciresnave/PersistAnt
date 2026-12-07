@@ -181,6 +181,24 @@ impl OpendalBlob {
 }
 
 impl OpendalBlob {
+    /// OpenDAL's whole-value write, aborting the writer if it fails: `fs` otherwise leaves its
+    /// scratch file when the final rename fails.
+    async fn write_whole(&self, key: &str, bytes: Vec<u8>) -> Result<(), BlobError> {
+        if !self.atomic_replace || self.fs.is_none() {
+            return self.op.write(key, bytes).await.map(|_| ()).map_err(backend);
+        }
+        let mut w = self.op.writer(key).await.map_err(backend)?;
+        let r = match w.write(bytes).await {
+            Ok(()) => w.close().await.map(|_| ()),
+            Err(e) => Err(e),
+        };
+        if r.is_err() {
+            // The first error is the one to report.
+            let _ = w.abort().await;
+        }
+        r.map_err(backend)
+    }
+
     /// A whole value written through the hand-staged sink (an owner-only scratch file renamed onto
     /// the key): the replace is atomic, as a scratch directory promises.
     async fn write_staged(&self, key: &str, bytes: &[u8]) -> Result<(), BlobError> {
@@ -264,7 +282,7 @@ impl BlobBackend for OpendalBlob {
             return self.write_staged(key, &bytes).await;
         }
         let created = self.precreate(key, "write")?;
-        let r = self.op.write(key, bytes).await.map(|_| ()).map_err(backend);
+        let r = self.write_whole(key, bytes).await;
         if r.is_err()
             && let Some(p) = created
         {
@@ -407,7 +425,7 @@ impl BlobBackend for OpendalBlob {
         if self.owner_only && self.fs.is_some() {
             return self.write_staged(key, &bytes).await;
         }
-        self.op.write(key, bytes).await.map(|_| ()).map_err(backend)
+        self.write_whole(key, bytes).await
     }
 
     async fn read_range(
@@ -483,7 +501,11 @@ impl BlobSink for OpendalSink {
                 .writer
                 .take()
                 .ok_or_else(|| BlobError::Backend("the sink is finished".to_string()))?;
-            w.close().await.map(|_| ()).map_err(backend)
+            let r = w.close().await.map(|_| ()).map_err(backend);
+            if r.is_err() {
+                let _ = w.abort().await;
+            }
+            r
         })
     }
 
