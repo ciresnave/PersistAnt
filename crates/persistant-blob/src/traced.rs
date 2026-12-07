@@ -46,7 +46,7 @@ impl<B: BlobBackend> Traced<B> {
             "persist.outcome",
             match &r {
                 Ok(_) => "ok",
-                Err(BlobError::Backend(_)) => "backend",
+                Err(BlobError::Backend(_) | BlobError::Io { .. }) => "backend",
                 Err(BlobError::Unsupported(_)) => "unsupported",
                 Err(BlobError::Changed(_)) => "changed",
             },
@@ -78,7 +78,7 @@ fn record_outcome(span: &tracing::Span, r: &Result<(), BlobError>) {
         "persist.outcome",
         match r {
             Ok(()) => "ok",
-            Err(BlobError::Backend(_)) => "backend",
+            Err(BlobError::Backend(_) | BlobError::Io { .. }) => "backend",
             Err(BlobError::Unsupported(_)) => "unsupported",
             Err(BlobError::Changed(_)) => "changed",
         },

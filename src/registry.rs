@@ -276,6 +276,16 @@ pub enum OpenError {
         /// The id asked for.
         id: &'static str,
     },
+    /// [`OpenOptions::owner_only`] was asked of a provider other than `fs`. Nothing was touched.
+    OwnerOnlyUnsupported {
+        /// The id asked for.
+        id: &'static str,
+    },
+    /// [`OpenOptions::executable`] was asked of a provider other than `fs`. Nothing was touched.
+    ExecutableUnsupported {
+        /// The id asked for.
+        id: &'static str,
+    },
     /// [`OpenOptions::live_check`] was asked for a provider with no relational layer to run it on
     /// (`memory`, `fs`). Nothing was touched.
     LiveCheckUnsupported {
@@ -347,6 +357,14 @@ impl fmt::Display for OpenError {
             OpenError::BoundUnsupported { id } => {
                 write!(f, "backend `{id}` cannot be opened with a call bound")
             }
+            OpenError::OwnerOnlyUnsupported { id } => write!(
+                f,
+                "backend `{id}` cannot be opened with OpenOptions::owner_only (only `fs` can; the `sqlite*` ids already create a new database file owner-only)"
+            ),
+            OpenError::ExecutableUnsupported { id } => write!(
+                f,
+                "backend `{id}` cannot be opened with OpenOptions::executable (only `fs` stores values as files)"
+            ),
             OpenError::LiveCheckUnsupported { id } => write!(
                 f,
                 "backend `{id}` has no relational layer to run a live check on (`sqlite`, `sqlite-full`, `postgres`, `mysql` and `mariadb` do)"
@@ -400,6 +418,17 @@ pub struct OpenOptions {
     /// (`persistant_sqlx::ConnectOptions`' default).
     #[cfg(any(feature = "registry-postgres", feature = "registry-mysql"))]
     pub tls: Option<TlsPolicy>,
+    /// `fs` only ([`OpenError::OwnerOnlyUnsupported`] otherwise): every file the handle creates, for
+    /// the blob kind and for the key-value store, is owner-only
+    /// (`persistant_opendal::OpendalBlob::owner_only`: `0600` on Unix, a one-entry ACL on Windows),
+    /// and a directory the open or a write creates is `0700` on Unix. Files already there keep
+    /// their mode until a write replaces them.
+    pub owner_only: bool,
+    /// `fs` only ([`OpenError::ExecutableUnsupported`] otherwise): files written through the
+    /// **blob** handle are executable on Unix before they are visible at the key
+    /// (`persistant_opendal::OpendalBlob::executable`; `0700` with `owner_only`). The key-value
+    /// store's files are not. A no-op on Windows.
+    pub executable: bool,
 }
 
 impl OpenOptions {
@@ -421,6 +450,20 @@ impl OpenOptions {
     #[must_use]
     pub fn with_tls(mut self, policy: TlsPolicy) -> Self {
         self.tls = Some(policy);
+        self
+    }
+
+    /// Create owner-only files (see [`OpenOptions::owner_only`]).
+    #[must_use]
+    pub fn with_owner_only(mut self) -> Self {
+        self.owner_only = true;
+        self
+    }
+
+    /// Create executable blob files (see [`OpenOptions::executable`]).
+    #[must_use]
+    pub fn with_executable(mut self) -> Self {
+        self.executable = true;
         self
     }
 
@@ -1488,6 +1531,12 @@ pub async fn open_named_with(
     if options.call_bound.is_some() && matches!(spec.id, "memory" | "fs") {
         return Err(OpenError::BoundUnsupported { id: spec.id });
     }
+    if options.owner_only && spec.id != "fs" {
+        return Err(OpenError::OwnerOnlyUnsupported { id: spec.id });
+    }
+    if options.executable && spec.id != "fs" {
+        return Err(OpenError::ExecutableUnsupported { id: spec.id });
+    }
     if options.live_check && spec.rel.is_none() {
         return Err(OpenError::LiveCheckUnsupported { id: spec.id });
     }
@@ -1514,7 +1563,7 @@ pub async fn open_named_with(
         });
     }
     let blob = if kinds.contains(&Kind::Blob) {
-        Some(open_blob(spec.id, endpoint)?)
+        Some(open_blob(spec.id, endpoint, options)?)
     } else {
         None
     };
@@ -1656,14 +1705,22 @@ fn accepted_patch_of(backend: &str, opened: &str, recorded: &[&str]) -> Option<S
 
 /// Open the blob store of provider `id`: the same directory the key-value store sits on for `fs`, a
 /// store of its own for `memory`. The scratch directory is the one the key-value store uses.
-fn open_blob(id: &str, endpoint: &Endpoint) -> Result<AnyBlob, OpenError> {
+fn open_blob(id: &str, endpoint: &Endpoint, options: &OpenOptions) -> Result<AnyBlob, OpenError> {
     let open = |e: &dyn fmt::Display| OpenError::Open(e.to_string());
     let inner = match (id, endpoint) {
         ("memory", _) => OpendalBlob::memory().map_err(|e| open(&e))?,
         ("fs", Endpoint::Path(root)) => {
             let mut scratch = root.clone().into_os_string();
             scratch.push(".persistant-atomic");
-            OpendalBlob::fs(root, Some(&PathBuf::from(scratch))).map_err(|e| open(&e))?
+            let mut b =
+                OpendalBlob::fs(root, Some(&PathBuf::from(scratch))).map_err(|e| open(&e))?;
+            if options.owner_only {
+                b = b.owner_only();
+            }
+            if options.executable {
+                b = b.executable();
+            }
+            b
         }
         _ => return Err(OpenError::Open(format!("no blob opener for `{id}`"))),
     };
@@ -1772,9 +1829,20 @@ async fn open_kv(id: &str, endpoint: &Endpoint, options: &OpenOptions) -> Result
             let mut scratch = root.clone().into_os_string();
             scratch.push(".persistant-atomic");
             let scratch = PathBuf::from(scratch);
-            std::fs::create_dir_all(root).map_err(|e| open(&e))?;
-            std::fs::create_dir_all(&scratch).map_err(|e| open(&e))?;
-            let kv = KvOnBlob::new(OpendalBlob::fs(root, Some(&scratch)).map_err(|e| open(&e))?);
+            let make_dir = |dir: &std::path::Path| {
+                if options.owner_only {
+                    persistant_core::owner_only::create_dir_all(dir)
+                } else {
+                    std::fs::create_dir_all(dir)
+                }
+            };
+            make_dir(root).map_err(|e| open(&e))?;
+            make_dir(&scratch).map_err(|e| open(&e))?;
+            let mut b = OpendalBlob::fs(root, Some(&scratch)).map_err(|e| open(&e))?;
+            if options.owner_only {
+                b = b.owner_only();
+            }
+            let kv = KvOnBlob::new(b);
             // A directory written by 0.9.41 or earlier holds raw `kv/<key>` files: move them to
             // the hex layout (nothing is overwritten; repeating it is harmless).
             kv.migrate_raw_layout().await.map_err(|e| open(&e))?;

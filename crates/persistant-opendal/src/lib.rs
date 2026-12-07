@@ -37,7 +37,79 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use opendal::{ErrorKind, Operator};
 
 fn backend(e: opendal::Error) -> BlobError {
-    BlobError::Backend(e.to_string())
+    let kind = match e.kind() {
+        ErrorKind::NotFound => std::io::ErrorKind::NotFound,
+        ErrorKind::PermissionDenied => std::io::ErrorKind::PermissionDenied,
+        _ => return BlobError::Backend(e.to_string()),
+    };
+    BlobError::Io {
+        kind,
+        message: e.to_string(),
+    }
+}
+
+/// A failed `std` filesystem call of this driver, keeping its kind.
+fn fs_error(what: &str, e: std::io::Error) -> BlobError {
+    BlobError::Io {
+        kind: e.kind(),
+        message: format!("{what}: {e}"),
+    }
+}
+
+/// Which mode the files this driver creates on `fs` get.
+#[derive(Debug, Clone, Copy, Default)]
+struct FileMode {
+    owner_only: bool,
+    /// Only ever set on Unix.
+    executable: bool,
+}
+
+impl FileMode {
+    /// Whether the driver must create its files itself rather than leave it to OpenDAL.
+    fn by_hand(self) -> bool {
+        self.owner_only || self.executable
+    }
+
+    /// A new file at `path`, or `AlreadyExists`, with this mode from before any content is written.
+    fn create_new(self, path: &Path) -> std::io::Result<std::fs::File> {
+        #[cfg(unix)]
+        if self.executable {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .mode(if self.owner_only { 0o700 } else { 0o777 })
+                .open(path)?;
+            // A umask that takes the creator's own bits does not take them here.
+            let now = file.metadata()?.permissions().mode() & 0o777;
+            let want = if self.owner_only { 0o700 } else { now | 0o100 };
+            if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(want)) {
+                drop(file);
+                let _ = std::fs::remove_file(path);
+                return Err(e);
+            }
+            return Ok(file);
+        }
+        if self.owner_only {
+            persistant_core::owner_only::create_new(path)
+        } else {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(path)
+        }
+    }
+
+    /// `path` and its missing parents; `0700` for those created by an owner-only driver.
+    fn create_dir_all(self, path: &Path) -> std::io::Result<()> {
+        if self.owner_only {
+            persistant_core::owner_only::create_dir_all(path)
+        } else {
+            std::fs::create_dir_all(path)
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -58,8 +130,9 @@ pub struct OpendalBlob {
     fs: Option<FsDirs>,
     /// False for `fs` without `atomic_write_dir`: the target is written in place.
     atomic_replace: bool,
-    /// Every file this driver creates on `fs` is owner-only (see [`OpendalBlob::owner_only`]).
-    owner_only: bool,
+    /// The mode of the files this driver creates on `fs` (see [`OpendalBlob::owner_only`] and
+    /// [`OpendalBlob::executable`]).
+    mode: FileMode,
 }
 
 impl OpendalBlob {
@@ -72,7 +145,7 @@ impl OpendalBlob {
             config: Config::new(),
             fs: None,
             atomic_replace: true,
-            owner_only: false,
+            mode: FileMode::default(),
         })
     }
 
@@ -105,7 +178,7 @@ impl OpendalBlob {
                 scratch: atomic_write_dir.map(Path::to_path_buf),
             }),
             atomic_replace: atomic_write_dir.is_some(),
-            owner_only: false,
+            mode: FileMode::default(),
         })
     }
 
@@ -124,29 +197,48 @@ impl OpendalBlob {
     #[must_use]
     pub fn owner_only(mut self) -> Self {
         if self.fs.is_some() {
-            self.owner_only = true;
+            self.mode.owner_only = true;
             self.config = self.config.with("file_mode", "owner_only");
         }
         self
     }
 
-    /// For an owner-only `fs`: create the key's file empty and owner-only if it is not there, so a
-    /// following in-place write or append finds it and keeps its mode. Returns the path if it was
+    /// On Unix, make every file this driver creates under an `fs` root executable: the execute bits
+    /// are on the file **before** it is visible at the key (set on the staging file before its
+    /// rename or link). Without [`owner_only`](OpendalBlob::owner_only) the mode is `0777` less the
+    /// umask (`0755` under the usual `022`), with the creator's execute bit always set; with it,
+    /// `0700`. This covers `write`, `replace_atomic`, `create_exclusive`, streamed writes and the
+    /// file an `append` creates. A write that replaces a value through the scratch directory makes
+    /// a new file, so that file is executable; an in-place change of an existing file (an
+    /// `append`, or a `write` without `atomic_write_dir`) keeps the mode it has.
+    ///
+    /// **A no-op on Windows** (there is no execute bit) and on the memory service.
+    #[must_use]
+    pub fn executable(mut self) -> Self {
+        if cfg!(unix) && self.fs.is_some() {
+            self.mode.executable = true;
+        }
+        self
+    }
+
+    /// For an `fs` driver with a file mode: create the key's file empty with it if it is not there,
+    /// so a following in-place write or append finds it and keeps its mode. Returns the path if it was
     /// created here, so a failed write can take it away again.
     fn precreate(&self, key: &str, op: &str) -> Result<Option<PathBuf>, BlobError> {
-        let Some(FsDirs { root, .. }) = self.fs.as_ref().filter(|_| self.owner_only) else {
+        let Some(FsDirs { root, .. }) = self.fs.as_ref().filter(|_| self.mode.by_hand()) else {
             return Ok(None);
         };
         let target = key_path(root, key, op)?;
-        let io = |what: &str, e: std::io::Error| BlobError::Backend(format!("{what}: {e}"));
+        let io = fs_error;
         if let Some(parent) = target.parent() {
-            persistant_core::owner_only::create_dir_all(parent)
+            self.mode
+                .create_dir_all(parent)
                 .map_err(|e| io("create the key's directory", e))?;
         }
-        match persistant_core::owner_only::create_new(&target) {
+        match self.mode.create_new(&target) {
             Ok(_) => Ok(Some(target)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
-            Err(e) => Err(io("create the owner-only file", e)),
+            Err(e) => Err(io("create the file", e)),
         }
     }
 
@@ -170,7 +262,7 @@ impl OpendalBlob {
         }) = &self.fs
         {
             clean_staging(scratch);
-            return HandSink::open(root, scratch, key, self.owner_only).await;
+            return HandSink::open(root, scratch, key, self.mode).await;
         }
         let writer = self.op.writer(key).await.map_err(backend)?;
         Ok(Box::new(OpendalSink {
@@ -199,7 +291,7 @@ impl OpendalBlob {
         r.map_err(backend)
     }
 
-    /// A whole value written through the hand-staged sink (an owner-only scratch file renamed onto
+    /// A whole value written through the hand-staged sink (a scratch file with the driver's mode renamed onto
     /// the key): the replace is atomic, as a scratch directory promises.
     async fn write_staged(&self, key: &str, bytes: &[u8]) -> Result<(), BlobError> {
         let mut sink = self.open_sink(key, "write").await?;
@@ -210,8 +302,8 @@ impl OpendalBlob {
         sink.finish().await
     }
 
-    /// `create_exclusive` for an owner-only `fs` with no scratch directory: the file is created
-    /// owner-only with `create_new` (exclusive), then filled. A reader may see it empty before the
+    /// `create_exclusive` for an `fs` with a file mode and no scratch directory: the file is created
+    /// with that mode by `create_new` (exclusive), then filled. A reader may see it empty before the
     /// fill; that is what this configuration promises (no `blob.create_exclusive_atomic`).
     fn create_in_place(&self, key: &str, bytes: &[u8]) -> Result<bool, BlobError> {
         use std::io::Write;
@@ -219,15 +311,16 @@ impl OpendalBlob {
             return Ok(false);
         };
         let target = key_path(root, key, "create_exclusive")?;
-        let io = |what: &str, e: std::io::Error| BlobError::Backend(format!("{what}: {e}"));
+        let io = fs_error;
         if let Some(parent) = target.parent() {
-            persistant_core::owner_only::create_dir_all(parent)
+            self.mode
+                .create_dir_all(parent)
                 .map_err(|e| io("create the key's directory", e))?;
         }
-        let mut f = match persistant_core::owner_only::create_new(&target) {
+        let mut f = match self.mode.create_new(&target) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
-            Err(e) => return Err(io("create the owner-only file", e)),
+            Err(e) => return Err(io("create the file", e)),
         };
         if let Err(e) = f.write_all(bytes) {
             drop(f);
@@ -277,7 +370,7 @@ impl BlobBackend for OpendalBlob {
     }
 
     async fn write(&self, key: &str, bytes: Vec<u8>) -> Result<(), BlobError> {
-        if self.owner_only && self.atomic_replace && self.fs.is_some() {
+        if self.mode.by_hand() && self.atomic_replace && self.fs.is_some() {
             // OpenDAL would rename a default-mode scratch file onto the key: stage it by hand.
             return self.write_staged(key, &bytes).await;
         }
@@ -302,7 +395,7 @@ impl BlobBackend for OpendalBlob {
             return Err(BlobError::Unsupported("delete_erased".to_string()));
         };
         let path = key_path(root, key, "delete_erased")?;
-        let io = |what: &str, e: std::io::Error| BlobError::Backend(format!("{what}: {e}"));
+        let io = fs_error;
         match std::fs::metadata(&path) {
             Ok(m) if m.is_file() => {
                 use std::io::Write;
@@ -401,9 +494,9 @@ impl BlobBackend for OpendalBlob {
             scratch: Some(scratch),
         }) = &self.fs
         {
-            return create_by_hard_link(root, scratch, key, &bytes, self.owner_only).await;
+            return create_by_hard_link(root, scratch, key, &bytes, self.mode).await;
         }
-        if self.owner_only && self.fs.is_some() {
+        if self.mode.by_hand() && self.fs.is_some() {
             return self.create_in_place(key, &bytes);
         }
         match self.op.write_with(key, bytes).if_not_exists(true).await {
@@ -422,7 +515,7 @@ impl BlobBackend for OpendalBlob {
                 "replace_atomic without atomic_write_dir writes in place".to_string(),
             ));
         }
-        if self.owner_only && self.fs.is_some() {
+        if self.mode.by_hand() && self.fs.is_some() {
             return self.write_staged(key, &bytes).await;
         }
         self.write_whole(key, bytes).await
@@ -558,21 +651,16 @@ impl HandSink {
         root: &Path,
         scratch: &Path,
         key: &str,
-        owner_only: bool,
+        mode: FileMode,
     ) -> Result<Box<dyn BlobSink>, BlobError> {
-        let io = |what: &str, e: std::io::Error| BlobError::Backend(format!("{what}: {e}"));
+        let io = fs_error;
         let target = key_path(root, key, "write_stream")?;
-        let make_dir = |dir: &Path| {
-            if owner_only {
-                persistant_core::owner_only::create_dir_all(dir)
-            } else {
-                std::fs::create_dir_all(dir)
-            }
-        };
         if let Some(parent) = target.parent() {
-            make_dir(parent).map_err(|e| io("create the key's directory", e))?;
+            mode.create_dir_all(parent)
+                .map_err(|e| io("create the key's directory", e))?;
         }
-        make_dir(scratch).map_err(|e| io("create the scratch directory", e))?;
+        mode.create_dir_all(scratch)
+            .map_err(|e| io("create the scratch directory", e))?;
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -582,16 +670,9 @@ impl HandSink {
             std::process::id(),
             SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
         ));
-        let file = if owner_only {
-            persistant_core::owner_only::create_new(&staged)
-        } else {
-            std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create_new(true)
-                .open(&staged)
-        }
-        .map_err(|e| io("create the staging file", e))?;
+        let file = mode
+            .create_new(&staged)
+            .map_err(|e| io("create the staging file", e))?;
         // Our own new name: the lock cannot be held by anyone else.
         if let Err(e) = file.try_lock() {
             drop(file);
@@ -624,13 +705,13 @@ impl BlobSink for HandSink {
                 .ok_or_else(|| BlobError::Backend("the sink is finished".to_string()))?;
             f.write_all(chunk)
                 .await
-                .map_err(|e| BlobError::Backend(format!("write the staging file: {e}")))
+                .map_err(|e| fs_error("write the staging file", e))
         })
     }
 
     fn finish(mut self: Box<Self>) -> BoxFuture<'static, Result<(), BlobError>> {
         Box::pin(async move {
-            let io = |what: &str, e: std::io::Error| BlobError::Backend(format!("{what}: {e}"));
+            let io = fs_error;
             let (Some(f), Some(staged)) = (self.file.as_ref(), self.staged.clone()) else {
                 return Err(BlobError::Backend("the sink is finished".to_string()));
             };
@@ -751,37 +832,24 @@ async fn create_by_hard_link(
     scratch: &Path,
     key: &str,
     bytes: &[u8],
-    owner_only: bool,
+    mode: FileMode,
 ) -> Result<bool, BlobError> {
     use tokio::io::AsyncWriteExt;
-    let io = |what: &str, e: std::io::Error| BlobError::Backend(format!("{what}: {e}"));
+    let io = fs_error;
     let target = key_path(root, key, "create_exclusive")?;
-    let make_dir = |dir: &Path| {
-        if owner_only {
-            persistant_core::owner_only::create_dir_all(dir)
-        } else {
-            std::fs::create_dir_all(dir)
-        }
-    };
     if let Some(parent) = target.parent() {
-        make_dir(parent).map_err(|e| io("create the key's directory", e))?;
+        mode.create_dir_all(parent)
+            .map_err(|e| io("create the key's directory", e))?;
     }
-    make_dir(scratch).map_err(|e| io("create the scratch directory", e))?;
+    mode.create_dir_all(scratch)
+        .map_err(|e| io("create the scratch directory", e))?;
     let temp = scratch.join(format!(
         ".persistant-create-{}-{}",
         std::process::id(),
         SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let written = async {
-        let mut f = if owner_only {
-            tokio::fs::File::from_std(persistant_core::owner_only::create_new(&temp)?)
-        } else {
-            tokio::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)
-                .await?
-        };
+        let mut f = tokio::fs::File::from_std(mode.create_new(&temp)?);
         f.write_all(bytes).await?;
         f.sync_all().await
     }

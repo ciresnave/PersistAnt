@@ -15,12 +15,34 @@ pub enum BlobError {
     /// The stored value is not the version the caller named (`read_range_if`): it was replaced
     /// between the caller's `stat` and this read. The text names the key, never the bytes.
     Changed(String),
+    /// A filesystem (I/O) operation of the driver failed. `kind` is what [`BlobError::io_kind`]
+    /// returns, so a caller can tell a refused permission or a missing path from other failures
+    /// without reading `message`. Displays as [`BlobError::Backend`] does.
+    Io {
+        /// The kind of the I/O error.
+        kind: std::io::ErrorKind,
+        /// The driver's words.
+        message: String,
+    },
+}
+
+impl BlobError {
+    /// The [`std::io::ErrorKind`] behind this error, if the driver reported one
+    /// ([`BlobError::Io`]); `None` for every other variant.
+    pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
+        match self {
+            BlobError::Io { kind, .. } => Some(*kind),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for BlobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BlobError::Backend(m) => write!(f, "blob backend: {m}"),
+            BlobError::Backend(m) | BlobError::Io { message: m, .. } => {
+                write!(f, "blob backend: {m}")
+            }
             BlobError::Unsupported(m) => write!(f, "blob backend does not support: {m}"),
             BlobError::Changed(m) => write!(f, "blob value changed under the reader: {m}"),
         }

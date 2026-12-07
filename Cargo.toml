@@ -134,6 +134,10 @@ required-features = ["text-index", "registry-sqlite"]
 name = "text_tokenizer"
 required-features = ["text-index-tokenizer"]
 
+[[test]]
+name = "registry_file_mode"
+required-features = ["registry"]
+
 [[example]]
 name = "hello"
 required-features = ["registry"]
