@@ -1,6 +1,6 @@
 # Design note: `kv.in_relational_transaction` (ROADMAP "Kinds" row 6)
 
-Status: **work order 1 built** (2026-12-04, PM tier-0 order, which supersedes ruling 8.2); orders 2 to 4 are not. Written as a proposal 2026-11-01 at `7565dfb` (0.16.3) on the PM's ruling (row 6 after row 9, design only); sections 2 and 7 describe that date. As built: option A with `&mut R::Tx<'_>`, errors returned as `RelError` unchanged (`crates/persistant-kv/src/on_relational.rs`), leaf and controls in `crates/persistant-kv/src/tx_conformance.rs`.
+Status: **work orders 1 and 2 built** (order 1 2026-12-04, PM tier-0 order, which supersedes ruling 8.2; order 2 2026-12-07: `batch_in` under a savepoint, `ordered_scan_in`, `ordered_scan_values_in`); orders 3 and 4 are not. Written as a proposal 2026-11-01 at `7565dfb` (0.16.3) on the PM's ruling (row 6 after row 9, design only); sections 2 and 7 describe that date. As built: option A with `&mut R::Tx<'_>`, errors returned as `RelError` unchanged (`crates/persistant-kv/src/on_relational.rs`), leaf and controls in `crates/persistant-kv/src/tx_conformance.rs`.
 Source of the requirement: `DESIGN-KINDS.md` 4.4 point 4 ("a transaction can span both kinds on the same engine").
 
 ## 1. The need, as the design already states it
