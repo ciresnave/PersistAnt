@@ -259,6 +259,7 @@ Promised and present: capability declaration with refusal, atomic replace, typed
 | 61 | **A blocking blob store with owner-only mode, atomic exclusive create and a classifiable I/O error kind**, so synchronous 0600 writers can adopt without their own runtime bridge | row 16 trial, synapse `0973d1da` (no site could move) | done on branch feat/blob-adoption-gaps, unreleased |
 | 62 | **Publish with a caller-chosen executable mode** (a tool cache installs runnable files) | row 16 trial, coderipper `c03f53c` | done on branch feat/blob-adoption-gaps, unreleased |
 | 63 | **A failed atomic replace through `blocking::Store` leaves its staging file** (seen on Windows at 0.21.3 when the rename fails) | row 16 trial, coderipper `c03f53c` | done on branch feat/blob-adoption-gaps, unreleased |
+| 64 | **A std-only synchronous atomic replace** (rename retry, temporary cleanup, owner-only) with no OpenDAL or tokio in the dependency tree; today small writers pay about 78 packages | row 16 trial, fuel `697f1a4ab`, consent `4e0ccb8` | open |
 
 ### Order
 
