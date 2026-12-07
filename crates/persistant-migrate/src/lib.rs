@@ -196,9 +196,9 @@ pub fn describe_target(url: &str) -> Target {
         || head
             .rsplit_once(':')
             .is_none_or(|(_, p)| p.bytes().all(|b| b.is_ascii_digit()));
-    if !head.contains('@')
-        && (after[..path_end].contains('@') || (after.contains('@') && !port_like))
-    {
+    // The same with no host after it: `user:password` has no `@` to find, but its "port" is not a
+    // number, which sqlx refuses too.
+    if !head.contains('@') && (!port_like || after[..path_end].contains('@')) {
         return Target {
             display: "(unreadable URL)".to_string(),
             local: false,
@@ -206,6 +206,9 @@ pub fn describe_target(url: &str) -> Target {
     }
     let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
     let (authority, db) = rest.split_once('/').unwrap_or((rest, ""));
+    // sqlx drops a fragment, so it is neither a parameter value nor part of the database name.
+    let query = query.split('#').next().unwrap_or("");
+    let db = db.split('#').next().unwrap_or("");
     let (user, hostport) = match authority.rsplit_once('@') {
         Some((cred, hp)) => (cred.split(':').next().unwrap_or(""), hp),
         None => ("", authority),

@@ -84,6 +84,22 @@ fn userinfo_with_an_unencoded_hash_or_question_mark_is_fully_hidden() {
 }
 
 #[test]
+fn a_password_in_a_url_with_no_host_is_hidden() {
+    for url in [
+        "postgres://app:hunter#2pass",
+        "postgres://app:hunter?2pass",
+        "postgres://app:hunter/2pass",
+        "postgres://app:hunter",
+    ] {
+        for text in shown(&Endpoint::Url(url.into())) {
+            for secret in ["app", "hunter", "2pass"] {
+                assert!(!text.contains(secret), "{secret} visible for {url}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
 fn an_at_sign_in_a_query_value_still_keeps_the_host_when_a_path_has_begun() {
     let e = Endpoint::Url("postgres://db.example/prod?options=a@b".into());
     for text in shown(&e) {

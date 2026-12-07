@@ -53,6 +53,29 @@ fn userinfo_with_unencoded_reserved_characters_is_not_printed() {
 }
 
 #[test]
+fn a_password_in_a_url_with_no_host_is_not_printed() {
+    for url in [
+        "postgres://app:hunter?2/prod",
+        "postgres://app:hunter#2/prod",
+        "postgres://app:hunter/2",
+        "postgres://app:hunter",
+    ] {
+        let t = describe_target(url);
+        assert_eq!(t.display, "(unreadable URL)", "{url}");
+        assert!(!t.local, "{url}");
+    }
+}
+
+#[test]
+fn a_fragment_is_not_printed() {
+    let t = describe_target("postgres://u@db.example/d?hostaddr=127.0.0.1#fragsecret");
+    assert!(!t.display.contains("fragsecret"), "{}", t.display);
+    assert!(t.local);
+    let t = describe_target("postgres://u@db.example/d#fragsecret");
+    assert_eq!(t.display, "postgres://u@db.example/d");
+}
+
+#[test]
 fn well_formed_urls_keep_their_display() {
     let t = describe_target("postgres://app:pw@db.example:5432/prod?options=a@b");
     assert_eq!(t.display, "postgres://app@db.example:5432/prod");
