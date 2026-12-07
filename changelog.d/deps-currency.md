@@ -1,0 +1,3 @@
+kind: **BREAKING**: `unisql` 0.29 (its types are re-exported from `persistant::relational`); lockfile and CI pins current
+---
+`unisql`, `unisql-core`, `unisql-embed` and `unisql-macro-core` go from 0.28.0 to 0.29.1 (`persistant::relational` re-exports unisql types, so a consumer pinned to unisql 0.28 must move too). `cargo check` and `cargo test --workspace --all-features` pass at the bump (no database servers run). `Cargo.lock` is refreshed to the current compatible versions, and the GitHub Actions pins are current: `actions/checkout` v4 to v7.0.1, `cargo-deny-action` v2.1.1 to v2.1.5, the coderipper portfolio workflow 0.48.1 to v0.48.20. Not changed: the PostgreSQL 16, MySQL 8.4 and MariaDB 11.4 test images, and the MSRV (1.94, which unisql 0.29.1 also needs).
