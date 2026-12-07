@@ -211,6 +211,67 @@ impl PgBackend {
 #[cfg(test)]
 mod tests {
     use super::names_tls_mode;
+    use std::str::FromStr;
+
+    /// Differential probe: `names_tls_mode` must say "a mode is named" exactly for the keys the
+    /// driver itself reads as a mode. Too wide (a key the driver ignores) and the default `Require`
+    /// is skipped, leaving sqlx's silent `Prefer`; too narrow only tightens, so the two lists are
+    /// compared both ways. Control: adding the key `ssl_mode`, which sqlx's PostgreSQL parser
+    /// ignores, to `names_tls_mode` fails this test.
+    #[test]
+    fn the_keys_that_name_a_mode_are_the_keys_the_driver_reads() {
+        use sqlx::postgres::{PgConnectOptions, PgSslMode};
+        let default = PgConnectOptions::from_str("postgres://h/db").unwrap();
+        assert!(
+            matches!(default.get_ssl_mode(), PgSslMode::Prefer),
+            "the control: sqlx's default"
+        );
+        for key in [
+            "sslmode",
+            "ssl-mode",
+            "ssl%6dode",
+            "ssl%2Dmode",
+            "ssl_mode",
+            "SSLMODE",
+            "sslMode",
+            "ssl-Mode",
+            "sslmod",
+            "ssl mode",
+            "ssl+mode",
+        ] {
+            let url = format!("postgres://h/db?{key}=disable");
+            let driver = PgConnectOptions::from_str(&url)
+                .map(|o| matches!(o.get_ssl_mode(), PgSslMode::Disable))
+                .unwrap_or(false);
+            assert_eq!(names_tls_mode(&url), driver, "postgres key {key}");
+        }
+    }
+
+    #[cfg(feature = "mysql")]
+    #[test]
+    fn the_keys_that_name_a_mode_are_the_keys_the_mysql_driver_reads() {
+        use sqlx::mysql::{MySqlConnectOptions, MySqlSslMode};
+        let default = MySqlConnectOptions::from_str("mysql://h/db").unwrap();
+        assert!(
+            matches!(default.get_ssl_mode(), MySqlSslMode::Preferred),
+            "the control: sqlx's default"
+        );
+        for key in [
+            "sslmode",
+            "ssl-mode",
+            "ssl%6dode",
+            "ssl_mode",
+            "SSL-MODE",
+            "sslMode",
+            "ssl mode",
+        ] {
+            let url = format!("mysql://h/db?{key}=disabled");
+            let driver = MySqlConnectOptions::from_str(&url)
+                .map(|o| matches!(o.get_ssl_mode(), MySqlSslMode::Disabled))
+                .unwrap_or(false);
+            assert_eq!(names_tls_mode(&url), driver, "mysql key {key}");
+        }
+    }
 
     #[test]
     fn only_a_query_key_names_a_mode() {
