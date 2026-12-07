@@ -1,7 +1,7 @@
 # Where PersistAnt uses SQLx, and what UniSQL offers there
 
 Read at `06ca187` (this repository) and UniSQL `969ee68` (its `README.md`, `CHANGELOG.md` and `crates/unisql/src/lib.rs`; `09732ca` for `create.rs`), by reading
-and `git grep`; nothing was built or measured for this page. We use UniSQL 0.28.0 and sqlx 0.9. The direction is to use
+and `git grep`; nothing was built or measured for this page. We use UniSQL 0.29.1 and sqlx 0.9. The direction is to use
 what UniSQL offers where that breaks nothing. This page changes no code.
 
 UniSQL translates and reads SQL text. Its library does no I/O and links no driver (its own `lib.rs`), so everything that

@@ -10,16 +10,16 @@ fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
         .expect("the checked-in matrix parses");
     // Rows are recorded per bundled SQLite version and the older ones stay (a lockfile that still
     // resolves 3.51.3 is served); every version carries the same set.
-    // 3.54.1 also records `kv.in_relational_transaction` and `rel.skip_locked` (off) on `sqlite` and
+    // Each also records `kv.in_relational_transaction` and `rel.skip_locked` (off) on `sqlite` and
     // `sqlite-full`, and `storage.no_plaintext_at_rest` (off) on both and on the secure profile.
-    const VERSIONS: [(&str, usize); 2] = [("3.51.3", 97), ("3.54.1", 104)];
+    const VERSIONS: [(&str, usize); 2] = [("3.51.3", 104), ("3.54.1", 104)];
     for (v, per_os) in VERSIONS {
         let n = m.rows().iter().filter(|r| r.version.ends_with(v)).count();
         assert_eq!(n, 3 * per_os, "rows recorded for SQLite {v}");
     }
     assert_eq!(
         m.rows().len(),
-        3 * (97 + 104),
+        3 * (104 + 104),
         "no other SQLite version is recorded"
     );
     // Each operating system recorded its own share of every version: a file whose rows were all
@@ -34,7 +34,7 @@ fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
             assert_eq!(n, per_os, "rows recorded for SQLite {v} on {os}");
         }
     }
-    // Composition of 3.51.3's 291 rows: per SQLite version, three operating systems (linux, windows, macos) each recording: twenty-four kv/lock leaves on each of sqlite and sqlite-full (plus kv.bounded_call set on each), and nineteen relational leaves (thirteen contract, six migration) on each of them are certified, and storage.secure_delete once on the opt-in secure profile, and text.index once on each of them, and kv.delete_erased and text.index.erased once on each of them (off, wrong: stale in-page fragments of earlier writes stay) and once on the opt-in secure profile (on)
+    // Composition of 3.51.3's 312 rows (before the leaves named above): per SQLite version, three operating systems (linux, windows, macos) each recording: twenty-four kv/lock leaves on each of sqlite and sqlite-full (plus kv.bounded_call set on each), and nineteen relational leaves (thirteen contract, six migration) on each of them are certified, and storage.secure_delete once on the opt-in secure profile, and text.index once on each of them, and kv.delete_erased and text.index.erased once on each of them (off, wrong: stale in-page fragments of earlier writes stay) and once on the opt-in secure profile (on)
     for r in m.rows() {
         // kv.bounded_call is recorded per call bound: off with none configured (`call_bound=unset`),
         // on when the backend was certified through `Bounded` (`call_bound=set`).
