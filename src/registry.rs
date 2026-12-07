@@ -135,6 +135,16 @@ fn redact_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return "<redacted>".to_string();
     };
+    // A raw `?` or `#` in a password ends the authority early, and the split below would then print
+    // the user and the start of the password. When the text before the first `?` or `#` has no `@`
+    // and no `/` (no path has begun) and an `@` follows, that character is inside the userinfo.
+    let early_end = rest
+        .find(['?', '#'])
+        .filter(|&i| !rest[..i].contains(['@', '/']) && rest.rfind('@').is_some_and(|at| at > i));
+    let (hidden_userinfo, rest) = match (early_end, rest.rfind('@')) {
+        (Some(_), Some(at)) => (true, &rest[at + 1..]),
+        _ => (false, rest),
+    };
     let (rest, fragment) = match rest.split_once('#') {
         Some((r, _)) => (r, true),
         None => (rest, false),
@@ -145,6 +155,7 @@ fn redact_url(url: &str) -> String {
     };
     let location = match location.rsplit_once('@') {
         Some((_, after)) => format!("<redacted>@{after}"),
+        None if hidden_userinfo => format!("<redacted>@{location}"),
         None => location.to_string(),
     };
     let mut out = format!("{scheme}://{location}");
