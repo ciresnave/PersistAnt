@@ -146,6 +146,67 @@ fn upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
 /// run in one transaction behind a transaction-scoped advisory lock (fixed key, released at commit),
 /// and concurrent first opens take turns; the later ones find the tables and do nothing. Other
 /// dialects need no lock.
+/// The one statement behind every scan: `cols` of the live rows under `prefix`, after `after`,
+/// at most `limit + 1` of them (the extra row says there is another page).
+fn list_query(cols: &str, prefix: &str, after: Option<&str>, limit: usize) -> (String, Vec<Value>) {
+    let mut sql = format!(
+        "SELECT {cols} FROM persistant_kv WHERE k >= $1 AND (expires_ms IS NULL OR expires_ms > {NOW})"
+    );
+    let mut params = vec![Value::Bytes(prefix.as_bytes().to_vec())];
+    if let Some(upper) = upper_bound(prefix.as_bytes()) {
+        params.push(Value::Bytes(upper));
+        sql.push_str(&format!(" AND k < ${}", params.len()));
+    }
+    if let Some(a) = after {
+        params.push(Value::Bytes(a.as_bytes().to_vec()));
+        sql.push_str(&format!(" AND k > ${}", params.len()));
+    }
+    let fetch = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
+    params.push(Value::Int(fetch));
+    sql.push_str(&format!(" ORDER BY k LIMIT ${}", params.len()));
+    (sql, params)
+}
+
+fn key_page(rows: &[Row], limit: usize) -> Result<KeyPage, KvError> {
+    let mut keys = Vec::with_capacity(rows.len());
+    for r in rows {
+        let bytes = r
+            .bytes(0)
+            .ok_or_else(|| KvError::Corrupt("key column is not bytea".to_string()))?;
+        keys.push(
+            String::from_utf8(bytes.to_vec())
+                .map_err(|_| KvError::Corrupt("key is not UTF-8".to_string()))?,
+        );
+    }
+    let more = keys.len() > limit;
+    keys.truncate(limit);
+    let next = if more { keys.last().cloned() } else { None };
+    Ok(KeyPage::new(keys, next))
+}
+
+fn value_page(rows: &[Row], limit: usize) -> Result<ValuePage, KvError> {
+    let mut entries = Vec::with_capacity(rows.len());
+    for r in rows {
+        let k = r
+            .bytes(0)
+            .and_then(|b| String::from_utf8(b.to_vec()).ok())
+            .ok_or_else(|| KvError::Corrupt("key column is not UTF-8 bytea".to_string()))?;
+        let v = r
+            .bytes(1)
+            .ok_or_else(|| KvError::Corrupt("value column is not bytea".to_string()))?
+            .to_vec();
+        entries.push((k, v));
+    }
+    let more = entries.len() > limit;
+    entries.truncate(limit);
+    let next = if more {
+        entries.last().map(|(k, _)| k.clone())
+    } else {
+        None
+    };
+    Ok(ValuePage::new(entries, next))
+}
+
 async fn create_tables<R: RelationalBackend>(
     db: &R,
     dialect: &Dialect,
@@ -399,6 +460,21 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                 }
             }
         }
+        if !self.apply_ops(&mut tx, ops).await? {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Run `ops` on `tx`: `Ok(false)` when a precondition or a required-absent put failed (the
+    /// caller then rolls back), `Ok(true)` when every op ran. Neither commits nor rolls back.
+    async fn apply_ops<T: RelationalTx>(
+        &self,
+        tx: &mut T,
+        ops: &[BatchOp],
+    ) -> Result<bool, RelError> {
         // Keys a precondition says are absent: their `Put` must not overwrite a row another
         // writer inserted after the check, so it is an insert-or-reclaim-expired, and a miss
         // refuses the batch.
@@ -408,7 +484,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                 BatchOp::Require { key, expected } => {
                     let rows = self
                         .tx_qry(
-                            &mut tx,
+                            tx,
                             &format!(
                                 "SELECT v FROM persistant_kv WHERE k = $1 \
                                  AND (expires_ms IS NULL OR expires_ms > {NOW}){lock}",
@@ -419,7 +495,6 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                         .await?;
                     let current = rows.first().and_then(|r| r.bytes(0));
                     if current != expected.as_deref() {
-                        tx.rollback().await?;
                         return Ok(false);
                     }
                     if expected.is_none() {
@@ -430,8 +505,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                     if matches!(self.tr.dialect(), Dialect::MySql | Dialect::MariaDb)
                         && required_absent.contains(key.as_str())
                     {
-                        if !self.claim_two_step(&mut tx, key, value, *ttl).await? {
-                            tx.rollback().await?;
+                        if !self.claim_two_step(tx, key, value, *ttl).await? {
                             return Ok(false);
                         }
                         continue;
@@ -452,7 +526,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                     };
                     let n = self
                         .tx_exec(
-                            &mut tx,
+                            tx,
                             sql,
                             &[
                                 Value::Bytes(key.as_bytes().to_vec()),
@@ -462,13 +536,12 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                         )
                         .await?;
                     if required_absent.contains(key.as_str()) && n != 1 {
-                        tx.rollback().await?;
                         return Ok(false);
                     }
                 }
                 BatchOp::Delete { key } | BatchOp::DeleteErased { key } => {
                     self.tx_exec(
-                        &mut tx,
+                        tx,
                         "DELETE FROM persistant_kv WHERE k = $1",
                         &[Value::Bytes(key.as_bytes().to_vec())],
                     )
@@ -476,8 +549,63 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                 }
             }
         }
-        tx.commit().await?;
         Ok(true)
+    }
+
+    /// [`KvBackend::batch`] inside the caller's transaction; see [`get_in`](Self::get_in).
+    ///
+    /// All-or-nothing against the batch's own preconditions: it runs under a savepoint, so a
+    /// failed `Require` (or a put that required absence and lost) returns `Ok(false)` with the
+    /// caller's transaction exactly as it was before the call. It does not take the stripe locks
+    /// `batch` takes (they would be held until the caller commits), so it can be a deadlock victim,
+    /// and it never retries: an error is returned unchanged and the transaction is the caller's to
+    /// roll back.
+    pub async fn batch_in(&self, tx: &mut R::Tx<'_>, ops: &[BatchOp]) -> Result<bool, RelError> {
+        if ops
+            .iter()
+            .any(|o| matches!(o, BatchOp::DeleteErased { .. }))
+        {
+            tx.erase_on_commit().await?;
+        }
+        tx.execute("SAVEPOINT persistant_kv_batch_sp", &[]).await?;
+        if self.apply_ops(tx, ops).await? {
+            tx.execute("RELEASE SAVEPOINT persistant_kv_batch_sp", &[])
+                .await?;
+            Ok(true)
+        } else {
+            tx.execute("ROLLBACK TO SAVEPOINT persistant_kv_batch_sp", &[])
+                .await?;
+            tx.execute("RELEASE SAVEPOINT persistant_kv_batch_sp", &[])
+                .await?;
+            Ok(false)
+        }
+    }
+
+    /// [`KvBackend::ordered_scan`] inside the caller's transaction; see [`get_in`](Self::get_in).
+    pub async fn ordered_scan_in(
+        &self,
+        tx: &mut R::Tx<'_>,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<KeyPage, KvError> {
+        let (sql, params) = list_query("k", prefix, after, limit);
+        let rows = self.tx_qry(tx, &sql, &params).await.map_err(err)?;
+        key_page(&rows, limit)
+    }
+
+    /// [`KvBackend::ordered_scan_values`] inside the caller's transaction; see
+    /// [`get_in`](Self::get_in).
+    pub async fn ordered_scan_values_in(
+        &self,
+        tx: &mut R::Tx<'_>,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<ValuePage, KvError> {
+        let (sql, params) = list_query("k, v", prefix, after, limit);
+        let rows = self.tx_qry(tx, &sql, &params).await.map_err(err)?;
+        value_page(&rows, limit)
     }
 
     /// SQLite has no row locks; its write transaction is already exclusive (`BEGIN IMMEDIATE`).
@@ -611,36 +739,9 @@ impl<R: RelationalBackend> KvOnRelational<R> {
         after: Option<&str>,
         limit: usize,
     ) -> Result<KeyPage, KvError> {
-        let mut sql = format!(
-            "SELECT k FROM persistant_kv WHERE k >= $1 AND (expires_ms IS NULL OR expires_ms > {NOW})"
-        );
-        let mut params = vec![Value::Bytes(prefix.as_bytes().to_vec())];
-        if let Some(upper) = upper_bound(prefix.as_bytes()) {
-            params.push(Value::Bytes(upper));
-            sql.push_str(&format!(" AND k < ${}", params.len()));
-        }
-        if let Some(a) = after {
-            params.push(Value::Bytes(a.as_bytes().to_vec()));
-            sql.push_str(&format!(" AND k > ${}", params.len()));
-        }
-        let fetch = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
-        params.push(Value::Int(fetch));
-        sql.push_str(&format!(" ORDER BY k LIMIT ${}", params.len()));
+        let (sql, params) = list_query("k", prefix, after, limit);
         let rows = self.qry(&sql, &params).await.map_err(err)?;
-        let mut keys = Vec::with_capacity(rows.len());
-        for r in &rows {
-            let bytes = r
-                .bytes(0)
-                .ok_or_else(|| KvError::Corrupt("key column is not bytea".to_string()))?;
-            keys.push(
-                String::from_utf8(bytes.to_vec())
-                    .map_err(|_| KvError::Corrupt("key is not UTF-8".to_string()))?,
-            );
-        }
-        let more = keys.len() > limit;
-        keys.truncate(limit);
-        let next = if more { keys.last().cloned() } else { None };
-        Ok(KeyPage::new(keys, next))
+        key_page(&rows, limit)
     }
 }
 
@@ -891,44 +992,10 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
         after: Option<&str>,
         limit: usize,
     ) -> Result<ValuePage, KvError> {
-        let mut sql = format!(
-            "SELECT k, v FROM persistant_kv WHERE k >= $1 \
-             AND (expires_ms IS NULL OR expires_ms > {NOW})"
-        );
-        let mut params = vec![Value::Bytes(prefix.as_bytes().to_vec())];
-        if let Some(upper) = upper_bound(prefix.as_bytes()) {
-            params.push(Value::Bytes(upper));
-            sql.push_str(&format!(" AND k < ${}", params.len()));
-        }
-        if let Some(a) = after {
-            params.push(Value::Bytes(a.as_bytes().to_vec()));
-            sql.push_str(&format!(" AND k > ${}", params.len()));
-        }
-        let fetch = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
-        params.push(Value::Int(fetch));
-        sql.push_str(&format!(" ORDER BY k LIMIT ${}", params.len()));
         // One statement: one snapshot.
+        let (sql, params) = list_query("k, v", prefix, after, limit);
         let rows = self.qry(&sql, &params).await.map_err(err)?;
-        let mut entries = Vec::with_capacity(rows.len());
-        for r in &rows {
-            let k = r
-                .bytes(0)
-                .and_then(|b| String::from_utf8(b.to_vec()).ok())
-                .ok_or_else(|| KvError::Corrupt("key column is not UTF-8 bytea".to_string()))?;
-            let v = r
-                .bytes(1)
-                .ok_or_else(|| KvError::Corrupt("value column is not bytea".to_string()))?
-                .to_vec();
-            entries.push((k, v));
-        }
-        let more = entries.len() > limit;
-        entries.truncate(limit);
-        let next = if more {
-            entries.last().map(|(k, _)| k.clone())
-        } else {
-            None
-        };
-        Ok(ValuePage::new(entries, next))
+        value_page(&rows, limit)
     }
 
     async fn prefix_list(

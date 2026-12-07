@@ -9,7 +9,7 @@
 //! The reads "from outside" are made while the transaction is open, through the store's own
 //! autocommit calls, so they use another connection. A SQLite `:memory:` store cannot do that.
 
-use crate::{KvBackend, KvError, KvOnRelational};
+use crate::{BatchOp, KvBackend, KvError, KvOnRelational};
 use persistant_core::{CapabilityId, Config, Controls, Reason, Row, Verdict};
 use persistant_relational::{Isolation, RelError, RelationalBackend, RelationalTx};
 use std::collections::BTreeMap;
@@ -77,6 +77,8 @@ trait Joined {
         k: &str,
         expected: &[u8],
     ) -> Result<bool, Failure>;
+    async fn batch_in(&self, tx: &mut Self::Tx<'_>, ops: &[BatchOp]) -> Result<bool, Failure>;
+    async fn scan_in(&self, tx: &mut Self::Tx<'_>, prefix: &str) -> Result<Vec<String>, Failure>;
     async fn outside_get(&self, k: &str) -> Result<Option<Vec<u8>>, Failure>;
     async fn outside_put(&self, k: &str, v: &[u8]) -> Result<(), Failure>;
     async fn outside_delete(&self, k: &str) -> Result<(), Failure>;
@@ -137,6 +139,24 @@ impl<R: RelationalBackend + 'static> Joined for KvOnRelational<R> {
     ) -> Result<bool, Failure> {
         Ok(KvOnRelational::compare_and_delete_in(self, tx, k, expected).await?)
     }
+    async fn batch_in(&self, tx: &mut Self::Tx<'_>, ops: &[BatchOp]) -> Result<bool, Failure> {
+        Ok(KvOnRelational::batch_in(self, tx, ops).await?)
+    }
+    async fn scan_in(&self, tx: &mut Self::Tx<'_>, prefix: &str) -> Result<Vec<String>, Failure> {
+        let page = KvOnRelational::ordered_scan_in(self, tx, prefix, None, 1000).await?;
+        let values = KvOnRelational::ordered_scan_values_in(self, tx, prefix, None, 1000).await?;
+        let keys = page.keys.clone();
+        expect(
+            values
+                .entries
+                .iter()
+                .map(|(k, _)| k.clone())
+                .collect::<Vec<_>>(),
+            keys.clone(),
+            "ordered_scan_values_in names the keys ordered_scan_in does",
+        )?;
+        Ok(keys)
+    }
     async fn outside_get(&self, k: &str) -> Result<Option<Vec<u8>>, Failure> {
         Ok(KvBackend::get(self, k).await?)
     }
@@ -157,9 +177,15 @@ enum TxDefect {
     NoLocalVisibility,
     /// Rollback applies the writes.
     SwallowedRollback,
+    /// A batch that fails a precondition leaves the writes it made before the failure.
+    PartialBatch,
+    /// A scan inside the transaction shows only committed rows.
+    ScanIgnoresTransaction,
 }
 
-const DEFECTS: [TxDefect; 3] = [
+const DEFECTS: [TxDefect; 5] = [
+    TxDefect::PartialBatch,
+    TxDefect::ScanIgnoresTransaction,
     TxDefect::Autocommit,
     TxDefect::NoLocalVisibility,
     TxDefect::SwallowedRollback,
@@ -179,7 +205,7 @@ struct Reference {
 }
 
 /// The writes of one reference transaction; `None` is a delete.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Pending(BTreeMap<String, Option<Entry>>);
 
 impl Reference {
@@ -280,6 +306,46 @@ impl Joined for Reference {
             self.write(tx, k, None);
         }
         Ok(hit)
+    }
+    async fn batch_in(&self, tx: &mut Self::Tx<'_>, ops: &[BatchOp]) -> Result<bool, Failure> {
+        let before = tx.clone();
+        let mut applied = true;
+        for op in ops {
+            match op {
+                BatchOp::Put { key, value, ttl } => self.write(
+                    tx,
+                    key,
+                    Some((value.clone(), ttl.map(|t| Instant::now() + t))),
+                ),
+                BatchOp::Delete { key } | BatchOp::DeleteErased { key } => {
+                    self.write(tx, key, None);
+                }
+                BatchOp::Require { key, expected } => {
+                    if self.read(tx, key) != *expected {
+                        applied = false;
+                        break;
+                    }
+                }
+            }
+        }
+        if !applied && self.defect != Some(TxDefect::PartialBatch) {
+            *tx = before;
+        }
+        Ok(applied)
+    }
+    async fn scan_in(&self, tx: &mut Self::Tx<'_>, prefix: &str) -> Result<Vec<String>, Failure> {
+        let mut seen: BTreeMap<String, Option<Vec<u8>>> = self
+            .committed()
+            .iter()
+            .filter(|(k, _)| k.starts_with(prefix))
+            .map(|(k, e)| (k.clone(), live(Some(e))))
+            .collect();
+        if self.defect != Some(TxDefect::ScanIgnoresTransaction) {
+            for (k, w) in tx.0.iter().filter(|(k, _)| k.starts_with(prefix)) {
+                seen.insert(k.clone(), live(w.as_ref()));
+            }
+        }
+        Ok(seen.into_iter().filter_map(|(k, v)| v.map(|_| k)).collect())
     }
     async fn outside_get(&self, k: &str) -> Result<Option<Vec<u8>>, Failure> {
         Ok(live(self.committed().get(k)))
@@ -407,6 +473,99 @@ async fn operations<'a, J: Joined>(j: &'a J, tx: &mut J::Tx<'a>) -> Result<(), F
     Ok(())
 }
 
+const SCAN_KEYS: [&str; 3] = ["scan-1", "scan-2", "scan-seed"];
+
+/// `batch` and the scans inside a transaction: a failed batch leaves the transaction as it was,
+/// the scans see the transaction's own rows, and none of it is visible outside until commit.
+async fn batch_and_scan<J: Joined>(j: &J) -> Result<(), Failure> {
+    let [one, two, seeded] = SCAN_KEYS.map(key);
+    let three = key("scan-3");
+    let prefix = key("scan-");
+    for k in [&one, &two, &three] {
+        j.outside_delete(k).await?;
+    }
+    j.outside_put(&seeded, b"seed").await?;
+    let put = |k: &String, v: &[u8]| BatchOp::Put {
+        key: k.clone(),
+        value: v.to_vec(),
+        ttl: None,
+    };
+    let require = |k: &String, v: Option<&[u8]>| BatchOp::Require {
+        key: k.clone(),
+        expected: v.map(<[u8]>::to_vec),
+    };
+    for commit in [false, true] {
+        let mut tx = j.begin().await?;
+        expect(
+            j.batch_in(
+                &mut tx,
+                &[
+                    put(&one, b"1"),
+                    require(&seeded, Some(b"seed")),
+                    put(&two, b"2"),
+                ],
+            )
+            .await?,
+            true,
+            "a batch whose precondition holds",
+        )?;
+        expect(
+            j.batch_in(&mut tx, &[put(&three, b"3"), require(&one, Some(b"wrong"))])
+                .await?,
+            false,
+            "a batch whose precondition fails",
+        )?;
+        expect(
+            j.get_in(&mut tx, &three).await?,
+            None,
+            "a failed batch leaves no write behind",
+        )?;
+        expect(
+            j.get_in(&mut tx, &one).await?,
+            some(b"1"),
+            "an earlier batch of the transaction stands",
+        )?;
+        expect(
+            j.scan_in(&mut tx, &prefix).await?,
+            vec![one.clone(), two.clone(), seeded.clone()],
+            "a scan inside the transaction",
+        )?;
+        j.batch_in(&mut tx, &[BatchOp::Delete { key: two.clone() }])
+            .await?;
+        expect(
+            j.scan_in(&mut tx, &prefix).await?,
+            vec![one.clone(), seeded.clone()],
+            "a scan after a batch delete",
+        )?;
+        expect(
+            j.outside_get(&one).await?,
+            None,
+            "a batched put from outside, before the end",
+        )?;
+        if commit {
+            j.commit(tx).await?;
+            expect(
+                j.outside_get(&one).await?,
+                some(b"1"),
+                "a batched put after commit",
+            )?;
+            expect(
+                j.outside_get(&two).await?,
+                None,
+                "a batched delete after commit",
+            )?;
+        } else {
+            j.rollback(tx).await?;
+            expect(
+                j.outside_get(&one).await?,
+                None,
+                "a batched put after rollback",
+            )?;
+        }
+    }
+    Ok(())
+}
+
 async fn run<J: Joined>(j: &J) -> Result<(), Failure> {
     // Rolled back: seen inside, never outside.
     reset(j).await?;
@@ -452,11 +611,16 @@ async fn run<J: Joined>(j: &J) -> Result<(), Failure> {
         "an expired key inside the transaction",
     )?;
     j.rollback(tx).await?;
+
+    batch_and_scan(j).await?;
     Ok(())
 }
 
 async fn cleanup<J: Joined>(j: &J) {
     for name in SEEDED.iter().chain(CREATED.iter()) {
+        let _ = j.outside_delete(&key(name)).await;
+    }
+    for name in SCAN_KEYS.iter().chain(["scan-3"].iter()) {
         let _ = j.outside_delete(&key(name)).await;
     }
 }
