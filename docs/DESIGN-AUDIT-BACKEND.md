@@ -48,5 +48,5 @@ Nothing in the trait asks for tamper evidence, so none is proposed.
 ## 6. Not verified
 
 - That auth-framework wants this now: no request was read.
-- How its `persistant-storage` feature opens a relational backend (it pins `persistant-kv` and `persistant-sqlx` `0.18.40`, `sqlite` only, at rc346; the PostgreSQL and MySQL paths there use `sqlx` directly).
+- How its `persistant-storage` feature opens a relational backend (it pins `persistant-kv` and `persistant-sqlx` `0.18.40`, `sqlite` only, at rc346; its `postgres-storage` feature uses `sqlx` directly).
 - `get_statistics` bucket SQL on MySQL and SQLite; the pagination order for equal timestamps (needs a tie-break on `id`).
