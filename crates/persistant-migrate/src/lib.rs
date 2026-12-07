@@ -187,8 +187,28 @@ pub fn describe_target(url: &str) -> Target {
             local: false,
         };
     };
+    // A raw `/`, `?` or `#` inside the userinfo ends the authority early. sqlx refuses such a URL, so
+    // there is nothing to describe: say so and print nothing.
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (head, after) = rest.split_at(authority_end);
+    let path_end = after.find(['?', '#']).unwrap_or(after.len());
+    let port_like = head.starts_with('[')
+        || head
+            .rsplit_once(':')
+            .is_none_or(|(_, p)| p.bytes().all(|b| b.is_ascii_digit()));
+    // The same with no host after it: `user:password` has no `@` to find, but its "port" is not a
+    // number, which sqlx refuses too.
+    if !head.contains('@') && (!port_like || after[..path_end].contains('@')) {
+        return Target {
+            display: "(unreadable URL)".to_string(),
+            local: false,
+        };
+    }
     let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
     let (authority, db) = rest.split_once('/').unwrap_or((rest, ""));
+    // sqlx drops a fragment, so it is neither a parameter value nor part of the database name.
+    let query = query.split('#').next().unwrap_or("");
+    let db = db.split('#').next().unwrap_or("");
     let (user, hostport) = match authority.rsplit_once('@') {
         Some((cred, hp)) => (cred.split(':').next().unwrap_or(""), hp),
         None => ("", authority),
@@ -198,16 +218,19 @@ pub fn describe_target(url: &str) -> Target {
     } else {
         hostport.split(':').next().unwrap_or("")
     };
-    // A `host=` query parameter overrides the authority (PostgreSQL socket and multi-host URLs).
-    let host = query
-        .split('&')
-        .find_map(|kv| kv.strip_prefix("host="))
+    // sqlx reads the last `host=` and lets a `hostaddr=` (an IP) override the host it connects to,
+    // so the last of each decides, `hostaddr` first.
+    let last = |key: &str| query.rsplit('&').find_map(|kv| kv.strip_prefix(key));
+    let host = last("hostaddr=")
+        .or_else(|| last("host="))
         .unwrap_or(host_from_authority);
+    // A loopback address, parsed as one (a name is local only as `localhost`).
     let local = host.is_empty()
         || host.starts_with('/')
         || host == "localhost"
-        || host == "::1"
-        || host.starts_with("127.");
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
     let at = if user.is_empty() {
         String::new()
     } else {

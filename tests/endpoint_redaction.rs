@@ -64,3 +64,46 @@ fn other_variants_still_print() {
     assert_eq!(format!("{:?}", Endpoint::None), "None");
     assert!(format!("{:?}", Endpoint::url_env("DB_URL")).contains("DB_URL"));
 }
+
+/// An unencoded `#` or `?` in the userinfo: the user name and the whole password stay hidden. The
+/// known-bad control is this test run without the matching change in `redact_url`.
+#[test]
+fn userinfo_with_an_unencoded_hash_or_question_mark_is_fully_hidden() {
+    for url in [
+        "postgres://app:hunter#2pass@db.example:5432/prod",
+        "postgres://app:hunter?2pass@db.example:5432/prod",
+        "postgres://app:hunter#2pass@db.example:5432/prod?sslmode=require",
+    ] {
+        for text in shown(&Endpoint::Url(url.into())) {
+            for secret in ["app", "hunter", "2pass"] {
+                assert!(!text.contains(secret), "{secret} visible for {url}: {text}");
+            }
+            assert!(text.contains("db.example:5432/prod"), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_password_in_a_url_with_no_host_is_hidden() {
+    for url in [
+        "postgres://app:hunter#2pass",
+        "postgres://app:hunter?2pass",
+        "postgres://app:hunter/2pass",
+        "postgres://app:hunter",
+    ] {
+        for text in shown(&Endpoint::Url(url.into())) {
+            for secret in ["app", "hunter", "2pass"] {
+                assert!(!text.contains(secret), "{secret} visible for {url}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_at_sign_in_a_query_value_still_keeps_the_host_when_a_path_has_begun() {
+    let e = Endpoint::Url("postgres://db.example/prod?options=a@b".into());
+    for text in shown(&e) {
+        assert!(text.contains("db.example/prod"), "{text}");
+        assert!(!text.contains("a@b"), "{text}");
+    }
+}
