@@ -392,3 +392,60 @@ async fn open_restores_a_missing_stripe_row() {
         .unwrap();
     assert_eq!(rows[0].int(0), Some(persistant_kv::BATCH_STRIPES));
 }
+
+/// SAFE: stripes are taken in ascending order. A batch held on its LOWER stripe holds nothing above it;
+/// one held on its HIGHER stripe already holds the lower (the control: the probe does see a held row).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_batch_locks_its_stripes_in_ascending_order() {
+    let _s = SERVER.lock().await;
+    let Some(kv) = store().await else { return };
+    let p = prefix("order");
+    let low = key_where(&p, &[], |s| (2..100).contains(&s));
+    let high = key_where(&p, &[], |s| s > 150);
+    let (sl, sh) = (batch_stripe(&low), batch_stripe(&high));
+    let kv = Arc::new(kv);
+    for (held, probed, probed_is_taken) in [(sl, sh, false), (sh, sl, true)] {
+        let mut holder = kv
+            .backend_handle()
+            .begin(Isolation::ReadCommitted)
+            .await
+            .unwrap();
+        holder
+            .query(
+                &format!("SELECT id FROM persistant_kv_batch WHERE id = {held} FOR UPDATE"),
+                &[],
+            )
+            .await
+            .unwrap();
+        // The higher key is named first, so the order of the ops is not what orders the locks.
+        let ops = [
+            BatchOp::put(&high, b"h".to_vec()),
+            BatchOp::put(&low, b"l".to_vec()),
+        ];
+        let waiter = kv.clone();
+        let batch = tokio::spawn(async move { waiter.batch(&ops).await });
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        assert!(!batch.is_finished(), "stripe {held} held: the batch did not wait");
+        let mut probe = kv
+            .backend_handle()
+            .begin(Isolation::ReadCommitted)
+            .await
+            .unwrap();
+        let taken = probe
+            .query(
+                &format!("SELECT id FROM persistant_kv_batch WHERE id = {probed} FOR UPDATE NOWAIT"),
+                &[],
+            )
+            .await
+            .is_err();
+        probe.rollback().await.unwrap();
+        holder.rollback().await.unwrap();
+        assert!(batch.await.unwrap().unwrap());
+        assert_eq!(
+            taken, probed_is_taken,
+            "stripe {held} held: is stripe {probed} already taken by the batch?"
+        );
+    }
+    kv.delete(&low).await.unwrap();
+    kv.delete(&high).await.unwrap();
+}
