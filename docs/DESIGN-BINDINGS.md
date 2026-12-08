@@ -62,8 +62,8 @@ Whichever is chosen:
 `napi-rs` 3.17.0 is used for step 1; the other two tools have not been tried here. The binding needs Node 24 or
 later. `decodeRecord` reads a record against its schema file, so a marked field is a `bigint` whatever its value;
 `parseJson`, with no schema, returns one only for an integer a number cannot hold exactly. A 64-bit field inside
-an enum with data, or any union other than `Option`, is refused. TypeScript types are not yet generated from the
-schema file. A Worker or browser
+an enum with data, or any union other than `Option`, is refused. `node types.mjs <name.schema.json>` prints the TypeScript types for that file;
+a keyword it does not understand is an error. A Worker or browser
 target is out: it cannot load a native library.
 
 ## 5. Order of work
