@@ -1,6 +1,6 @@
 # Design note: secret handle for connection config (ROADMAP "Kinds" row 9)
 
-Status: **proposal, no code.** Written 2026-11-01 at `e92491b` (0.16.2) on the PM's ruling (row 9 next, design only).
+Status: **option C built (`SecretSource`, `ConnectionSecret::Custom`); D not built.** First written as a proposal, no code. Written 2026-11-01 at `e92491b` (0.16.2) on the PM's ruling (row 9 next, design only).
 Serves `DESIGN-KINDS.md` section 5 ("Secret-handle connection config") and section 10.
 
 ## 1. What exists

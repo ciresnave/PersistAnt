@@ -41,7 +41,7 @@ pub use backend::{Isolation, RelationalBackend, RelationalTx};
 pub use error::{RelError, ServerError};
 pub use fault::{Faulty, FaultyTx};
 pub use migrate::{MigrateError, MigrateReport, Migrates, Migration};
-pub use secret::{ConnectionSecret, Redacted};
+pub use secret::{ConnectionSecret, Redacted, SecretSource};
 pub use sweep::{SweepError, SweepReport, sweep};
 #[cfg(feature = "tracing")]
 pub use traced::{Traced, TracedTx};
