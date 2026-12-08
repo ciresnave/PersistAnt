@@ -59,10 +59,13 @@ persistant-opendal = { workspace = true, optional = true }
 persistant-sqlx = { workspace = true, optional = true }
 # The compile-time SQL macro (a proc-macro crate): opt in with `sql-macros`.
 persistant-macros = { workspace = true, optional = true }
+schemars = { version = "1.2.3", optional = true }
 
 [features]
 # Each feature re-exports one crate under the module named in `src/lib.rs`. None changes `Store`.
 core = ["dep:persistant-core"]
+# `persistant::record_schema`: the JSON Schema of a `Record`, for readers in other languages.
+record-schema = ["dep:schemars"]
 blob = ["dep:persistant-blob", "core"]
 blob-tracing = ["blob", "persistant-blob/tracing"]
 relational = ["dep:persistant-relational"]
@@ -93,6 +96,10 @@ sql-json = ["sql-macros", "persistant-relational/json"]
 # `persistant::sqlx_query!`, `sqlx_query_as!`, `sqlx_query_scalar!`: sqlx's argument shape, typed from `.sqlx` offline data, run through UniSQL and PersistAnt (docs/DESIGN-SQLX-BRIDGE.md). `sqlx-query-checked` also runs sqlx's own check of each literal (your crate depends on sqlx with its `macros` feature).
 sqlx-query = ["sql-macros"]
 sqlx-query-checked = ["sqlx-query", "persistant-macros/sqlx-check"]
+
+[[test]]
+name = "record_schema"
+required-features = ["record-schema"]
 
 [[test]]
 name = "registry_erased"

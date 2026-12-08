@@ -19,6 +19,8 @@ export interface Kv {
 
 export type ErrorKind =
   | "unmet"
+  | "kindMismatch"
+  | "schemaUnsupported"
   | "unknownBackend"
   | "wrongEndpoint"
   | "boundRequired"
@@ -49,3 +51,15 @@ export class PersistAntError extends Error {
 export function openKv(backend: string, options: OpenKvOptions): Promise<Kv>;
 export function parseJson(bytes: Uint8Array): unknown;
 export function stringifyJson(value: unknown): Buffer;
+/** A checked-in schema file, parsed (`persistant::record_schema` writes it). */
+export interface RecordSchema {
+  "x-persistant": { kind: string; schema: number };
+  [key: string]: unknown;
+}
+
+export function decodeRecord(
+  bytes: Uint8Array,
+  schema: RecordSchema,
+  upgrades?: Record<number, (data: any) => unknown>,
+): unknown;
+export function encodeRecord(data: unknown, schema: RecordSchema): Buffer;

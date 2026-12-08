@@ -8,11 +8,15 @@ pub mod blocking;
 mod error;
 #[cfg(feature = "kv")]
 mod kv_record;
+#[cfg(feature = "record-schema")]
+mod record_schema;
 mod store;
 
 pub use error::{Error, Missing, Result};
 #[cfg(feature = "kv")]
 pub use kv_record::{RecordUpdateError, update_record};
+#[cfg(feature = "record-schema")]
+pub use record_schema::record_schema;
 pub use store::{Config, Entry, Faults, Need, Needs, Page, Record, Replace, Store};
 
 // The other kinds of persistence, behind features that are off by default. Additive: nothing here

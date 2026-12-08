@@ -1,0 +1,74 @@
+{
+  "$defs": {
+    "Peer": {
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weight": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "weight"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "balance": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "fence": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "history": {
+      "items": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "last_seen": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "peers": {
+      "items": {
+        "$ref": "#/$defs/Peer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "fence",
+    "balance",
+    "last_seen",
+    "history",
+    "peers"
+  ],
+  "title": "Agent",
+  "type": "object",
+  "x-persistant": {
+    "kind": "agent",
+    "schema": 2
+  }
+}
