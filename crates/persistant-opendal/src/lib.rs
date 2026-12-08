@@ -40,7 +40,14 @@ fn backend(e: opendal::Error) -> BlobError {
     let kind = match e.kind() {
         ErrorKind::NotFound => std::io::ErrorKind::NotFound,
         ErrorKind::PermissionDenied => std::io::ErrorKind::PermissionDenied,
-        _ => return BlobError::Backend(e.to_string()),
+        ErrorKind::IsADirectory => std::io::ErrorKind::IsADirectory,
+        ErrorKind::NotADirectory => std::io::ErrorKind::NotADirectory,
+        ErrorKind::AlreadyExists => std::io::ErrorKind::AlreadyExists,
+        // `fs` reports some of these (a read of a directory) as `Unexpected`, with the I/O error behind it.
+        _ => match std::error::Error::source(&e).and_then(|s| s.downcast_ref::<std::io::Error>()) {
+            Some(io) => io.kind(),
+            None => return BlobError::Backend(e.to_string()),
+        },
     };
     BlobError::Io {
         kind,
@@ -82,9 +89,12 @@ impl FileMode {
                 .mode(if self.owner_only { 0o700 } else { 0o777 })
                 .open(path)?;
             // A umask that takes the creator's own bits does not take them here.
-            let now = file.metadata()?.permissions().mode() & 0o777;
-            let want = if self.owner_only { 0o700 } else { now | 0o100 };
-            if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(want)) {
+            let set = file.metadata().and_then(|m| {
+                let now = m.permissions().mode() & 0o777;
+                let want = if self.owner_only { 0o700 } else { now | 0o100 };
+                file.set_permissions(std::fs::Permissions::from_mode(want))
+            });
+            if let Err(e) = set {
                 drop(file);
                 let _ = std::fs::remove_file(path);
                 return Err(e);
@@ -867,5 +877,35 @@ async fn create_by_hard_link(
             format!("create_exclusive needs hard links on the root's filesystem: {e}"),
         )),
         Err(e) => Err(io("link the scratch file to the key", e)),
+    }
+}
+
+#[cfg(test)]
+mod error_kind_tests {
+    use super::*;
+
+    #[test]
+    fn a_filesystem_shaped_opendal_error_keeps_its_kind() {
+        let behind = opendal::Error::new(ErrorKind::Unexpected, "x")
+            .set_source(std::io::Error::from(std::io::ErrorKind::IsADirectory));
+        assert_eq!(
+            backend(behind).io_kind(),
+            Some(std::io::ErrorKind::IsADirectory)
+        );
+        use std::io::ErrorKind as Io;
+        for (from, to) in [
+            (ErrorKind::NotFound, Some(Io::NotFound)),
+            (ErrorKind::PermissionDenied, Some(Io::PermissionDenied)),
+            (ErrorKind::IsADirectory, Some(Io::IsADirectory)),
+            (ErrorKind::NotADirectory, Some(Io::NotADirectory)),
+            (ErrorKind::AlreadyExists, Some(Io::AlreadyExists)),
+            (ErrorKind::Unexpected, None),
+        ] {
+            assert_eq!(
+                backend(opendal::Error::new(from, "x")).io_kind(),
+                to,
+                "{from:?}"
+            );
+        }
     }
 }
