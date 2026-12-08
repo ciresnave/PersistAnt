@@ -606,11 +606,15 @@ impl Replace {
             // dropped without close: the old value stays
             return Err(Error::Injected(msg));
         }
-        self.w
-            .close()
-            .await
-            .map(|_| ())
-            .map_err(|e| Error::Backend(e.to_string()))
+        match self.w.close().await {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                // `fs` leaves the staging file when the final rename fails; abort removes it.
+                // The close error is the one to report.
+                let _ = self.w.abort().await;
+                Err(Error::Backend(e.to_string()))
+            }
+        }
     }
 }
 

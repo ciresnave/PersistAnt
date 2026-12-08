@@ -20,7 +20,7 @@ pub struct OpCount {
     pub calls: u64,
     /// Times it returned `Ok`.
     pub ok: u64,
-    /// `BlobError::Backend` results.
+    /// `BlobError::Backend` and `BlobError::Io` results.
     pub backend: u64,
     /// `BlobError::Unsupported` results.
     pub unsupported: u64,
@@ -60,7 +60,7 @@ impl<'a, B: BlobBackend> Instrumented<'a, B> {
             e.calls += 1;
             match &r {
                 Ok(_) => e.ok += 1,
-                Err(BlobError::Backend(_)) => e.backend += 1,
+                Err(BlobError::Backend(_) | BlobError::Io { .. }) => e.backend += 1,
                 Err(BlobError::Unsupported(_)) => e.unsupported += 1,
                 Err(BlobError::Changed(_)) => e.backend += 1,
             }

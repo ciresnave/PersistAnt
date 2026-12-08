@@ -80,6 +80,59 @@ mod unix {
         assert_eq!(mode(&root.path().join("fresh/deep/k")), 0o600);
     }
 
+    /// Every route that creates a file, on an executable driver; the mode read back must be `want`.
+    async fn every_route(owner_only: bool, scratch: bool, want: impl Fn(u32) -> bool) {
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let mut b = OpendalBlob::fs(root.path(), scratch.then(|| staging.path()))
+            .unwrap()
+            .executable();
+        if owner_only {
+            b = b.owner_only();
+        }
+        let mut keys = vec!["w", "c", "a"];
+        b.write("w", b"v".to_vec()).await.unwrap();
+        assert!(b.create_exclusive("c", b"v".to_vec()).await.unwrap());
+        b.append("a", b"v".to_vec()).await.unwrap();
+        if scratch {
+            b.replace_atomic("r", b"v".to_vec()).await.unwrap();
+            let mut s = b.write_stream("s").await.unwrap();
+            s.write(b"v").await.unwrap();
+            // Before it is visible at the key, the staging file already has the mode.
+            let staged: Vec<_> = std::fs::read_dir(staging.path())
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            assert_eq!(staged.len(), 1);
+            assert!(want(mode(&staged[0])), "staging {:o}", mode(&staged[0]));
+            s.finish().await.unwrap();
+            let mut s = b.write_stream_atomic("t").await.unwrap();
+            s.write(b"v").await.unwrap();
+            s.finish().await.unwrap();
+            keys.extend(["r", "s", "t"]);
+        }
+        for k in keys {
+            let m = mode(&root.path().join(k));
+            assert!(want(m), "{k} (scratch {scratch}) is {m:o}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_executable_driver_makes_executable_files_on_every_route() {
+        for scratch in [true, false] {
+            every_route(false, scratch, |m| m & 0o100 != 0).await;
+            every_route(true, scratch, |m| m == 0o700).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn without_asking_no_file_is_executable() {
+        let root = tempfile::tempdir().unwrap();
+        let b = OpendalBlob::fs(root.path(), None).unwrap();
+        b.write("w", b"v".to_vec()).await.unwrap();
+        assert_eq!(mode(&root.path().join("w")) & 0o111, 0);
+    }
+
     #[tokio::test]
     async fn a_failed_write_does_not_leave_the_empty_owner_only_file_behind() {
         let root = tempfile::tempdir().unwrap();
