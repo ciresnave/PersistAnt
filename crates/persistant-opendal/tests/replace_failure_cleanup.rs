@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A write or replace that fails must not leave its staging file behind.
 use persistant_blob::BlobBackend;
 use persistant_opendal::OpendalBlob;
