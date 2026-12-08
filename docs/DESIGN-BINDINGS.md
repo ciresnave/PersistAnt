@@ -1,6 +1,6 @@
 # Design: bindings for other languages
 
-ROADMAP row 15. A design note: nothing here is built. The earlier timing condition (`DESIGN-KINDS` 6 and non-goal
+ROADMAP row 15. Step 1 of section 5 is built (`crates/persistant-node`, not published); the rest is design. The earlier timing condition (`DESIGN-KINDS` 6 and non-goal
 11) was lifted by CireSnave, board 552, as relayed by pm-ants on 2026-12-04: "I agree that PersistAnt appears to
 work.  We can write bindings for other languages on it any time."
 
@@ -58,7 +58,9 @@ Whichever is chosen:
 | Python | `PyO3` with `maturin` | Start on the blocking facade; async later |
 | C ABI | `cbindgen` over a small crate | The base for other languages; ownership and error rules must be written down by hand |
 
-None of these tools has been tried here, and their current versions have not been checked. A Worker or browser
+`napi-rs` 3.17.0 is used for step 1; the other two tools have not been tried here. The binding needs Node 24 or
+later. Until the schema file exists, `parseJson` returns `bigint` only for an integer a number cannot hold
+exactly, so a marked field's type depends on its value. A Worker or browser
 target is out: it cannot load a native library.
 
 ## 5. Order of work
