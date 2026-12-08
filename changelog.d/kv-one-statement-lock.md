@@ -8,4 +8,4 @@ A key-value batch on PostgreSQL, MySQL and MariaDB takes all its stripe locks wi
 
 New capability leaf `rel.trigger` (row 12), and `conformance::Leaf::ALL` has 15 entries. Verified on SQLite, PostgreSQL 16, MySQL 8.4 and MariaDB 11.4, with the schema without the trigger as the known-bad control.
 
-`ops.pitr` (row 5) is measured: on for PostgreSQL 16 (base backup and archived WAL) and MariaDB 11.4 (dump and binary log), in `matrix/sqlx-pitr-*.tsv`. It says the method restores to an instant, not that your deployment takes backups. MySQL is untested.
+`ops.pitr` (row 5) is measured: on for PostgreSQL 16 (base backup and archived WAL) MariaDB 11.4 and MySQL 8.4 (dump and binary log), in `matrix/sqlx-pitr-*.tsv`. It says the method restores to an instant, not that your deployment takes backups.

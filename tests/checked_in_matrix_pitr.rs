@@ -9,6 +9,7 @@ fn each_pitr_file_holds_one_row_that_was_measured() {
     for (backend, text) in [
         ("postgres", include_str!("../matrix/sqlx-pitr-postgres.tsv")),
         ("mariadb", include_str!("../matrix/sqlx-pitr-mariadb.tsv")),
+        ("mysql", include_str!("../matrix/sqlx-pitr-mysql.tsv")),
     ] {
         let m = Matrix::parse(text).expect("the pitr matrix parses");
         let [row] = m.rows() else {

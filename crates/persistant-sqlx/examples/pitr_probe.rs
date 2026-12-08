@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The probe behind `ops.pitr` on PostgreSQL and MariaDB. It never backs up or restores: provisioning does that
+//! The probe behind `ops.pitr` on PostgreSQL, MariaDB and MySQL. It never backs up or restores: provisioning does that
 //! (`DESIGN-KINDS`, non-goal 2), here `.github/scripts/pitr.sh`, which calls it.
 //!
 //! - `write <state>`: on the source server, write rows, record them and the instant, then change them.
@@ -152,7 +152,7 @@ async fn probe<R: RelationalBackend>(db: &R) {
                     db.backend(),
                     db.version(),
                     Config::new()
-                        .with("dialect", if postgres { "postgres" } else { "mariadb" })
+                        .with("dialect", db.dialect().to_string())
                         .with(
                             "pitr",
                             if postgres {

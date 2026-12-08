@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # ops.pitr: a backup and the server's log, restored into new servers, in disposable containers named
-# persistant-test-pitr-*. PostgreSQL: base backup + archived WAL. MariaDB: dump + binary log. Each run
+# persistant-test-pitr-*. PostgreSQL: base backup + archived WAL. MariaDB and MySQL: dump + binary log. Each run
 # restores twice, to the instant and (the known-bad control) to the end. Writes the matrix file to $3.
-#   bash .github/scripts/pitr.sh <postgres|mariadb> <image> <out.tsv>
+#   bash .github/scripts/pitr.sh <postgres|mariadb|mysql> <image> <out.tsv>
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 engine=$1
@@ -29,8 +29,10 @@ probe() { # probe <port> <args...>
   shift
   if [ "$engine" = postgres ]; then
     url="postgres://postgres:persistant-test@127.0.0.1:$at/persistant?sslmode=disable"
-  else
+  elif [ "$engine" = mariadb ]; then
     url="mysql://root:persistant-test@127.0.0.1:$at/persistant?ssl-mode=DISABLED"
+  else
+    url="mysql://root:persistant-test@127.0.0.1:$at/persistant?ssl-mode=REQUIRED"
   fi
   PERSISTANT_TEST_DATABASE_URL=$url \
     cargo run --locked -q -p persistant-sqlx --features mysql --example pitr_probe -- "$@"
@@ -77,13 +79,34 @@ restore $p-target $((port + 1)) -c "recovery_target_time=$instant" -c recovery_t
 restore $p-control $((port + 2))
 }
 
-sql() { docker exec -i "$1" mariadb -uroot -ppersistant-test "${@:2}"; }
+# MariaDB and MySQL differ only in the programs' names and one dump option.
+if [ "$engine" = mysql ]; then
+  client=mysql dumper=mysqldump replayer=mysqlbinlog position=--source-data=2
+else
+  client=mariadb dumper=mariadb-dump replayer=mariadb-binlog position=--master-data=2
+fi
 
-mariadb_up() { # mariadb_up <name> <port> <server settings...>
+sql() { docker exec -i "$1" $client -uroot -ppersistant-test "${@:2}"; }
+
+# `mysql:8.4` ships no mysqlbinlog. Take it from MySQL's own client package of the image's version:
+# the file is pinned by SHA-256 and its signature checked with the key the image already trusts.
+# --nodeps/--replacefiles: the package overlaps the image's minimal server package.
+add_mysqlbinlog() {
+  docker exec "$1" bash -c 'set -euo pipefail
+    curl -fsSLo /tmp/client.rpm https://repo.mysql.com/yum/mysql-8.4-community/el/9/x86_64/mysql-community-client-8.4.11-1.el9.x86_64.rpm
+    echo "2f1e8317c557363dd1554b29a9f6d69403802dc623fe72d9995f20f542771bb1  /tmp/client.rpm" | sha256sum -c -
+    rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql
+    rpm -K /tmp/client.rpm
+    rpm -i --nodeps --replacefiles /tmp/client.rpm
+    mysqlbinlog --version'
+}
+
+server_up() { # server_up <name> <port> <server settings...>
   local name=$1 at=$2
   shift 2
   docker run -d --name "$name" -p 127.0.0.1:$at:3306 -v $p-archive:/archive \
-    -e MARIADB_ROOT_PASSWORD=persistant-test -e MARIADB_DATABASE=persistant "$image" "$@" >/dev/null
+    -e MARIADB_ROOT_PASSWORD=persistant-test -e MARIADB_DATABASE=persistant \
+    -e MYSQL_ROOT_PASSWORD=persistant-test -e MYSQL_DATABASE=persistant "$image" "$@" >/dev/null
   # TCP only answers once the image's initialisation server is gone.
   for _ in $(seq 1 90); do
     sql "$name" -h 127.0.0.1 -e "select 1" >/dev/null 2>&1 && return 0
@@ -94,15 +117,15 @@ mariadb_up() { # mariadb_up <name> <port> <server settings...>
   return 1
 }
 
-mariadb_restores() {
-  mariadb_up $p-src $port --log-bin=/var/lib/mysql/binlog --binlog-format=ROW
+binlog_restores() {
+  server_up $p-src $port --log-bin=/var/lib/mysql/binlog --binlog-format=ROW
   # The dump records the log position it was taken at; recovery replays the log from there.
-  docker exec $p-src mariadb-dump -uroot -ppersistant-test --single-transaction --master-data=2 \
+  docker exec $p-src $dumper -uroot -ppersistant-test --single-transaction $position \
     --databases persistant >"$work/dump.sql"
   local from file pos
-  from=$(grep -m1 'CHANGE MASTER TO' "$work/dump.sql")
-  file=$(sed "s/.*MASTER_LOG_FILE='\([^']*\)'.*/\1/" <<<"$from")
-  pos=$(sed 's/.*MASTER_LOG_POS=\([0-9]*\).*/\1/' <<<"$from")
+  from=$(grep -m1 -E 'CHANGE (MASTER|REPLICATION SOURCE) TO' "$work/dump.sql")
+  file=$(sed "s/.*_LOG_FILE='\([^']*\)'.*/\1/" <<<"$from")
+  pos=$(sed 's/.*_LOG_POS=\([0-9]*\).*/\1/' <<<"$from")
 
   instant=$(probe $port write "$state")
   sql $p-src -e "flush binary logs"
@@ -112,17 +135,22 @@ mariadb_restores() {
   restore() { # restore <name> <port> <extra mariadb-binlog options...>
     local name=$1 at=$2
     shift 2
-    mariadb_up "$name" "$at"
+    server_up "$name" "$at"
+    if [ "$engine" = mysql ]; then add_mysqlbinlog "$name" >&2; fi
     sql "$name" <"$work/dump.sql"
     docker exec "$name" bash -c \
-      'set -o pipefail; from=$1; pos=$2; shift 2; cd /archive; mariadb-binlog --start-position="$pos" "$@" $(ls binlog.* | sed -n "/^$from\$/,\$p") | mariadb -uroot -ppersistant-test' \
-      replay "$file" "$pos" "$@"
+      'set -o pipefail; replayer=$1; client=$2; from=$3; pos=$4; shift 4; cd /archive; $replayer --start-position="$pos" "$@" $(ls binlog.* | sed -n "/^$from\$/,\$p") | $client -uroot -ppersistant-test' \
+      replay $replayer $client "$file" "$pos" "$@"
   }
   restore $p-target $((port + 1)) "--stop-datetime=$instant"
   restore $p-control $((port + 2))
 }
 
-"${engine}_restores"
+case $engine in
+  postgres) postgres_restores ;;
+  mariadb | mysql) binlog_restores ;;
+  *) echo "unknown engine: $engine" >&2; exit 2 ;;
+esac
 
 at_target=$(probe $((port + 1)) read "$state")
 control=$(probe $((port + 2)) read "$state")
