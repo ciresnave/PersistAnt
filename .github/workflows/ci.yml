@@ -448,6 +448,42 @@ jobs:
       - name: Compare with the checked-in file
         run: diff -u matrix/sqlx-mysql.tsv generated/sqlx-mysql.tsv
 
+  # `ops.pitr` (ROADMAP row 5): back up, write, restore to an instant in a new server, compare. The images
+  # are the pinned ones of the jobs above; SUP-008 waiver reason as there: CI-only, no credential of ours.
+  pitr:
+    name: Point-in-time recovery (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: postgres
+            image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+          - engine: mariadb
+            image: mariadb:11.4@sha256:1292844148b311e4ed4300022a996d39083f415a963e970cf47cad1b3b18e3a6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+
+      - name: Restore to an instant and record the row
+        run: |
+          mkdir -p generated
+          bash .github/scripts/pitr.sh ${{ matrix.engine }} "${{ matrix.image }}" generated/sqlx-pitr-${{ matrix.engine }}.tsv
+
+      - name: Upload what was generated
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: matrix-sqlx-pitr-${{ matrix.engine }}
+          path: generated/sqlx-pitr-${{ matrix.engine }}.tsv
+
+      - name: Compare with the checked-in file
+        run: diff -u matrix/sqlx-pitr-${{ matrix.engine }}.tsv generated/sqlx-pitr-${{ matrix.engine }}.tsv
+
   matrix-blob-kv:
     name: Matrix is what the code certifies (blob + KvOnBlob)
     runs-on: ubuntu-latest

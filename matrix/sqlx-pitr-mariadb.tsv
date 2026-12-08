@@ -1,0 +1,2 @@
+subject_kind	subject	backend	version	config	enabled	reason	metadata	note
+capability	ops.pitr	mariadb	11.4.13	dialect=mariadb;pitr=dump+binary-log	yes		arch=x86_64;controls=held;os=linux;probe=pitr::ops.pitr	

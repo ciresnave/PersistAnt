@@ -1,0 +1,2 @@
+subject_kind	subject	backend	version	config	enabled	reason	metadata	note
+capability	ops.pitr	postgres	16.15	dialect=postgres;pitr=base-backup+wal-archive	yes		arch=x86_64;controls=held;os=linux;probe=pitr::ops.pitr	
