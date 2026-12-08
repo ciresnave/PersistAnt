@@ -1,0 +1,20 @@
+Row 47: one statement for a batch's stripe locks, against one statement per stripe. Measured 2026-12-07/08 (local/UTC).
+before = on_relational.rs at 8b20431; after = the one-statement change. Examples pg_store_contention (PAIRS=15) and mysql_store_contention, unchanged, release builds,
+run before, after, before, after. Windows 11 laptop, postgres:16 and mysql:8.4 containers on loopback, box NOT quiet.
+
+PostgreSQL, Store ratio persistant/direct, median (n=15 pairs)
+W	before-1	after-1	before-2	after-2
+1	4.255	3.603	3.515	3.521
+2	3.537	4.661	3.777	3.781
+4	3.597	3.072	3.021	3.020
+8	3.270	3.350	3.440	3.881
+
+MySQL, store ns per call (control in brackets), retries 0 in every cell
+W	before-1	after-1	before-2	after-2
+1	28645531 (4540093)	28297013 (4662120)	59487061 (10235351)	24432856 (3844245)
+2	12084616 (2074802)	14665052 (2792790)	21548662 (3628453)	15689190 (2744322)
+4	6628514 (1028460)	8406427 (2723347)	12839542 (1569193)	10575508 (1726554)
+8	4384281 (872190)	4851805 (677177)	5714790 (800580)	3839962 (638099)
+
+Reading: no difference can be told from the noise on either server (the two runs of the same build differ as much as before and after do).
+The change saves round trips in principle; no speed gain is measured or claimed. A quiet box is still open.
