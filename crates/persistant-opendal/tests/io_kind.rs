@@ -44,3 +44,14 @@ async fn a_failed_staging_open_has_a_kind_and_a_refused_key_has_none() {
     let e = b.write_stream("../out").await.err().unwrap();
     assert_eq!(e.io_kind(), None, "{e:?}");
 }
+
+// Windows itself reports a read of a directory as a refused permission.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_directory_as_a_key_is_classified_as_one() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("d")).unwrap();
+    let b = OpendalBlob::fs(root.path(), None).unwrap();
+    let e = b.read("d").await.unwrap_err();
+    assert_eq!(e.io_kind(), Some(ErrorKind::IsADirectory), "{e:?}");
+}

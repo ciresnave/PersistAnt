@@ -29,6 +29,9 @@ pub enum BlobError {
 impl BlobError {
     /// The [`std::io::ErrorKind`] behind this error, if the driver reported one
     /// ([`BlobError::Io`]); `None` for every other variant.
+    ///
+    /// This is a property of the blob layer: the `persistant` crate's `Store` returns its own error,
+    /// which carries the text and not the kind.
     pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
         match self {
             BlobError::Io { kind, .. } => Some(*kind),

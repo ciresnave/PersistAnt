@@ -1,0 +1,2 @@
+subject_kind	subject	backend	version	config	enabled	reason	metadata	note
+capability	ops.pitr	mysql	8.4.11	dialect=mysql;pitr=dump+binary-log	yes		arch=x86_64;controls=held;os=linux;probe=pitr::ops.pitr	

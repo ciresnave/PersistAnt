@@ -23,6 +23,8 @@
 //!   SQLite is off for the same reason as above.
 //! - `rel.row_lock`: a row locked `FOR UPDATE` by an open transaction cannot be locked by another connection
 //!   (probed with `SKIP LOCKED`, which skips it) until the transaction ends. SQLite has no row locks, so it is off there.
+//! - `rel.trigger`: a `BEFORE UPDATE` row trigger that rejects a decrease stops that update, inside and outside a
+//!   transaction, leaves the row as it was, and lets an increase through.
 //! - `rel.upsert_where`: `INSERT .. ON CONFLICT (..) DO UPDATE .. WHERE ..` (MySQL: `ON DUPLICATE KEY UPDATE n = IF(cond, new, n)`) updates only when the condition holds.
 //!   MySQL and MariaDB have no such clause, so it is off there.
 //! - `rel.savepoint`: inside a transaction, `ROLLBACK TO` a savepoint undoes the work after it and keeps the work before it.
@@ -32,7 +34,7 @@
 //! the target at all (a failure to create it is "missing", not "wrong"). The **known-bad** controls are
 //! real: a [`Defect`] wrapper that makes the same target misbehave in one way (no transactions, lossy
 //! bytes, unclassified errors), and, for the two constraint leaves, the same test run against a schema
-//! created *without* the constraint, which must be caught accepting the bad row.
+//! created *without* the constraint (for `rel.trigger`: without the trigger), which must be caught accepting the bad row.
 //!
 //! Statements are written per dialect (this is a probe of the dialect itself, not of translation).
 //! Booleans are left out of `rel.values`: how a driver returns one (`BOOL`, `TINYINT(1)`, `0/1`) is a
@@ -74,11 +76,13 @@ pub enum Leaf {
     AdvisoryLock,
     /// `rel.upsert_where`
     UpsertWhere,
+    /// `rel.trigger`
+    Trigger,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 14] = [
+    pub const ALL: [Leaf; 15] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -93,6 +97,7 @@ impl Leaf {
         Leaf::SkipLocked,
         Leaf::AdvisoryLock,
         Leaf::UpsertWhere,
+        Leaf::Trigger,
     ];
 
     /// The capability id.
@@ -112,6 +117,7 @@ impl Leaf {
             Leaf::SkipLocked => "rel.skip_locked",
             Leaf::AdvisoryLock => "rel.advisory_lock",
             Leaf::UpsertWhere => "rel.upsert_where",
+            Leaf::Trigger => "rel.trigger",
         }
     }
 
@@ -128,7 +134,7 @@ impl Leaf {
             | Leaf::AdvisoryLock => &[Defect::NoTransactions],
             Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
             Leaf::UniqueClassified => &[Defect::UnclassifiedErrors],
-            Leaf::ForeignKey | Leaf::CheckConstraint | Leaf::UpsertWhere => &[],
+            Leaf::ForeignKey | Leaf::CheckConstraint | Leaf::UpsertWhere | Leaf::Trigger => &[],
         }
     }
 
@@ -136,7 +142,7 @@ impl Leaf {
     fn has_unconstrained_control(self) -> bool {
         matches!(
             self,
-            Leaf::ForeignKey | Leaf::CheckConstraint | Leaf::UpsertWhere
+            Leaf::ForeignKey | Leaf::CheckConstraint | Leaf::UpsertWhere | Leaf::Trigger
         )
     }
 }
@@ -412,6 +418,7 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::SkipLocked => skip_locked(b, &s).await,
         Leaf::AdvisoryLock => advisory_lock(b, &s).await,
         Leaf::UpsertWhere => upsert_where(b, &s, constrained).await,
+        Leaf::Trigger => trigger(b, &s, constrained).await,
     }
 }
 
@@ -1169,6 +1176,98 @@ async fn unique<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
     }
     .await;
     drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.trigger`: the database itself enforces "n never goes down" with a row trigger.
+async fn trigger<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_trigger";
+    const F: &str = "persistant_rel_trigger_fn";
+    const WHY: &str = "persistant: n may not decrease";
+    // Dropping the table drops its trigger; PostgreSQL's trigger function outlives both.
+    async fn clean<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), RelError> {
+        drop_tables(b, &[T]).await?;
+        if matches!(s.0, Dialect::Postgres) {
+            b.execute(&format!("DROP FUNCTION IF EXISTS {F}()"), &[])
+                .await?;
+        }
+        Ok(())
+    }
+    clean(b, s).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, n BIGINT NOT NULL){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        if constrained {
+            let on = format!("CREATE TRIGGER {T}_guard BEFORE UPDATE ON {T} FOR EACH ROW");
+            match s.0 {
+                Dialect::Postgres => {
+                    b.execute(
+                        &format!(
+                            "CREATE FUNCTION {F}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN                              IF NEW.n < OLD.n THEN RAISE EXCEPTION '{WHY}'; END IF;                              RETURN NEW; END $$"
+                        ),
+                        &[],
+                    )
+                    .await?;
+                    b.execute(&format!("{on} EXECUTE FUNCTION {F}()"), &[])
+                        .await?;
+                }
+                Dialect::Sqlite => {
+                    b.execute(
+                        &format!(
+                            "{on} WHEN NEW.n < OLD.n BEGIN SELECT RAISE(ABORT, '{WHY}'); END"
+                        ),
+                        &[],
+                    )
+                    .await?;
+                }
+                _ => {
+                    b.execute(
+                        &format!(
+                            "{on} BEGIN IF NEW.n < OLD.n THEN                              SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '{WHY}'; END IF; END"
+                        ),
+                        &[],
+                    )
+                    .await?;
+                }
+            }
+        }
+        b.execute(
+            &format!("INSERT INTO {T} (id, n) VALUES ({}, {})", s.p(1), s.p(2)),
+            &[Value::Int(1), Value::Int(5)],
+        )
+        .await?;
+        let set = format!("UPDATE {T} SET n = {} WHERE id = 1", s.p(1));
+        let read = format!("SELECT n FROM {T} WHERE id = 1");
+        let refused = |r: Result<u64, RelError>| match r {
+            Err(e) if e.to_string().contains(WHY) => Ok(()),
+            Err(e) => Err(Failure::Backend(e)),
+            Ok(_) => wrong("an update the trigger forbids was accepted"),
+        };
+        refused(b.execute(&set, &[Value::Int(4)]).await)?;
+        let mut tx = b.begin(Isolation::ReadCommitted).await?;
+        let inside = tx.execute(&set, &[Value::Int(3)]).await;
+        let _ = tx.rollback().await;
+        refused(inside)?;
+        let rows = b.query(&read, &[]).await?;
+        if rows.first().map(|r| r.values.as_slice()) != Some(&[Value::Int(5)]) {
+            return wrong("a refused update changed the row");
+        }
+        b.execute(&set, &[Value::Int(6)]).await?;
+        let rows = b.query(&read, &[]).await?;
+        if rows.first().map(|r| r.values.as_slice()) != Some(&[Value::Int(6)]) {
+            return wrong("an allowed update did not take effect");
+        }
+        Ok(())
+    }
+    .await;
+    clean(b, s).await?;
     result
 }
 

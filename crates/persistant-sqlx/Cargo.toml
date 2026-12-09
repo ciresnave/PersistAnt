@@ -162,3 +162,7 @@ required-features = ["mysql"]
 [[example]]
 name = "mysql_store_contention"
 required-features = ["mysql"]
+
+[[example]]
+name = "pitr_probe"
+required-features = ["mysql"]

@@ -433,17 +433,13 @@ impl<R: RelationalBackend> KvOnRelational<R> {
         // and the server aborted one as a deadlock victim. SQLite's write transaction already
         // excludes. The retry in `batch` is the backstop, not the plan: a deadlock costs the
         // server's detection time.
-        // The servers: one row per stripe of the keys the batch names, taken one statement at a time in ascending
-        // order (a total order, so two batches cannot wait on each other); batches on other keys do not wait.
+        // The servers: one row per stripe of the keys the batch names, taken by one statement in ascending order
+        // (a total order, so two batches cannot wait on each other; the ids never change, so the rows are locked in
+        // the sorted order); batches on other keys do not wait.
         // SQLite's write transaction already excludes.
         match self.tr.dialect() {
             Dialect::Sqlite => {}
             dialect => {
-                let lock = if *dialect == Dialect::Postgres {
-                    "SELECT id FROM persistant_kv_batch WHERE id = $1 FOR UPDATE"
-                } else {
-                    "SELECT id FROM persistant_kv_batch WHERE id = ? FOR UPDATE"
-                };
                 let mut stripes: BTreeSet<i64> = BTreeSet::new();
                 for op in ops {
                     match op {
@@ -455,8 +451,23 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                         }
                     }
                 }
-                for id in stripes {
-                    tx.query(lock, &[Value::Int(id)]).await?;
+                if !stripes.is_empty() {
+                    // The ids are integers computed here, so they go in the text.
+                    let ids: Vec<String> = stripes.iter().map(i64::to_string).collect();
+                    // Without the hint MySQL may scan the whole small table and lock every stripe.
+                    let hint = if *dialect == Dialect::Postgres {
+                        ""
+                    } else {
+                        " FORCE INDEX (PRIMARY)"
+                    };
+                    tx.query(
+                        &format!(
+                            "SELECT id FROM persistant_kv_batch{hint} WHERE id IN ({})                              ORDER BY id FOR UPDATE",
+                            ids.join(", ")
+                        ),
+                        &[],
+                    )
+                    .await?;
                 }
             }
         }
