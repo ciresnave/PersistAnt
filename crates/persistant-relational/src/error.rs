@@ -24,10 +24,20 @@ pub enum RelError {
         /// `RelError` small; read it with [`RelError::server_error`]).
         server: Option<Box<ServerError>>,
     },
-    /// A check constraint (or NOT NULL) rejected the statement.
+    /// A check constraint rejected the statement.
     #[non_exhaustive]
     CheckViolation {
         /// The constraint's name, if the server reports it.
+        constraint: Option<String>,
+        /// What the server reported (code, message, ...), when the driver fills it (boxed to keep
+        /// `RelError` small; read it with [`RelError::server_error`]).
+        server: Option<Box<ServerError>>,
+    },
+    /// A `NOT NULL` column was given `NULL`, or was left out and has no default.
+    #[non_exhaustive]
+    NotNullViolation {
+        /// The constraint's name, if the server reports it. PostgreSQL names the column instead
+        /// ([`ServerError::column`]).
         constraint: Option<String>,
         /// What the server reported (code, message, ...), when the driver fills it (boxed to keep
         /// `RelError` small; read it with [`RelError::server_error`]).
@@ -132,7 +142,14 @@ impl RelError {
         RelError::ForeignKeyViolation { constraint, server }
     }
 
-    /// A check or NOT NULL violation.
+    /// A `NOT NULL` violation.
+    #[must_use]
+    pub fn not_null_violation(constraint: Option<String>, server: Option<ServerError>) -> Self {
+        let server = server.map(Box::new);
+        RelError::NotNullViolation { constraint, server }
+    }
+
+    /// A check violation.
     #[must_use]
     pub fn check_violation(constraint: Option<String>, server: Option<ServerError>) -> Self {
         let server = server.map(Box::new);
@@ -146,7 +163,7 @@ impl RelError {
         RelError::Database { constraint, server }
     }
 
-    /// What the server reported, for the four variants that carry it; `None` for every other error
+    /// What the server reported, for the five variants that carry it; `None` for every other error
     /// (a decode or bind failure never reached the server) and for a driver that does not fill it.
     #[must_use]
     pub fn server_error(&self) -> Option<&ServerError> {
@@ -154,12 +171,13 @@ impl RelError {
             RelError::UniqueViolation { server, .. }
             | RelError::ForeignKeyViolation { server, .. }
             | RelError::CheckViolation { server, .. }
+            | RelError::NotNullViolation { server, .. }
             | RelError::Database { server, .. } => server.as_deref(),
             _ => None,
         }
     }
 
-    /// The constraint's name, for the four variants that carry one: the same value a caller reads
+    /// The constraint's name, for the five variants that carry one: the same value a caller reads
     /// from the variant's own `constraint` field.
     #[must_use]
     pub fn constraint(&self) -> Option<&str> {
@@ -167,6 +185,7 @@ impl RelError {
             RelError::UniqueViolation { constraint, .. }
             | RelError::ForeignKeyViolation { constraint, .. }
             | RelError::CheckViolation { constraint, .. }
+            | RelError::NotNullViolation { constraint, .. }
             | RelError::Database { constraint, .. } => constraint.as_deref(),
             _ => None,
         }
@@ -185,6 +204,12 @@ impl fmt::Display for RelError {
             }
             RelError::CheckViolation { constraint, .. } => {
                 write!(f, "check violation ({})", c(constraint))
+            }
+            RelError::NotNullViolation { constraint, server } => {
+                match server.as_deref().and_then(|e| e.column.as_deref()) {
+                    Some(column) => write!(f, "not-null violation (column {column})"),
+                    None => write!(f, "not-null violation ({})", c(constraint)),
+                }
             }
             RelError::Serialization => f.write_str("serialization failure"),
             RelError::Deadlock => f.write_str("deadlock detected"),

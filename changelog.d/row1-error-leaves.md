@@ -1,0 +1,5 @@
+kind: **BREAKING**: a `NOT NULL` violation is `RelError::NotNullViolation`, no longer `CheckViolation`; two relational error leaves
+---
+**BREAKING:** every driver (sqlx PostgreSQL, MySQL, MariaDB and SQLite, and tokio-postgres) now reports `NULL` for a `NOT NULL` column as the new variant `RelError::NotNullViolation`. Code that matched `CheckViolation` to catch it needs a `NotNullViolation { .. }` arm. A driver outside this project builds it with `RelError::not_null_violation`. On MySQL and MariaDB, leaving out a `NOT NULL` column with no default (error 1364), until now `Backend`, is this variant too.
+
+**BREAKING:** relational capability leaves `rel.error.not_null` and `rel.error.unavailable` (after the server kills a transaction's connection, its next statement is `RelError::Unavailable`; missing on SQLite). `conformance::Leaf` has two new variants and `Leaf::ALL` is now `[Leaf; 24]`. Run on SQLite, PostgreSQL 16 (both drivers), MySQL 8.4 and MariaDB 11.4; two mutations of the drivers' classification caught.

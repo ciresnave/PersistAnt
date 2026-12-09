@@ -9,9 +9,9 @@ Match the enums with a wildcard arm where they are `#[non_exhaustive]`.
 |---|---|---|---|
 | `Serialization` | The transaction could not be serialised, or (MySQL, MariaDB 1205; SQLite busy or locked) a lock was not obtained in time | Yes: roll back, then run the **whole** transaction again, a bounded number of times | `rel.isolation.serializable` leaf; the MySQL and SQLite codes are code only |
 | `Deadlock` | The server chose this transaction as the victim | Yes, as above | `rel.error.deadlock` leaf |
-| `Unavailable` | The server could not be reached or went away, or the pool timed out or is closed | Reconnect and retry only what is safe to run twice: if it was a write or a commit, whether it took effect is unknown | `persistant-sqlx/tests/tls.rs`, `an_exhausted_pool_is_an_error_after_the_bound_not_a_hang` (the pool case); the unknown outcome is code only |
+| `Unavailable` | The server could not be reached or went away, or the pool timed out or is closed | Reconnect and retry only what is safe to run twice: if it was a write or a commit, whether it took effect is unknown | `rel.error.unavailable` leaf (a killed connection); `persistant-sqlx/tests/tls.rs`, `an_exhausted_pool_is_an_error_after_the_bound_not_a_hang` (the pool case); the unknown outcome is code only |
 | `Timeout` | `Bounded` cut the call off | As `Unavailable`. A transaction that saw one refuses everything but rollback, and applies nothing | `persistant-sqlx/tests/bounded.rs` |
-| `UniqueViolation`, `ForeignKeyViolation`, `CheckViolation` | A constraint rejected the statement | No: the same statement fails again | `rel.error.unique` leaf; foreign-key and check are code only |
+| `UniqueViolation`, `ForeignKeyViolation`, `CheckViolation`, `NotNullViolation` | A constraint rejected the statement | No: the same statement fails again | `rel.error.unique`, `rel.foreign_key`, `rel.check_constraint` and `rel.error.not_null` leaves |
 | `Database` | PostgreSQL gave a code with no category here; read `server_error()` | Depends on the code | `persistant-sqlx/tests/server_error.rs` |
 | `Unsupported` | The backend cannot do it and does not approximate | No | `sql_ext` tests |
 | `Backend` | Anything else (decode, bind, protocol). **On MySQL, MariaDB and SQLite an unclassified server error lands here**, not in `Database` | No by default | code only |

@@ -59,7 +59,8 @@ pub(crate) fn classify(e: sqlx::Error) -> RelError {
             match db.code().as_deref() {
                 Some("23505") => RelError::unique_violation(constraint, server),
                 Some("23503") => RelError::foreign_key_violation(constraint, server),
-                Some("23514") | Some("23502") => RelError::check_violation(constraint, server),
+                Some("23514") => RelError::check_violation(constraint, server),
+                Some("23502") => RelError::not_null_violation(constraint, server),
                 Some("40001") => RelError::Serialization,
                 Some("40P01") => RelError::Deadlock,
                 Some(c) if c.starts_with("08") || c.starts_with("57P") => {

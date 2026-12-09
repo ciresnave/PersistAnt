@@ -60,7 +60,8 @@ fn classify(e: tokio_postgres::Error) -> RelError {
     match code {
         "23505" => RelError::unique_violation(constraint, server),
         "23503" => RelError::foreign_key_violation(constraint, server),
-        "23514" | "23502" => RelError::check_violation(constraint, server),
+        "23514" => RelError::check_violation(constraint, server),
+        "23502" => RelError::not_null_violation(constraint, server),
         "40001" => RelError::Serialization,
         "40P01" => RelError::Deadlock,
         c if c.starts_with("08") || c.starts_with("57P") => RelError::Unavailable(describe(&e)),

@@ -83,7 +83,7 @@ async fn errors_are_classified_and_a_dropped_transaction_rolls_back() {
     );
     let null = db.execute("INSERT INTO t VALUES (2, NULL)", &[]).await;
     assert!(
-        matches!(null, Err(RelError::CheckViolation { .. })),
+        matches!(null, Err(RelError::NotNullViolation { .. })),
         "{null:?}"
     );
     {
@@ -221,7 +221,8 @@ async fn the_relational_leaves_certify_on() {
             "rel.json",
             "rel.array",
             "rel.catalog",
-            "rel.error.constraint_name"
+            "rel.error.constraint_name",
+            "rel.error.unavailable"
         ],
         "{off:#?}"
     );
