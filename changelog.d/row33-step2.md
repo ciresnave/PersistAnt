@@ -11,3 +11,5 @@ New: `persistant_relational::require_dialect(&backend, &Dialect::Postgres, &[16]
 New: `persistant_sqlx::native::certify_bulk_copy` decides the leaf `rel.bulk_copy` (`COPY FROM STDIN` and `COPY TO STDOUT` keep quotes, line breaks, NULL and the empty string; PostgreSQL only).
 
 **BREAKING:** relational capability leaf `rel.error.constraint_name` (a unique, a foreign-key and a check violation each report the declared constraint name): PostgreSQL only; missing on SQLite, MySQL and MariaDB, whose driver reports no name. `conformance::Leaf` has one more variant and `Leaf::ALL` is now `[Leaf; 22]`.
+
+New crate `persistant-python` (`publish = false`): `open_kv(backend, needs=..., durability=..., path | url | url_env)` returns blocking `get`, `put` and `delete` over the registry; errors cross as `PersistAntError` with a `kind`; `decode_record` and `encode_record` read the same schema files and fixtures as the Node binding. Python 3.10 or later (PyO3 0.30.1, stable ABI). Verified by `python -m unittest` (CI job `python`).
