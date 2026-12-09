@@ -17,6 +17,9 @@ deadpool-postgres = "0.15.0"
 tokio-postgres-rustls = { version = "0.14.0", features = ["ring"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
+# The ledger's checksum and lock key, as sqlx computes them.
+sha2 = "0.11.3"
+crc = "3.4.0"
 
 [dev-dependencies]
 persistant-core = { workspace = true }

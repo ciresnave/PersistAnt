@@ -1399,12 +1399,14 @@ dependencies = [
 name = "persistant-tokio-postgres"
 version = "0.26.2"
 dependencies = [
+ "crc",
  "deadpool-postgres",
  "persistant-core",
  "persistant-kv",
  "persistant-relational",
  "persistant-sqlx",
  "rustls",
+ "sha2",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",

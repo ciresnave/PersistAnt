@@ -6,7 +6,7 @@
 //! second driver. The pool is available through [`TokioPgBackend::pool`].
 //!
 //! It takes the same statements and returns the same values and error classes as `PgBackend` in
-//! `persistant-sqlx`.
+//! `persistant-sqlx`, and its migrations ([`persistant_relational::Migrates`]) share sqlx's ledger.
 //!
 //! ```no_run
 //! use persistant_relational::{RelationalBackend, Value};
@@ -21,6 +21,7 @@
 
 #![warn(missing_docs)]
 
+mod migrate;
 mod tls;
 mod wire;
 

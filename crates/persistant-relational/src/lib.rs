@@ -17,10 +17,10 @@ pub mod advisory;
 mod backend;
 #[cfg(feature = "sql")]
 mod bound;
-#[cfg(feature = "catalog")]
-pub mod catalog;
 #[cfg(feature = "bounded")]
 mod bounded;
+#[cfg(feature = "catalog")]
+pub mod catalog;
 pub mod choose;
 pub mod conformance;
 pub mod contract;
