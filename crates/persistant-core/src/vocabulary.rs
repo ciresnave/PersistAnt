@@ -263,6 +263,10 @@ pub const SEED: &[(&str, &str)] = &[
         "a unique index on lower(trim(column)) refuses a value that differs only in case and surrounding spaces, as a unique violation; absent where the engine has no index on an expression (MariaDB)",
     ),
     (
+        "rel.session_setting",
+        "a setting made for one transaction (set_config(name, value, true)) is read by a trigger inside that transaction, is not seen by another connection, and is gone after commit or rollback; absent where the engine has no transaction-local setting (SQLite, MySQL, MariaDB)",
+    ),
+    (
         "rel.upsert_where",
         "INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE updates the existing row only when the condition holds, and inserts when the row is absent; absent where the dialect has no such clause (MySQL, MariaDB)",
     ),

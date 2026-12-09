@@ -30,6 +30,8 @@
 //!   have no partial index, so it is off there.
 //! - `rel.unique_index.expression`: a unique index on `lower(trim(name))` refuses a name that differs only in case
 //!   and surrounding spaces, as [`RelError::UniqueViolation`]. MariaDB has no index on an expression, so it is off there.
+//! - `rel.session_setting`: `set_config(name, value, true)` inside a transaction is what a trigger reads there, is
+//!   not seen by another connection, and is gone after commit and after rollback. PostgreSQL only.
 //! - `rel.upsert_where`: `INSERT .. ON CONFLICT (..) DO UPDATE .. WHERE ..` (MySQL: `ON DUPLICATE KEY UPDATE n = IF(cond, new, n)`) updates only when the condition holds.
 //!   MySQL and MariaDB have no such clause, so it is off there.
 //! - `rel.savepoint`: inside a transaction, `ROLLBACK TO` a savepoint undoes the work after it and keeps the work before it.
@@ -87,11 +89,13 @@ pub enum Leaf {
     PartialUniqueIndex,
     /// `rel.unique_index.expression`
     ExpressionUniqueIndex,
+    /// `rel.session_setting`
+    SessionSetting,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 17] = [
+    pub const ALL: [Leaf; 18] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -109,6 +113,7 @@ impl Leaf {
         Leaf::Trigger,
         Leaf::PartialUniqueIndex,
         Leaf::ExpressionUniqueIndex,
+        Leaf::SessionSetting,
     ];
 
     /// The capability id.
@@ -131,6 +136,7 @@ impl Leaf {
             Leaf::Trigger => "rel.trigger",
             Leaf::PartialUniqueIndex => "rel.unique_index.partial",
             Leaf::ExpressionUniqueIndex => "rel.unique_index.expression",
+            Leaf::SessionSetting => "rel.session_setting",
         }
     }
 
@@ -144,7 +150,8 @@ impl Leaf {
             | Leaf::Savepoint
             | Leaf::RowLock
             | Leaf::SkipLocked
-            | Leaf::AdvisoryLock => &[Defect::NoTransactions],
+            | Leaf::AdvisoryLock
+            | Leaf::SessionSetting => &[Defect::NoTransactions],
             Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
             Leaf::UniqueClassified => &[Defect::UnclassifiedErrors],
             Leaf::ForeignKey
@@ -444,6 +451,7 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::Trigger => trigger(b, &s, constrained).await,
         Leaf::PartialUniqueIndex => partial_unique_index(b, &s, constrained).await,
         Leaf::ExpressionUniqueIndex => expression_unique_index(b, &s, constrained).await,
+        Leaf::SessionSetting => session_setting(b, &s).await,
     }
 }
 
@@ -1398,6 +1406,99 @@ async fn trigger<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Res
     }
     .await;
     clean(b, s).await?;
+    result
+}
+
+/// `rel.session_setting`: a setting made for one transaction is what a trigger reads, only inside it.
+/// The trigger refuses every delete unless the setting says `on`.
+async fn session_setting<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_setting";
+    const F: &str = "persistant_rel_setting_fn";
+    const NAME: &str = "persistant.allow_delete";
+    const WHY: &str = "persistant: delete not allowed";
+    if !matches!(s.0, Dialect::Postgres) {
+        return Err(Failure::Backend(RelError::Unsupported(format!(
+            "{} has no transaction-local setting",
+            s.0
+        ))));
+    }
+    async fn clean<R: RelationalBackend>(b: &R) -> Result<(), RelError> {
+        drop_tables(b, &[T]).await?;
+        b.execute(&format!("DROP FUNCTION IF EXISTS {F}()"), &[])
+            .await?;
+        Ok(())
+    }
+    clean(b).await?;
+    b.execute(
+        &format!("CREATE TABLE {T} ({}){}", s.pk("id"), s.tail()),
+        &[],
+    )
+    .await?;
+    let result = async {
+        b.execute(
+            &format!(
+                "CREATE FUNCTION {F}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+                 IF current_setting('{NAME}', true) IS DISTINCT FROM 'on' THEN \
+                 RAISE EXCEPTION '{WHY}'; END IF; RETURN OLD; END $$"
+            ),
+            &[],
+        )
+        .await?;
+        b.execute(
+            &format!(
+                "CREATE TRIGGER {T}_guard BEFORE DELETE ON {T} FOR EACH ROW EXECUTE FUNCTION {F}()"
+            ),
+            &[],
+        )
+        .await?;
+        b.execute(&format!("INSERT INTO {T} (id) VALUES (1), (2), (3)"), &[])
+            .await?;
+        let set = format!("SELECT set_config('{NAME}', 'on', true)");
+        let read = format!("SELECT current_setting('{NAME}', true)");
+        let delete = format!("DELETE FROM {T} WHERE id = {}", s.p(1));
+        let is_on = |rows: &[Row]| {
+            rows.first().map(|r| r.values.as_slice()) == Some(&[Value::Text("on".to_string())])
+        };
+        let refused = |r: Result<u64, RelError>| match r {
+            Err(e) if e.to_string().contains(WHY) => Ok(()),
+            Err(e) => Err(Failure::Backend(e)),
+            Ok(_) => wrong("a delete was accepted with no setting made for it"),
+        };
+        refused(b.execute(&delete, &[Value::Int(1)]).await)?;
+        for (id, commit) in [(1, true), (2, false)] {
+            let mut tx = b.begin(Isolation::ReadCommitted).await?;
+            let inside = async {
+                tx.query(&set, &[]).await?;
+                if !is_on(&tx.query(&read, &[]).await?) {
+                    return wrong("the transaction cannot read the setting it made");
+                }
+                if is_on(&b.query(&read, &[]).await?) {
+                    return wrong("another connection reads a transaction's setting");
+                }
+                match tx.execute(&delete, &[Value::Int(id)]).await {
+                    Ok(1) => Ok(()),
+                    other => wrong(format!("the trigger did not see the setting: {other:?}")),
+                }
+            }
+            .await;
+            if commit && inside.is_ok() {
+                tx.commit().await?;
+            } else {
+                let _ = tx.rollback().await;
+            }
+            inside?;
+            // Several reads, so that a pool hands back the connection the transaction used.
+            for _ in 0..16 {
+                if is_on(&b.query(&read, &[]).await?) {
+                    return wrong("the setting outlived its transaction");
+                }
+            }
+            refused(b.execute(&delete, &[Value::Int(3)]).await)?;
+        }
+        Ok(())
+    }
+    .await;
+    clean(b).await?;
     result
 }
 

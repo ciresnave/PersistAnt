@@ -216,7 +216,8 @@ async fn the_relational_leaves_certify_on() {
             "rel.isolation.serializable",
             "rel.row_lock",
             "rel.skip_locked",
-            "rel.advisory_lock"
+            "rel.advisory_lock",
+            "rel.session_setting"
         ],
         "{off:#?}"
     );
