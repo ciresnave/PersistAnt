@@ -9,7 +9,7 @@
 //! The reads "from outside" are made while the transaction is open, through the store's own
 //! autocommit calls, so they use another connection. A SQLite `:memory:` store cannot do that.
 
-use crate::{BatchOp, KvBackend, KvError, KvOnRelational};
+use crate::{BatchOp, KvBackend, KvError, KvOnRelational, KvTransaction, KvTxError};
 use persistant_core::{CapabilityId, Config, Controls, Reason, Row, Verdict};
 use persistant_relational::{Isolation, RelError, RelationalBackend, RelationalTx};
 use std::collections::BTreeMap;
@@ -37,6 +37,12 @@ impl From<KvError> for Failure {
 
 impl From<RelError> for Failure {
     fn from(e: RelError) -> Self {
+        Failure::Backend(e.to_string())
+    }
+}
+
+impl From<KvTxError> for Failure {
+    fn from(e: KvTxError) -> Self {
         Failure::Backend(e.to_string())
     }
 }
@@ -100,7 +106,7 @@ impl<R: RelationalBackend + 'static> Joined for KvOnRelational<R> {
         Ok(tx.rollback().await?)
     }
     async fn get_in(&self, tx: &mut Self::Tx<'_>, k: &str) -> Result<Option<Vec<u8>>, Failure> {
-        Ok(KvOnRelational::get_in(self, tx, k).await?)
+        Ok(self.within(tx).get(k).await?)
     }
     async fn put_in(
         &self,
@@ -109,10 +115,10 @@ impl<R: RelationalBackend + 'static> Joined for KvOnRelational<R> {
         v: &[u8],
         ttl: Option<Duration>,
     ) -> Result<(), Failure> {
-        Ok(KvOnRelational::put_in(self, tx, k, v.to_vec(), ttl).await?)
+        Ok(self.within(tx).put(k, v.to_vec(), ttl).await?)
     }
     async fn delete_in(&self, tx: &mut Self::Tx<'_>, k: &str) -> Result<(), Failure> {
-        Ok(KvOnRelational::delete_in(self, tx, k).await?)
+        Ok(self.within(tx).delete(k).await?)
     }
     async fn put_if_absent_in(
         &self,
@@ -120,7 +126,7 @@ impl<R: RelationalBackend + 'static> Joined for KvOnRelational<R> {
         k: &str,
         v: &[u8],
     ) -> Result<bool, Failure> {
-        Ok(KvOnRelational::put_if_absent_in(self, tx, k, v.to_vec(), None).await?)
+        Ok(self.within(tx).put_if_absent(k, v.to_vec(), None).await?)
     }
     async fn cas_in(
         &self,
@@ -129,7 +135,10 @@ impl<R: RelationalBackend + 'static> Joined for KvOnRelational<R> {
         expected: &[u8],
         new: &[u8],
     ) -> Result<bool, Failure> {
-        Ok(KvOnRelational::compare_and_swap_in(self, tx, k, expected, new.to_vec(), None).await?)
+        Ok(self
+            .within(tx)
+            .compare_and_swap(k, expected, new.to_vec(), None)
+            .await?)
     }
     async fn cad_in(
         &self,
@@ -137,14 +146,17 @@ impl<R: RelationalBackend + 'static> Joined for KvOnRelational<R> {
         k: &str,
         expected: &[u8],
     ) -> Result<bool, Failure> {
-        Ok(KvOnRelational::compare_and_delete_in(self, tx, k, expected).await?)
+        Ok(self.within(tx).compare_and_delete(k, expected).await?)
     }
     async fn batch_in(&self, tx: &mut Self::Tx<'_>, ops: &[BatchOp]) -> Result<bool, Failure> {
-        Ok(KvOnRelational::batch_in(self, tx, ops).await?)
+        Ok(self.within(tx).batch(ops).await?)
     }
     async fn scan_in(&self, tx: &mut Self::Tx<'_>, prefix: &str) -> Result<Vec<String>, Failure> {
-        let page = KvOnRelational::ordered_scan_in(self, tx, prefix, None, 1000).await?;
-        let values = KvOnRelational::ordered_scan_values_in(self, tx, prefix, None, 1000).await?;
+        let page = self.within(tx).ordered_scan(prefix, None, 1000).await?;
+        let values = self
+            .within(tx)
+            .ordered_scan_values(prefix, None, 1000)
+            .await?;
         let keys = page.keys.clone();
         expect(
             values

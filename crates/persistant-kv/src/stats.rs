@@ -15,8 +15,11 @@
 //! [`certify`]: crate::conformance::certify
 
 use crate::conformance::{Failure, Leaf, run_leaf_once};
-use crate::{BatchOp, KeyPage, KvBackend, KvError, ValuePage};
+use crate::kv_tx::Around;
+use crate::{BatchOp, KeyPage, KvBackend, KvError, KvTransaction, KvTxError, ValuePage, WrappedTx};
+use persistant_relational::RelError;
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -65,6 +68,13 @@ impl<'a, K: KvBackend> Instrumented<'a, K> {
         self.counts.lock().map(|c| c.clone()).unwrap_or_default()
     }
 
+    /// `tx` counted into the same counts as the operations outside a transaction, under the same
+    /// operation names. A [`KvTxError::Rel`] counts as `unsupported`, `timed_out` or otherwise
+    /// `backend`.
+    pub fn wrap_tx<T: KvTransaction>(&self, tx: T) -> WrappedTx<'_, Self, T> {
+        WrappedTx::new(self, tx)
+    }
+
     fn note<T>(&self, op: &'static str, r: Result<T, KvError>) -> Result<T, KvError> {
         if let Ok(mut c) = self.counts.lock() {
             let e = c.entry(op).or_default();
@@ -75,6 +85,32 @@ impl<'a, K: KvBackend> Instrumented<'a, K> {
                 Err(KvError::Unsupported(_)) => e.unsupported += 1,
                 Err(KvError::Corrupt(_)) => e.corrupt += 1,
                 Err(KvError::TimedOut(_)) => e.timed_out += 1,
+            }
+        }
+        r
+    }
+}
+
+impl<K: KvBackend> Around for Instrumented<'_, K> {
+    async fn around<T: Send>(
+        &self,
+        _backend: &str,
+        op: &'static str,
+        _capability: &'static str,
+        call: impl Future<Output = Result<T, KvTxError>> + Send,
+    ) -> Result<T, KvTxError> {
+        let r = call.await;
+        if let Ok(mut c) = self.counts.lock() {
+            let e = c.entry(op).or_default();
+            e.calls += 1;
+            match &r {
+                Ok(_) => e.ok += 1,
+                Err(KvTxError::Kv(KvError::Unsupported(_)))
+                | Err(KvTxError::Rel(RelError::Unsupported(_))) => e.unsupported += 1,
+                Err(KvTxError::Kv(KvError::Corrupt(_))) => e.corrupt += 1,
+                Err(KvTxError::Kv(KvError::TimedOut(_)))
+                | Err(KvTxError::Rel(RelError::Timeout { .. })) => e.timed_out += 1,
+                Err(_) => e.backend += 1,
             }
         }
         r

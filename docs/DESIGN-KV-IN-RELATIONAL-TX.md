@@ -1,6 +1,6 @@
 # Design note: `kv.in_relational_transaction` (ROADMAP "Kinds" row 6)
 
-Status: **work orders 1 and 2 built** (order 1 2026-12-04, PM tier-0 order, which supersedes ruling 8.2; order 2 2026-12-07: `batch_in` under a savepoint, `ordered_scan_in`, `ordered_scan_values_in`); orders 3 and 4 are not. Written as a proposal 2026-11-01 at `7565dfb` (0.16.3) on the PM's ruling (row 6 after row 9, design only); sections 2 and 7 describe that date. As built: option A with `&mut R::Tx<'_>`, errors returned as `RelError` unchanged (`crates/persistant-kv/src/on_relational.rs`), leaf and controls in `crates/persistant-kv/src/tx_conformance.rs`.
+Status: **work orders 1 and 2 built** (order 1 2026-12-04, PM tier-0 order, which supersedes ruling 8.2; order 2 2026-12-07: `batch_in` under a savepoint, `ordered_scan_in`, `ordered_scan_values_in`); order 3 built 2026-12-09 (section 9); order 4 is not. Written as a proposal 2026-11-01 at `7565dfb` (0.16.3) on the PM's ruling (row 6 after row 9, design only); sections 2 and 7 describe that date. As built: option A with `&mut R::Tx<'_>`, errors returned as `RelError` unchanged (`crates/persistant-kv/src/on_relational.rs`), leaf and controls in `crates/persistant-kv/src/tx_conformance.rs`.
 Source of the requirement: `DESIGN-KINDS.md` 4.4 point 4 ("a transaction can span both kinds on the same engine").
 
 ## 1. The need, as the design already states it
@@ -104,18 +104,18 @@ Each is one PR and a minor bump. The capability and leaf are additive; nothing i
    the error unchanged (no retry); that is documented on the method and asserted in the capability leaf.
 4. Items in section 7 stay listed as unverified.
 
-## 9. Work order 3 (trait and wrapper forwarding): held on a consumer (pm-ants, 2026-12-07)
+## 9. Work order 3 (trait and wrapper forwarding): built 2026-12-09
 
-Orders 1 and 2 are built as option A. Order 3 would promote A to option B (section 3). It is **held until
-a consumer asks for kind-generic code over a transaction**; it is not declined. The question that
-blocked it was the error type, and the trade-off is:
+Held on 2026-12-07 until a consumer asked; pm-ants lifted the hold on 2026-12-09 (a row held only for
+lack of a user is built). The open question was the error type of the trait:
 
-| Choice | Shape | For | Against |
-|---|---|---|---|
-| A (as built) | Inherent `*_in` methods on `KvOnRelational`, errors returned as `RelError` unchanged | Done; no new trait; no error mapping to get wrong | `Traced` / `Faulty` cannot wrap it; kind-generic code cannot call it |
-| B | A trait over a tx-bound adapter with `KvBackend`'s method names, error `KvError` | One method set; wrappers can forward | Needs a `RelError` to `KvError` mapping that keeps deadlock and serialization failures retryable by the caller; the mapping is a new place to lose information |
-| C | Same trait, error `RelError` | No mapping | A kv trait whose errors are relational ones; wrappers and callers written against `KvError` do not fit |
+| Choice | For | Against |
+|---|---|---|
+| `KvError` | The kv trait's own error | Needs a `RelError` mapping that keeps deadlock and serialisation failures retryable; a new place to lose information |
+| `RelError` | No mapping | A wrapper's injected `KvError` does not fit |
+| **`KvTxError { Rel(RelError), Kv(KvError) }`** (built) | Both arrive unchanged; `is_retryable()` answers the question a caller has | A third error type to match on |
 
-Decision (pm-ants, 2026-12-07): **skip the trait until a consumer asks**; keep A. When one does, the
-error type is decided with that consumer's call site in front of us, not in advance. Nothing here was
-built or run.
+As built: `KvTransaction` (`crates/persistant-kv/src/kv_tx.rs`), implemented by `KvTx` from
+`KvOnRelational::within(&mut tx)`, and by `WrappedTx` from `wrap_tx` on `Faulty`, `Instrumented` and
+`Traced`. The trait does not commit or roll back: the transaction stays the caller's. The leaf runs
+through the trait. Run on SQLite; the server engines run it in CI.

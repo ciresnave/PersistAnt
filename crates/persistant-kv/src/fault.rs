@@ -12,7 +12,11 @@
 //! "The Nth" counts calls of one operation (`Some("put")`) or of every operation (`None`), from 1.
 //! A rule fires once. The wrapper changes nothing else.
 
-use crate::{BatchOp, BoundedProbe, KeyPage, KvBackend, KvError, ValuePage};
+use crate::kv_tx::Around;
+use crate::{
+    BatchOp, BoundedProbe, KeyPage, KvBackend, KvError, KvTransaction, KvTxError, ValuePage,
+    WrappedTx,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::Mutex;
@@ -86,6 +90,12 @@ impl<K: KvBackend> Faulty<K> {
             .unwrap_or(0)
     }
 
+    /// `tx` with this wrapper's faults in front of it: the same rules, masks and call counts as the
+    /// operations outside a transaction, under the same operation names.
+    pub fn wrap_tx<T: KvTransaction>(&self, tx: T) -> WrappedTx<'_, Self, T> {
+        WrappedTx::new(self, tx)
+    }
+
     fn rule(self, op: Option<&'static str>, nth: u64, error: KvError, after_effect: bool) -> Self {
         if let Ok(mut s) = self.state.lock() {
             s.rules.push(Rule {
@@ -133,6 +143,26 @@ impl<K: KvBackend> Faulty<K> {
                     let _ = call.await;
                 }
                 Err(rule.error)
+            }
+        }
+    }
+}
+
+impl<K: KvBackend> Around for Faulty<K> {
+    async fn around<T: Send>(
+        &self,
+        _backend: &str,
+        op: &'static str,
+        _capability: &'static str,
+        call: impl Future<Output = Result<T, KvTxError>> + Send,
+    ) -> Result<T, KvTxError> {
+        match self.decide(op)? {
+            None => call.await,
+            Some(rule) => {
+                if rule.after_effect {
+                    let _ = call.await;
+                }
+                Err(rule.error.into())
             }
         }
     }

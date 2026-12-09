@@ -6,7 +6,12 @@
 //! call returns, its outcome (`ok` or the error's kind). It never carries a key, a value or an
 //! error's text: keys can be secrets and error text can quote them. Spans are at `DEBUG`.
 
-use crate::{BatchOp, BoundedProbe, KeyPage, KvBackend, KvError, ValuePage};
+use crate::kv_tx::Around;
+use crate::{
+    BatchOp, BoundedProbe, KeyPage, KvBackend, KvError, KvTransaction, KvTxError, ValuePage,
+    WrappedTx,
+};
+use persistant_relational::RelError;
 use std::future::Future;
 use std::time::Duration;
 use tracing::Instrument;
@@ -26,6 +31,11 @@ impl<K: KvBackend> Traced<K> {
     /// The wrapped backend.
     pub fn into_inner(self) -> K {
         self.inner
+    }
+
+    /// `tx` with the same span around every call as outside a transaction.
+    pub fn wrap_tx<T: KvTransaction>(&self, tx: T) -> WrappedTx<'_, Self, T> {
+        WrappedTx::new(self, tx)
     }
 
     async fn span<T>(
@@ -51,6 +61,39 @@ impl<K: KvBackend> Traced<K> {
                 Err(KvError::Unsupported(_)) => "unsupported",
                 Err(KvError::Corrupt(_)) => "corrupt",
                 Err(KvError::TimedOut(_)) => "timed_out",
+            },
+        );
+        r
+    }
+}
+
+impl<K: KvBackend> Around for Traced<K> {
+    async fn around<T: Send>(
+        &self,
+        backend: &str,
+        op: &'static str,
+        capability: &'static str,
+        call: impl Future<Output = Result<T, KvTxError>> + Send,
+    ) -> Result<T, KvTxError> {
+        let span = tracing::debug_span!(
+            "persist",
+            persist.kind = "kv",
+            persist.backend = backend,
+            persist.op = op,
+            persist.capability = capability,
+            persist.outcome = tracing::field::Empty,
+        );
+        let r = call.instrument(span.clone()).await;
+        span.record(
+            "persist.outcome",
+            match &r {
+                Ok(_) => "ok",
+                Err(KvTxError::Kv(KvError::Unsupported(_)))
+                | Err(KvTxError::Rel(RelError::Unsupported(_))) => "unsupported",
+                Err(KvTxError::Kv(KvError::Corrupt(_))) => "corrupt",
+                Err(KvTxError::Kv(KvError::TimedOut(_)))
+                | Err(KvTxError::Rel(RelError::Timeout { .. })) => "timed_out",
+                Err(_) => "backend",
             },
         );
         r

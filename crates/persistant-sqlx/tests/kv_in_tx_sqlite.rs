@@ -3,8 +3,11 @@
 #![cfg(feature = "sqlite")]
 
 use persistant_core::Config;
-use persistant_kv::{KvBackend, KvOnRelational, tx_conformance};
-use persistant_relational::{Isolation, RelationalBackend, RelationalTx, Value};
+use persistant_kv::stats::Instrumented;
+use persistant_kv::{
+    Faulty, KvBackend, KvError, KvOnRelational, KvTransaction, KvTxError, MemoryKv, tx_conformance,
+};
+use persistant_relational::{Isolation, RelError, RelationalBackend, RelationalTx, Value};
 use persistant_sqlx::SqliteBackend;
 
 async fn open(tag: &str) -> (KvOnRelational<SqliteBackend>, std::path::PathBuf) {
@@ -53,4 +56,59 @@ async fn a_key_and_the_programs_own_row_commit_or_roll_back_together() {
     }
     drop(kv);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Code written against the trait runs unchanged behind each wrapper, and the wrapper's faults and
+/// counts apply inside the transaction.
+#[tokio::test]
+async fn the_wrappers_sit_in_front_of_a_transaction() {
+    async fn two_puts<T: KvTransaction>(kv: &mut T) -> (Result<(), KvTxError>, bool) {
+        kv.put("a", vec![1], None).await.expect("first put");
+        let second = kv.put("b", vec![2], None).await;
+        (second, kv.get("b").await.expect("get").is_some())
+    }
+
+    let (kv, dir) = open("wrap").await;
+    let injected = KvError::Backend("injected".to_string());
+    for (after_effect, written) in [(false, false), (true, true)] {
+        let base = MemoryKv::new();
+        let faulty = if after_effect {
+            Faulty::new(base).interrupt_nth(Some("put"), 2, injected.clone())
+        } else {
+            Faulty::new(base).fail_nth(Some("put"), 2, injected.clone())
+        };
+        let counted_store = MemoryKv::new();
+        let counted = Instrumented::new(&counted_store);
+        let mut tx = kv
+            .backend_handle()
+            .begin(Isolation::ReadCommitted)
+            .await
+            .expect("begin");
+        let (second, present) =
+            two_puts(&mut counted.wrap_tx(faulty.wrap_tx(kv.within(&mut tx)))).await;
+        assert!(
+            matches!(&second, Err(KvTxError::Kv(e)) if *e == injected),
+            "{second:?}"
+        );
+        assert_eq!(present, written);
+        assert_eq!(faulty.calls("put"), 2);
+        let counts = counted.counts();
+        assert_eq!(
+            (counts["put"].calls, counts["put"].ok, counts["put"].backend),
+            (2, 1, 1)
+        );
+        assert_eq!(counts["get"].ok, 1);
+        tx.rollback().await.expect("rollback");
+        assert_eq!(kv.get("a").await.expect("get"), None);
+    }
+    drop(kv);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn only_a_deadlock_or_serialisation_victim_is_retryable() {
+    assert!(KvTxError::Rel(RelError::Deadlock).is_retryable());
+    assert!(KvTxError::Rel(RelError::Serialization).is_retryable());
+    assert!(!KvTxError::Rel(RelError::Unsupported("x".to_string())).is_retryable());
+    assert!(!KvTxError::Kv(KvError::Backend("x".to_string())).is_retryable());
 }
