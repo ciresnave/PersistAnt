@@ -40,6 +40,7 @@ capability	rel.row_lock	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linu
 capability	rel.skip_locked	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.skip_locked	
 capability	rel.advisory_lock	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.advisory_lock	
 capability	rel.upsert_where	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.upsert_where	
+capability	rel.trigger	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.trigger	
 capability	rel.migrate.apply	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
 capability	rel.migrate.checksum	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.checksum	
 capability	rel.migrate.newer	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.newer	

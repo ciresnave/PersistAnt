@@ -40,6 +40,7 @@ capability	rel.row_lock	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;pro
 capability	rel.skip_locked	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.skip_locked	
 capability	rel.advisory_lock	mysql	8.4.11	dialect=mysql	no	missing	arch=x86_64;os=linux;probe=rel::rel.advisory_lock	database does not support: mysql has no transaction-scoped named lock
 capability	rel.upsert_where	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.upsert_where	
+capability	rel.trigger	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.trigger	
 capability	rel.migrate.apply	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
 capability	rel.migrate.checksum	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.checksum	
 capability	rel.migrate.newer	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.newer	

@@ -11,15 +11,16 @@ fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
     // Rows are recorded per bundled SQLite version and the older ones stay (a lockfile that still
     // resolves 3.51.3 is served); every version carries the same set.
     // Each also records `kv.in_relational_transaction` and `rel.skip_locked` (off) on `sqlite` and
-    // `sqlite-full`, and `storage.no_plaintext_at_rest` (off) on both and on the secure profile.
-    const VERSIONS: [(&str, usize); 2] = [("3.51.3", 104), ("3.54.1", 104)];
+    // `sqlite-full`, `storage.no_plaintext_at_rest` (off) on both and on the secure profile, and
+    // `rel.trigger` (on) on both.
+    const VERSIONS: [(&str, usize); 2] = [("3.51.3", 106), ("3.54.1", 106)];
     for (v, per_os) in VERSIONS {
         let n = m.rows().iter().filter(|r| r.version.ends_with(v)).count();
         assert_eq!(n, 3 * per_os, "rows recorded for SQLite {v}");
     }
     assert_eq!(
         m.rows().len(),
-        3 * (104 + 104),
+        3 * (106 + 106),
         "no other SQLite version is recorded"
     );
     // Each operating system recorded its own share of every version: a file whose rows were all

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `matrix/sqlx-pitr-*.tsv` are written by the point-in-time recovery run (`.github/scripts/pitr.sh`),
 //! not by the server matrix examples. Each holds one `ops.pitr` row, on, with its controls held.
+#![cfg(feature = "core")]
 
-use persistant_core::Matrix;
+use persistant::capability::Matrix;
 
 #[test]
 fn each_pitr_file_holds_one_row_that_was_measured() {

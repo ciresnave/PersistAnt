@@ -10,8 +10,8 @@ fn the_recorded_mysql_rows_are_all_on_and_read_by_the_gate() {
         .expect("the checked-in matrix parses");
     assert_eq!(
         m.rows().len(),
-        49,
-        "kv.in_relational_transaction once, on; twenty-four kv/lock leaves (kv.bounded_call twice: unset and set) and twenty relational leaves (fourteen contract, six migration) are certified, and kv.delete_erased once, off as missing, and text.index once, on, and text.index.erased once, off as missing"
+        50,
+        "kv.in_relational_transaction once, on; twenty-four kv/lock leaves (kv.bounded_call twice: unset and set) and twenty-one relational leaves (fifteen contract, six migration) are certified, and kv.delete_erased once, off as missing, and text.index once, on, and text.index.erased once, off as missing"
     );
     for r in m.rows() {
         // kv.bounded_call is recorded per call bound: off with none configured (`call_bound=unset`),

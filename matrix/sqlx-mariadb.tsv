@@ -40,6 +40,7 @@ capability	rel.row_lock	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linu
 capability	rel.skip_locked	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.skip_locked	
 capability	rel.advisory_lock	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.advisory_lock	database does not support: mariadb has no transaction-scoped named lock
 capability	rel.upsert_where	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.upsert_where	
+capability	rel.trigger	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.trigger	
 capability	rel.migrate.apply	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
 capability	rel.migrate.checksum	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.checksum	
 capability	rel.migrate.newer	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.newer	
