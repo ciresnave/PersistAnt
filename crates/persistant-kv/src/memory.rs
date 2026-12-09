@@ -30,6 +30,8 @@ pub enum Defect {
     ScanIsCaseInsensitive,
     /// Paged calls ignore `limit` and `after`: the same keys come back every page.
     ListIgnoresPaging,
+    /// A page begins with the cursor key again (`>=` where `>` was meant), so a key is listed twice.
+    ListCursorIsInclusive,
     /// `batch` applies its operations one at a time with other callers running in between, and
     /// does not undo the earlier ones when a precondition later fails.
     BatchNotAtomic,
@@ -118,6 +120,7 @@ impl MemoryKv {
         let pattern = self.defect == Some(Defect::ListPrefixIsPattern);
         let show_expired = self.defect == Some(Defect::ListShowsExpired);
         let ignore_paging = self.defect == Some(Defect::ListIgnoresPaging);
+        let inclusive = self.defect == Some(Defect::ListCursorIsInclusive);
         let cut = if pattern {
             prefix.find(['%', '[']).unwrap_or(prefix.len())
         } else {
@@ -126,7 +129,10 @@ impl MemoryKv {
         let mut keys: Vec<String> = map
             .iter()
             .filter(|(k, e)| k.starts_with(&prefix[..cut]) && (show_expired || live(e)))
-            .filter(|(k, _)| ignore_paging || after.is_none_or(|a| k.as_str() > a))
+            .filter(|(k, _)| {
+                ignore_paging
+                    || after.is_none_or(|a| k.as_str() > a || (inclusive && k.as_str() == a))
+            })
             .map(|(k, _)| k.clone())
             .collect();
         if ordered && self.defect == Some(Defect::ScanIsDescending) {
