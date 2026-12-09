@@ -163,6 +163,13 @@ jobs:
           PERSISTANT_REQUIRE_TLS_DATABASE: "1"
         run: cargo test --locked -p persistant-sqlx --features bridge --no-fail-fast
 
+      - name: cargo test --locked persistant-tokio-postgres (real PostgreSQL, plain and TLS)
+        env:
+          PERSISTANT_TEST_TLS_DATABASE_URL: postgres://postgres:persistant-test@localhost:5433/persistant
+          PERSISTANT_TEST_TLS_CA: ${{ runner.temp }}/pg-tls-ca.pem
+          PERSISTANT_REQUIRE_TLS_DATABASE: "1"
+        run: cargo test --locked -p persistant-tokio-postgres --no-fail-fast
+
       - name: cargo test --locked persistant registry (real PostgreSQL)
         run: cargo test --locked -p persistant --features registry-postgres --test registry_servers --test registry_password_leak --no-fail-fast
 

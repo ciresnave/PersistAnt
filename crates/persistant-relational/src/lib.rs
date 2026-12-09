@@ -26,6 +26,9 @@ mod error;
 mod fault;
 mod migrate;
 pub mod migrate_conformance;
+#[cfg(feature = "pg-wire")]
+#[doc(hidden)]
+pub mod pg_wire;
 mod require;
 #[cfg(feature = "sql")]
 pub mod row;
