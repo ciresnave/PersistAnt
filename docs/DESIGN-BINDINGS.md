@@ -1,7 +1,7 @@
 # Design: bindings for other languages
 
-ROADMAP row 15. TypeScript and Python key-value bindings are built (`crates/persistant-node`,
-`crates/persistant-python`; neither is published); the rest is design. The earlier timing condition (`DESIGN-KINDS` 6 and non-goal
+ROADMAP row 15. TypeScript, Python and C key-value bindings are built (`crates/persistant-node`,
+`crates/persistant-python`, `crates/persistant-c`; none is published); the rest is design. The earlier timing condition (`DESIGN-KINDS` 6 and non-goal
 11) was lifted by CireSnave, board 552, as relayed by pm-ants on 2026-12-04: "I agree that PersistAnt appears to
 work.  We can write bindings for other languages on it any time."
 
@@ -58,10 +58,12 @@ Whichever is chosen:
 |---|---|---|
 | TypeScript (Node) | `napi-rs` | Async calls map to promises. Prebuilt binaries per platform |
 | Python | `PyO3` with `maturin` | Start on the blocking facade; async later |
-| C ABI | `cbindgen` over a small crate | The base for other languages; ownership and error rules must be written down by hand |
+| C ABI | A small crate and a hand-written header | The base for other languages; ownership and error rules are written in `include/persistant.h` |
 
 `napi-rs` 3.17.0 is used for TypeScript and `PyO3` 0.30.1 for Python (stable ABI, Python 3.10 or later,
-built by `build.py` rather than `maturin`, which packaging will need); `cbindgen` has not been tried here.
+built by `build.py` rather than `maturin`, which packaging will need). The C header is written by hand:
+`cbindgen` is MPL-2.0, which `deny.toml` does not allow. Nothing generates or compares it, so a signature changed
+in `src/lib.rs` alone is caught only if `tests/smoke.c` then misbehaves.
 A Python `int` holds any 64-bit value, so `decode_record` returns plain `int`s and only checks their range. The binding needs Node 24 or
 later. `decodeRecord` reads a record against its schema file, so a marked field is a `bigint` whatever its value;
 `parseJson`, with no schema, returns one only for an integer a number cannot hold exactly. A 64-bit field inside
@@ -78,4 +80,6 @@ target is out: it cannot load a native library.
 3. The other platforms and packaging. Publishing to npm or PyPI is a new publication channel: the PM and
    CireSnave decide it before anything is published.
 4. Python, then the C ABI, as consumers set the order. Python key-value is built (`crates/persistant-python`,
-   not published): blocking calls, the same refusal tests, and the shared record fixtures.
+   not published): blocking calls, the same refusal tests, and the shared record fixtures. The C ABI is built
+   (`crates/persistant-c`, not published): `open`, `get`, `put`, `delete`, a status code plus a JSON error, tested
+   by a C program (CI job `c`, with AddressSanitizer). It does not read record schemas.

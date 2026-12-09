@@ -1256,6 +1256,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "persistant-c"
+version = "0.24.0"
+dependencies = [
+ "persistant",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "persistant-core"
 version = "0.26.2"
 dependencies = [

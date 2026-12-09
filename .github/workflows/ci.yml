@@ -569,6 +569,23 @@ jobs:
           python3 build.py
           python3 -m unittest discover -s tests -t . -v
 
+  c:
+    name: C binding (key-value)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+      - name: Build the library and run a C program against it
+        run: |
+          cargo build -p persistant-c
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I crates/persistant-c/include crates/persistant-c/tests/smoke.c \
+            -L target/debug -lpersistant_c -o target/c-smoke
+          LD_LIBRARY_PATH=target/debug target/c-smoke "$RUNNER_TEMP/kv.db"
+
   redis:
     name: Key-value on ${{ matrix.server }}
     runs-on: ubuntu-latest
