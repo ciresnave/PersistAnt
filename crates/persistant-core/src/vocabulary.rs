@@ -275,6 +275,10 @@ pub const SEED: &[(&str, &str)] = &[
         "a text array column refuses text that is not an array and a query can filter on one whole element of it; absent where the engine has no array column type (SQLite, MySQL, MariaDB)",
     ),
     (
+        "rel.catalog",
+        "the engine's catalog lists, by name, a trigger and a stored function the program created, and lists neither once they are dropped; absent where the engine has no stored functions (SQLite)",
+    ),
+    (
         "rel.upsert_where",
         "INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE updates the existing row only when the condition holds, and inserts when the row is absent; absent where the dialect has no such clause (MySQL, MariaDB)",
     ),

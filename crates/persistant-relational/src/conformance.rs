@@ -36,6 +36,9 @@
 //!   field of the document. SQLite has no JSON column type, so it is off there.
 //! - `rel.array`: a `TEXT[]` column refuses text that is not an array and can be filtered by one whole element
 //!   (an element containing a comma stays one element). PostgreSQL only.
+//! - `rel.catalog`: `pg_trigger` and `pg_proc` (MySQL, MariaDB: `information_schema`) list a trigger and a
+//!   stored function by name after they are created and not after they are dropped. SQLite has no stored
+//!   functions, so it is off there.
 //! - `rel.upsert_where`: `INSERT .. ON CONFLICT (..) DO UPDATE .. WHERE ..` (MySQL: `ON DUPLICATE KEY UPDATE n = IF(cond, new, n)`) updates only when the condition holds.
 //!   MySQL and MariaDB have no such clause, so it is off there.
 //! - `rel.savepoint`: inside a transaction, `ROLLBACK TO` a savepoint undoes the work after it and keeps the work before it.
@@ -45,7 +48,7 @@
 //! the target at all (a failure to create it is "missing", not "wrong"). The **known-bad** controls are
 //! real: a [`Defect`] wrapper that makes the same target misbehave in one way (no transactions, lossy
 //! bytes, unclassified errors), and, for the two constraint leaves, the same test run against a schema
-//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json` and `rel.array`: a plain text column), which must be caught accepting the bad row.
+//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json` and `rel.array`: a plain text column; for `rel.catalog`: neither object created), which must be caught accepting the bad row.
 //!
 //! Statements are written per dialect (this is a probe of the dialect itself, not of translation).
 //! Booleans are left out of `rel.values`: how a driver returns one (`BOOL`, `TINYINT(1)`, `0/1`) is a
@@ -99,11 +102,13 @@ pub enum Leaf {
     Json,
     /// `rel.array`
     Array,
+    /// `rel.catalog`
+    Catalog,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 20] = [
+    pub const ALL: [Leaf; 21] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -124,6 +129,7 @@ impl Leaf {
         Leaf::SessionSetting,
         Leaf::Json,
         Leaf::Array,
+        Leaf::Catalog,
     ];
 
     /// The capability id.
@@ -149,6 +155,7 @@ impl Leaf {
             Leaf::SessionSetting => "rel.session_setting",
             Leaf::Json => "rel.json",
             Leaf::Array => "rel.array",
+            Leaf::Catalog => "rel.catalog",
         }
     }
 
@@ -173,7 +180,8 @@ impl Leaf {
             | Leaf::PartialUniqueIndex
             | Leaf::ExpressionUniqueIndex
             | Leaf::Json
-            | Leaf::Array => &[],
+            | Leaf::Array
+            | Leaf::Catalog => &[],
         }
     }
 
@@ -189,6 +197,7 @@ impl Leaf {
                 | Leaf::ExpressionUniqueIndex
                 | Leaf::Json
                 | Leaf::Array
+                | Leaf::Catalog
         )
     }
 }
@@ -470,6 +479,7 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::SessionSetting => session_setting(b, &s).await,
         Leaf::Json => json(b, &s, constrained).await,
         Leaf::Array => array(b, &s, constrained).await,
+        Leaf::Catalog => catalog(b, &s, constrained).await,
     }
 }
 
@@ -1427,8 +1437,6 @@ async fn trigger<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Res
     result
 }
 
-/// `rel.session_setting`: a setting made for one transaction is what a trigger reads, only inside it.
-/// The trigger refuses every delete unless the setting says `on`.
 /// `rel.json`: a JSON column refuses text that is not JSON and can be filtered by a field of the document.
 /// `constrained = false` makes the column plain text, which must be caught accepting the bad value.
 async fn json<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
@@ -1544,6 +1552,115 @@ async fn array<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Resul
     result
 }
 
+/// `rel.catalog`: a trigger and a stored function are listed by name while they exist and not afterwards.
+/// `constrained = false` creates neither, which must be caught as not listed.
+async fn catalog<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_catalog";
+    const F: &str = "persistant_rel_catalog_fn";
+    const G: &str = "persistant_rel_catalog_guard";
+    let (triggers, functions) = match s.0 {
+        Dialect::Postgres => (
+            "SELECT COUNT(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid \
+             WHERE c.relnamespace = CAST(current_schema() AS regnamespace) \
+             AND c.relname = $1 AND t.tgname = $2",
+            "SELECT COUNT(*) FROM pg_proc \
+             WHERE pronamespace = CAST(current_schema() AS regnamespace) AND proname = $1",
+        ),
+        Dialect::MySql | Dialect::MariaDb => (
+            "SELECT COUNT(*) FROM information_schema.triggers \
+             WHERE trigger_schema = DATABASE() AND event_object_table = ? AND trigger_name = ?",
+            "SELECT COUNT(*) FROM information_schema.routines \
+             WHERE routine_schema = DATABASE() AND routine_type = 'FUNCTION' AND routine_name = ?",
+        ),
+        _ => {
+            return Err(Failure::Backend(RelError::Unsupported(format!(
+                "{} has no stored functions",
+                s.0
+            ))));
+        }
+    };
+    let postgres = s.0 == Dialect::Postgres;
+    // Dropping the table drops its trigger; the function outlives it.
+    async fn clean<R: RelationalBackend>(b: &R, postgres: bool) -> Result<(), RelError> {
+        drop_tables(b, &[T]).await?;
+        let args = if postgres { "()" } else { "" };
+        b.execute(&format!("DROP FUNCTION IF EXISTS {F}{args}"), &[])
+            .await?;
+        Ok(())
+    }
+    clean(b, postgres).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, n BIGINT NOT NULL){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        if constrained {
+            let on = format!("CREATE TRIGGER {G} BEFORE UPDATE ON {T} FOR EACH ROW");
+            if postgres {
+                b.execute(
+                    &format!(
+                        "CREATE FUNCTION {F}() RETURNS trigger LANGUAGE plpgsql \
+                         AS $$ BEGIN RETURN NEW; END $$"
+                    ),
+                    &[],
+                )
+                .await?;
+                b.execute(&format!("{on} EXECUTE FUNCTION {F}()"), &[])
+                    .await?;
+            } else {
+                b.execute(
+                    &format!("CREATE FUNCTION {F}() RETURNS INT DETERMINISTIC RETURN 1"),
+                    &[],
+                )
+                .await?;
+                b.execute(&format!("{on} SET NEW.n = NEW.n"), &[]).await?;
+            }
+        }
+        let trigger_names = [Value::Text(T.to_string()), Value::Text(G.to_string())];
+        let function_name = [Value::Text(F.to_string())];
+        let listed = |what: &str, rows: &[Row], expected: i64| {
+            let found = rows.first().map(|r| r.values.as_slice());
+            if found == Some(&[Value::Int(expected)]) {
+                Ok(())
+            } else {
+                wrong(format!(
+                    "the catalog counted {found:?} of the {what}, not {expected}"
+                ))
+            }
+        };
+        listed("trigger", &b.query(triggers, &trigger_names).await?, 1)?;
+        listed("function", &b.query(functions, &function_name).await?, 1)?;
+        let table = if postgres {
+            format!(" ON {T}")
+        } else {
+            String::new()
+        };
+        b.execute(&format!("DROP TRIGGER {G}{table}"), &[]).await?;
+        listed(
+            "dropped trigger",
+            &b.query(triggers, &trigger_names).await?,
+            0,
+        )?;
+        clean(b, postgres).await?;
+        listed(
+            "dropped function",
+            &b.query(functions, &function_name).await?,
+            0,
+        )?;
+        Ok(())
+    }
+    .await;
+    clean(b, postgres).await?;
+    result
+}
+
+/// `rel.session_setting`: a setting made for one transaction is what a trigger reads, only inside it.
+/// The trigger refuses every delete unless the setting says `on`.
 async fn session_setting<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
     const T: &str = "persistant_rel_setting";
     const F: &str = "persistant_rel_setting_fn";
