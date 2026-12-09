@@ -3,7 +3,7 @@
 //! operations run inside the caller's relational transaction commit and roll back with it.
 //!
 //! [`certify`] runs the check on the target, on a correct in-memory reference (the positive control)
-//! and on that reference with each [`TxDefect`] (the known-bad controls). The row is **on** only
+//! and on that reference with each `TxDefect` (the known-bad controls). The row is **on** only
 //! when the target passed and every control behaved.
 //!
 //! The reads "from outside" are made while the transaction is open, through the store's own

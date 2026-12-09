@@ -13,7 +13,7 @@
 //! batch, so every writer reads before any writes: that is what makes a batch that ignores its
 //! `Require` visible on the memory reference.
 
-use crate::text::{Match, TextIndex};
+use crate::text::{Match, Pattern, TextIndex};
 use crate::{BatchOp, Defect, KeyPage, KvBackend, KvError, MemoryKv, ValuePage};
 use persistant_blob::concurrency::{Task, join_all, yield_now};
 use persistant_core::{CapabilityId, Config, Controls, Reason, Row, Verdict};
@@ -221,6 +221,79 @@ async fn agree<K: KvBackend>(
         if got != want {
             return wrong(format!(
                 "step {step}: {mode:?} search is {got:?}, want {want:?}"
+            ));
+        }
+    }
+    prefixes_agree(ix, name, oracle, step).await
+}
+
+/// The postings under a term prefix, paged, and a search that mixes prefixes with a whole term.
+async fn prefixes_agree<K: KvBackend>(
+    ix: &TextIndex<'_, K>,
+    name: &str,
+    oracle: &Oracle,
+    step: usize,
+) -> Result<(), Failure> {
+    // "a" reaches a, ab, abc and alpha; "ab" reaches two of those; "g" reaches gamma.
+    for prefix in ["a", "ab", "g"] {
+        let mut want = Vec::new();
+        for (doc, terms) in oracle {
+            for (t, tf) in terms.iter().filter(|(t, _)| t.starts_with(prefix)) {
+                want.push((t.clone(), doc.clone(), *tf));
+            }
+        }
+        want.sort();
+        let (mut got, mut after) = (Vec::new(), None::<(String, String)>);
+        loop {
+            let cursor = after.as_ref().map(|(t, d)| (t.as_str(), d.as_str()));
+            let page = ix.postings_with_prefix(name, prefix, cursor, 2).await?;
+            got.extend(page.entries.into_iter().map(|p| (p.term, p.doc_id, p.tf)));
+            match page.next {
+                Some(c) => after = Some(c),
+                None => break,
+            }
+        }
+        if got != want {
+            return wrong(format!(
+                "step {step}: postings under {prefix:?} are {got:?}, want {want:?}"
+            ));
+        }
+    }
+    // The two prefixes overlap, so a term both match must count once.
+    let q = [
+        Pattern::Prefix("a".into()),
+        Pattern::Prefix("ab".into()),
+        Pattern::Term("beta".into()),
+    ];
+    for mode in [Match::Any, Match::All] {
+        let mut want: Vec<(String, u64)> = oracle
+            .iter()
+            .filter_map(|(d, t)| {
+                let a = t.keys().any(|k| k.starts_with('a'));
+                let ab = t.keys().any(|k| k.starts_with("ab"));
+                let beta = t.contains_key("beta");
+                let ok = match mode {
+                    Match::Any => a || ab || beta,
+                    Match::All => a && ab && beta,
+                };
+                let score = t
+                    .iter()
+                    .filter(|(k, _)| k.starts_with('a') || k.as_str() == "beta")
+                    .map(|(_, v)| u64::from(*v))
+                    .sum();
+                ok.then(|| (d.clone(), score))
+            })
+            .collect();
+        want.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let got: Vec<(String, u64)> = ix
+            .search_patterns(name, &q, mode, 100)
+            .await?
+            .into_iter()
+            .map(|h| (h.doc_id, h.score))
+            .collect();
+        if got != want {
+            return wrong(format!(
+                "step {step}: {mode:?} prefix search is {got:?}, want {want:?}"
             ));
         }
     }

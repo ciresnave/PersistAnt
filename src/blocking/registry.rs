@@ -422,6 +422,40 @@ impl TextHandle<'_> {
                 .await
         })
     }
+
+    /// See [`TextIndex::postings_with_prefix`](crate::kv::text::TextIndex::postings_with_prefix).
+    pub fn postings_with_prefix(
+        &self,
+        index: &str,
+        term_prefix: &str,
+        after: Option<(&str, &str)>,
+        limit: usize,
+    ) -> Result<crate::kv::text::PrefixPage, KvError> {
+        let (index, term_prefix) = (index.to_string(), term_prefix.to_string());
+        let after = after.map(|(t, d)| (t.to_string(), d.to_string()));
+        self.owner.call(|h| async move {
+            let after = after.as_ref().map(|(t, d)| (t.as_str(), d.as_str()));
+            crate::kv::text::TextIndex::new(h.kv())
+                .postings_with_prefix(&index, &term_prefix, after, limit)
+                .await
+        })
+    }
+
+    /// See [`TextIndex::search_patterns`](crate::kv::text::TextIndex::search_patterns).
+    pub fn search_patterns(
+        &self,
+        index: &str,
+        patterns: &[crate::kv::text::Pattern],
+        mode: crate::kv::text::Match,
+        limit: usize,
+    ) -> Result<Vec<crate::kv::text::Hit>, KvError> {
+        let (index, patterns) = (index.to_string(), patterns.to_vec());
+        self.owner.call(|h| async move {
+            crate::kv::text::TextIndex::new(h.kv())
+                .search_patterns(&index, &patterns, mode, limit)
+                .await
+        })
+    }
 }
 
 #[cfg(feature = "text-index")]

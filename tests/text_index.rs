@@ -6,7 +6,7 @@
 //! the totals exact; a blob store is refused.
 #![cfg(feature = "text-index")]
 
-use persistant::kv::text::{Match, TextIndex};
+use persistant::kv::text::{Match, Pattern, TextIndex};
 use persistant::kv::{KvBackend, KvError, MemoryKv};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -191,6 +191,77 @@ async fn a_scripted_sequence_agrees_with_the_oracle_after_every_operation() {
     oracle.clear();
     agree(&ix, "i", &oracle, "everything removed").await;
     no_stale_keys(&kv, "i", &oracle).await;
+}
+
+#[tokio::test]
+async fn a_prefix_matches_the_terms_that_start_with_it_and_nothing_else() {
+    let kv = MemoryKv::new();
+    let ix = TextIndex::new(&kv);
+    let put = |doc: &'static str, terms: &[(&str, u32)]| {
+        let terms: Vec<(String, u32)> = terms.iter().map(|(t, n)| (t.to_string(), *n)).collect();
+        async move { ix.put("i", doc, &terms).await.unwrap() }
+    };
+    put("d1", &[("car", 1), ("cart", 2), ("dog", 9)]).await;
+    put("d2", &[("carbon", 5), ("ca", 1)]).await;
+    put("d3", &[("scar", 7), ("Car", 4)]).await;
+    // Another index with a matching term must not be seen.
+    ix.put("i2", "other", &[("car".into(), 100)]).await.unwrap();
+
+    let page = ix
+        .postings_with_prefix("i", "car", None, 100)
+        .await
+        .unwrap();
+    let got: Vec<(&str, &str, u32)> = page
+        .entries
+        .iter()
+        .map(|p| (p.term.as_str(), p.doc_id.as_str(), p.tf))
+        .collect();
+    assert_eq!(
+        got,
+        [("car", "d1", 1), ("carbon", "d2", 5), ("cart", "d1", 2)]
+    );
+    assert_eq!(page.next, None);
+
+    let hits = |q: Vec<Pattern>, mode, limit| async move {
+        ix.search_patterns("i", &q, mode, limit)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|h| (h.doc_id, h.score))
+            .collect::<Vec<_>>()
+    };
+    let pre = |s: &str| Pattern::Prefix(s.into());
+    let word = |s: &str| Pattern::Term(s.into());
+    let d = |id: &str, n: u64| (id.to_string(), n);
+    assert_eq!(
+        hits(vec![pre("car")], Match::Any, 10).await,
+        [d("d2", 5), d("d1", 3)]
+    );
+    assert_eq!(hits(vec![pre("car")], Match::Any, 1).await, [d("d2", 5)]);
+    assert_eq!(
+        hits(vec![pre("car"), word("dog")], Match::All, 10).await,
+        [d("d1", 12)]
+    );
+    // A term matched by two patterns, and a pattern given twice, count once.
+    assert_eq!(
+        hits(vec![pre("car"), word("car"), pre("car")], Match::All, 10).await,
+        [d("d1", 3)]
+    );
+    assert_eq!(hits(vec![word("car")], Match::Any, 10).await, [d("d1", 1)]);
+    assert!(hits(vec![pre("zebra")], Match::Any, 10).await.is_empty());
+    assert!(hits(vec![], Match::All, 10).await.is_empty());
+    assert!(hits(vec![pre("car")], Match::Any, 0).await.is_empty());
+
+    for bad in ["", "ca\u{1f}"] {
+        assert!(matches!(
+            ix.postings_with_prefix("i", bad, None, 10).await,
+            Err(KvError::Backend(_))
+        ));
+        assert!(matches!(
+            ix.search_patterns("i", &[pre(bad)], Match::Any, 10).await,
+            Err(KvError::Backend(_))
+        ));
+    }
 }
 
 #[tokio::test]
