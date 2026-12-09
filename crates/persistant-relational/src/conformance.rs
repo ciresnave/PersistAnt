@@ -32,6 +32,8 @@
 //!   and surrounding spaces, as [`RelError::UniqueViolation`]. MariaDB has no index on an expression, so it is off there.
 //! - `rel.session_setting`: `set_config(name, value, true)` inside a transaction is what a trigger reads there, is
 //!   not seen by another connection, and is gone after commit and after rollback. PostgreSQL only.
+//! - `rel.json`: a `JSONB` (MySQL, MariaDB: `JSON`) column refuses text that is not JSON and can be filtered by a
+//!   field of the document. SQLite has no JSON column type, so it is off there.
 //! - `rel.upsert_where`: `INSERT .. ON CONFLICT (..) DO UPDATE .. WHERE ..` (MySQL: `ON DUPLICATE KEY UPDATE n = IF(cond, new, n)`) updates only when the condition holds.
 //!   MySQL and MariaDB have no such clause, so it is off there.
 //! - `rel.savepoint`: inside a transaction, `ROLLBACK TO` a savepoint undoes the work after it and keeps the work before it.
@@ -41,7 +43,7 @@
 //! the target at all (a failure to create it is "missing", not "wrong"). The **known-bad** controls are
 //! real: a [`Defect`] wrapper that makes the same target misbehave in one way (no transactions, lossy
 //! bytes, unclassified errors), and, for the two constraint leaves, the same test run against a schema
-//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index), which must be caught accepting the bad row.
+//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json`: a plain text column), which must be caught accepting the bad row.
 //!
 //! Statements are written per dialect (this is a probe of the dialect itself, not of translation).
 //! Booleans are left out of `rel.values`: how a driver returns one (`BOOL`, `TINYINT(1)`, `0/1`) is a
@@ -91,11 +93,13 @@ pub enum Leaf {
     ExpressionUniqueIndex,
     /// `rel.session_setting`
     SessionSetting,
+    /// `rel.json`
+    Json,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 18] = [
+    pub const ALL: [Leaf; 19] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -114,6 +118,7 @@ impl Leaf {
         Leaf::PartialUniqueIndex,
         Leaf::ExpressionUniqueIndex,
         Leaf::SessionSetting,
+        Leaf::Json,
     ];
 
     /// The capability id.
@@ -137,6 +142,7 @@ impl Leaf {
             Leaf::PartialUniqueIndex => "rel.unique_index.partial",
             Leaf::ExpressionUniqueIndex => "rel.unique_index.expression",
             Leaf::SessionSetting => "rel.session_setting",
+            Leaf::Json => "rel.json",
         }
     }
 
@@ -159,7 +165,8 @@ impl Leaf {
             | Leaf::UpsertWhere
             | Leaf::Trigger
             | Leaf::PartialUniqueIndex
-            | Leaf::ExpressionUniqueIndex => &[],
+            | Leaf::ExpressionUniqueIndex
+            | Leaf::Json => &[],
         }
     }
 
@@ -173,6 +180,7 @@ impl Leaf {
                 | Leaf::Trigger
                 | Leaf::PartialUniqueIndex
                 | Leaf::ExpressionUniqueIndex
+                | Leaf::Json
         )
     }
 }
@@ -452,6 +460,7 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::PartialUniqueIndex => partial_unique_index(b, &s, constrained).await,
         Leaf::ExpressionUniqueIndex => expression_unique_index(b, &s, constrained).await,
         Leaf::SessionSetting => session_setting(b, &s).await,
+        Leaf::Json => json(b, &s, constrained).await,
     }
 }
 
@@ -1411,6 +1420,65 @@ async fn trigger<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Res
 
 /// `rel.session_setting`: a setting made for one transaction is what a trigger reads, only inside it.
 /// The trigger refuses every delete unless the setting says `on`.
+/// `rel.json`: a JSON column refuses text that is not JSON and can be filtered by a field of the document.
+/// `constrained = false` makes the column plain text, which must be caught accepting the bad value.
+async fn json<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_json";
+    // The parameter is bound as text, so PostgreSQL needs the casts spelled out.
+    let (column, value, field) = match s.0 {
+        Dialect::Postgres if constrained => {
+            ("JSONB", "CAST(CAST($1 AS text) AS jsonb)", "doc ->> 'name'")
+        }
+        Dialect::Postgres => ("TEXT", "$1", "CAST(doc AS jsonb) ->> 'name'"),
+        Dialect::MySql | Dialect::MariaDb => (
+            if constrained { "JSON" } else { "LONGTEXT" },
+            "?",
+            "JSON_UNQUOTE(JSON_EXTRACT(doc, '$.name'))",
+        ),
+        _ => {
+            return Err(Failure::Backend(RelError::Unsupported(format!(
+                "{} has no JSON column type",
+                s.0
+            ))));
+        }
+    };
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, doc {column} NOT NULL){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        let ins = |id: i64| format!("INSERT INTO {T} (id, doc) VALUES ({id}, {value})");
+        for (id, name) in [(1, "ant"), (2, "bee \u{2713}")] {
+            let doc = format!("{{\"name\": \"{name}\", \"tags\": [1, 2]}}");
+            b.execute(&ins(id), &[Value::Text(doc)]).await?;
+        }
+        let find = format!("SELECT id FROM {T} WHERE {field} = {}", s.p(1));
+        for (id, name) in [(1, "ant"), (2, "bee \u{2713}")] {
+            let rows = b.query(&find, &[Value::Text(name.to_string())]).await?;
+            if rows.len() != 1 || rows[0].values != [Value::Int(id)] {
+                return wrong(format!(
+                    "filtering on a JSON field found {rows:?}, not row {id}"
+                ));
+            }
+        }
+        let bad = [Value::Text("{\"name\": ".to_string())];
+        match b.execute(&ins(3), &bad).await {
+            Ok(_) => wrong("text that is not JSON was accepted"),
+            Err(e @ RelError::Unavailable(_)) => Err(Failure::Backend(e)),
+            Err(_) => Ok(()),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
 async fn session_setting<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
     const T: &str = "persistant_rel_setting";
     const F: &str = "persistant_rel_setting_fn";

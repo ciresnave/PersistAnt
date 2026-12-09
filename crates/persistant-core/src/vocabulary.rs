@@ -267,6 +267,10 @@ pub const SEED: &[(&str, &str)] = &[
         "a setting made for one transaction (set_config(name, value, true)) is read by a trigger inside that transaction, is not seen by another connection, and is gone after commit or rollback; absent where the engine has no transaction-local setting (SQLite, MySQL, MariaDB)",
     ),
     (
+        "rel.json",
+        "a JSON column refuses text that is not JSON and a query can filter on a field of the stored document; absent where the engine has no JSON column type (SQLite)",
+    ),
+    (
         "rel.upsert_where",
         "INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE updates the existing row only when the condition holds, and inserts when the row is absent; absent where the dialect has no such clause (MySQL, MariaDB)",
     ),
