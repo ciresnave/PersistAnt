@@ -17,6 +17,8 @@
 
 mod copy;
 pub use copy::{CopyFormat, CopyIn, CopyInSink, CopyOut, CopyOutStream};
+mod copy_conformance;
+pub use copy_conformance::certify_bulk_copy;
 
 use crate::{PgBackend, PgTx, bind, classify, decode};
 use persistant_relational::{Isolation, RelError, Row, Value};

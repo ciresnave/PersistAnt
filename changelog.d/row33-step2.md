@@ -7,3 +7,5 @@ kind: **BREAKING**: six relational capability leaves (two unique-index, one tran
 **BREAKING:** the key-value leaf `kv.prefix_list.exactly_once` (`kv.prefix_list`, and no key comes back twice, also when keys are written between pages) has its contract test. `persistant_kv::conformance::Leaf` has a new variant and its `Leaf::ALL` is now `[Leaf; 25]` (was `[Leaf; 24]`); `Defect::ListCursorIsInclusive` is its new known-bad control.
 
 New: `persistant_relational::require_dialect(&backend, &Dialect::Postgres, &[16])` refuses a server of another dialect or an older version (`rel.dialect(d, min)`; MariaDB is not MySQL).
+
+New: `persistant_sqlx::native::certify_bulk_copy` decides the leaf `rel.bulk_copy` (`COPY FROM STDIN` and `COPY TO STDOUT` keep quotes, line breaks, NULL and the empty string; PostgreSQL only).

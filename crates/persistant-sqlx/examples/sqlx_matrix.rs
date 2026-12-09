@@ -12,6 +12,7 @@ use persistant_core::{Config, Matrix};
 use persistant_kv::KvOnRelational;
 use persistant_kv::conformance::Leaf;
 use persistant_relational::RelationalBackend;
+use persistant_sqlx::native::{PgSession, SessionSettings, certify_bulk_copy};
 use persistant_sqlx::{Bounded, PgBackend};
 use std::time::Duration;
 
@@ -65,6 +66,14 @@ async fn main() {
             .into_iter()
             .map(|c| c.row),
     );
+    // `rel.bulk_copy`: COPY runs only on a dedicated session, so the driver certifies it.
+    let mut session = PgSession::connect_with_options(
+        url.parse().expect("a PostgreSQL connection string"),
+        SessionSettings::new(),
+    )
+    .await
+    .expect("connect session");
+    rows.push(certify_bulk_copy(&rel_db, &mut session, &config, &env).await);
     // The migration ledger, in a scratch schema so the ledger is its own.
     rel_db
         .execute("DROP SCHEMA IF EXISTS persistant_mig_matrix CASCADE", &[])

@@ -279,6 +279,10 @@ pub const SEED: &[(&str, &str)] = &[
         "the engine's catalog lists, by name, a trigger and a stored function the program created, and lists neither once they are dropped; absent where the engine has no stored functions (SQLite)",
     ),
     (
+        "rel.bulk_copy",
+        "rows are loaded from a stream the program writes and read back as a stream (COPY FROM STDIN and COPY TO STDOUT), with quotes, line breaks, NULL and the empty string intact; PostgreSQL only",
+    ),
+    (
         "rel.upsert_where",
         "INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE updates the existing row only when the condition holds, and inserts when the row is absent; absent where the dialect has no such clause (MySQL, MariaDB)",
     ),

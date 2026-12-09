@@ -70,6 +70,17 @@ async fn db(url: &str) -> PgBackend {
     PgBackend::connect(url).await.unwrap()
 }
 
+/// `rel.bulk_copy` on this server: on, with both known-bad controls caught.
+#[tokio::test]
+async fn the_bulk_copy_leaf_certifies_on() {
+    let Some(url) = url() else { return };
+    let db = db(&url).await;
+    let mut s = session(&url).await;
+    let config = persistant_core::Config::new().with("dialect", "postgres");
+    let row = persistant_sqlx::native::certify_bulk_copy(&db, &mut s, &config, &config).await;
+    assert!(row.enabled, "{:?} {}", row.reason, row.note);
+}
+
 #[tokio::test]
 async fn out_in_each_format_has_that_formats_bytes_and_null() {
     let Some(url) = url() else { return };
