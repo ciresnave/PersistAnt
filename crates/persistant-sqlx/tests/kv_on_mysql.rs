@@ -250,13 +250,13 @@ async fn the_relational_leaves_certify_on() {
     // Its `GET_LOCK` belongs to the connection, not the transaction, so `rel.advisory_lock` (a lock a
     // transaction holds until it ends) is honestly missing, and so is `rel.session_setting` (a `@variable`
     // also belongs to the connection). Neither engine has a partial index, and
-    // MariaDB has no index on an expression either.
+    // MariaDB has no index on an expression either. Neither has an array column.
     let ids: Vec<&str> = off.iter().map(|o| o.split(':').next().unwrap()).collect();
     let mut missing = vec!["rel.advisory_lock", "rel.unique_index.partial"];
     if flavor() == "mariadb" {
         missing.push("rel.unique_index.expression");
     }
-    missing.push("rel.session_setting");
+    missing.extend(["rel.session_setting", "rel.array"]);
     assert_eq!(ids, missing, "leaves off on {}: {off:#?}", flavor());
     assert!(off.iter().all(|o| o.contains("Some(Missing)")), "{off:#?}");
 }

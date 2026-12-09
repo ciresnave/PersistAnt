@@ -34,6 +34,8 @@
 //!   not seen by another connection, and is gone after commit and after rollback. PostgreSQL only.
 //! - `rel.json`: a `JSONB` (MySQL, MariaDB: `JSON`) column refuses text that is not JSON and can be filtered by a
 //!   field of the document. SQLite has no JSON column type, so it is off there.
+//! - `rel.array`: a `TEXT[]` column refuses text that is not an array and can be filtered by one whole element
+//!   (an element containing a comma stays one element). PostgreSQL only.
 //! - `rel.upsert_where`: `INSERT .. ON CONFLICT (..) DO UPDATE .. WHERE ..` (MySQL: `ON DUPLICATE KEY UPDATE n = IF(cond, new, n)`) updates only when the condition holds.
 //!   MySQL and MariaDB have no such clause, so it is off there.
 //! - `rel.savepoint`: inside a transaction, `ROLLBACK TO` a savepoint undoes the work after it and keeps the work before it.
@@ -43,7 +45,7 @@
 //! the target at all (a failure to create it is "missing", not "wrong"). The **known-bad** controls are
 //! real: a [`Defect`] wrapper that makes the same target misbehave in one way (no transactions, lossy
 //! bytes, unclassified errors), and, for the two constraint leaves, the same test run against a schema
-//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json`: a plain text column), which must be caught accepting the bad row.
+//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json` and `rel.array`: a plain text column), which must be caught accepting the bad row.
 //!
 //! Statements are written per dialect (this is a probe of the dialect itself, not of translation).
 //! Booleans are left out of `rel.values`: how a driver returns one (`BOOL`, `TINYINT(1)`, `0/1`) is a
@@ -95,11 +97,13 @@ pub enum Leaf {
     SessionSetting,
     /// `rel.json`
     Json,
+    /// `rel.array`
+    Array,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 19] = [
+    pub const ALL: [Leaf; 20] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -119,6 +123,7 @@ impl Leaf {
         Leaf::ExpressionUniqueIndex,
         Leaf::SessionSetting,
         Leaf::Json,
+        Leaf::Array,
     ];
 
     /// The capability id.
@@ -143,6 +148,7 @@ impl Leaf {
             Leaf::ExpressionUniqueIndex => "rel.unique_index.expression",
             Leaf::SessionSetting => "rel.session_setting",
             Leaf::Json => "rel.json",
+            Leaf::Array => "rel.array",
         }
     }
 
@@ -166,7 +172,8 @@ impl Leaf {
             | Leaf::Trigger
             | Leaf::PartialUniqueIndex
             | Leaf::ExpressionUniqueIndex
-            | Leaf::Json => &[],
+            | Leaf::Json
+            | Leaf::Array => &[],
         }
     }
 
@@ -181,6 +188,7 @@ impl Leaf {
                 | Leaf::PartialUniqueIndex
                 | Leaf::ExpressionUniqueIndex
                 | Leaf::Json
+                | Leaf::Array
         )
     }
 }
@@ -461,6 +469,7 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::ExpressionUniqueIndex => expression_unique_index(b, &s, constrained).await,
         Leaf::SessionSetting => session_setting(b, &s).await,
         Leaf::Json => json(b, &s, constrained).await,
+        Leaf::Array => array(b, &s, constrained).await,
     }
 }
 
@@ -1470,6 +1479,62 @@ async fn json<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result
         let bad = [Value::Text("{\"name\": ".to_string())];
         match b.execute(&ins(3), &bad).await {
             Ok(_) => wrong("text that is not JSON was accepted"),
+            Err(e @ RelError::Unavailable(_)) => Err(Failure::Backend(e)),
+            Err(_) => Ok(()),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.array`: a text array column refuses text that is not an array and can be filtered by one whole
+/// element. `constrained = false` makes the column plain text, which must be caught accepting the bad value.
+async fn array<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_array";
+    if s.0 != Dialect::Postgres {
+        return Err(Failure::Backend(RelError::Unsupported(format!(
+            "{} has no array column type",
+            s.0
+        ))));
+    }
+    // The parameter is bound as text, so PostgreSQL needs the casts spelled out.
+    let (column, value, elements) = if constrained {
+        ("TEXT[]", "CAST(CAST($1 AS text) AS text[])", "tags")
+    } else {
+        ("TEXT", "$1", "CAST(tags AS text[])")
+    };
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!("CREATE TABLE {T} ({}, tags {column} NOT NULL)", s.pk("id")),
+        &[],
+    )
+    .await?;
+    let result = async {
+        let ins = |id: i64| format!("INSERT INTO {T} (id, tags) VALUES ({id}, {value})");
+        for (id, literal) in [(1, "{ant,\"a,b\"}"), (2, "{\"bee \u{2713}\"}")] {
+            b.execute(&ins(id), &[Value::Text(literal.to_string())])
+                .await?;
+        }
+        let find = format!("SELECT id FROM {T} WHERE $1 = ANY({elements}) ORDER BY id");
+        for (element, id) in [
+            ("ant", Some(1)),
+            ("a,b", Some(1)),
+            ("bee \u{2713}", Some(2)),
+            ("a", None),
+        ] {
+            let rows = b.query(&find, &[Value::Text(element.to_string())]).await?;
+            let found: Vec<_> = rows.iter().flat_map(|r| r.values.clone()).collect();
+            let expected: Vec<_> = id.into_iter().map(Value::Int).collect();
+            if found != expected {
+                return wrong(format!(
+                    "filtering on the element {element:?} found {found:?}, not {expected:?}"
+                ));
+            }
+        }
+        let bad = [Value::Text("{ant".to_string())];
+        match b.execute(&ins(3), &bad).await {
+            Ok(_) => wrong("text that is not an array was accepted"),
             Err(e @ RelError::Unavailable(_)) => Err(Failure::Backend(e)),
             Err(_) => Ok(()),
         }

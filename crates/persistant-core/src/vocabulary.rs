@@ -271,6 +271,10 @@ pub const SEED: &[(&str, &str)] = &[
         "a JSON column refuses text that is not JSON and a query can filter on a field of the stored document; absent where the engine has no JSON column type (SQLite)",
     ),
     (
+        "rel.array",
+        "a text array column refuses text that is not an array and a query can filter on one whole element of it; absent where the engine has no array column type (SQLite, MySQL, MariaDB)",
+    ),
+    (
         "rel.upsert_where",
         "INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE updates the existing row only when the condition holds, and inserts when the row is absent; absent where the dialect has no such clause (MySQL, MariaDB)",
     ),
