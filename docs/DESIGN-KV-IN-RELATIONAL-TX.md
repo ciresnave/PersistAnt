@@ -1,6 +1,6 @@
 # Design note: `kv.in_relational_transaction` (ROADMAP "Kinds" row 6)
 
-Status: **work orders 1 and 2 built** (order 1 2026-12-04, PM tier-0 order, which supersedes ruling 8.2; order 2 2026-12-07: `batch_in` under a savepoint, `ordered_scan_in`, `ordered_scan_values_in`); order 3 built 2026-12-09 (section 9); order 4 is not. Written as a proposal 2026-11-01 at `7565dfb` (0.16.3) on the PM's ruling (row 6 after row 9, design only); sections 2 and 7 describe that date. As built: option A with `&mut R::Tx<'_>`, errors returned as `RelError` unchanged (`crates/persistant-kv/src/on_relational.rs`), leaf and controls in `crates/persistant-kv/src/tx_conformance.rs`.
+Status: **work orders 1 and 2 built** (order 1 2026-12-04, PM tier-0 order, which supersedes ruling 8.2; order 2 2026-12-07: `batch_in` under a savepoint, `ordered_scan_in`, `ordered_scan_values_in`); orders 3 and 4 built 2026-12-09 (sections 9 and 10). Written as a proposal 2026-11-01 at `7565dfb` (0.16.3) on the PM's ruling (row 6 after row 9, design only); sections 2 and 7 describe that date. As built: option A with `&mut R::Tx<'_>`, errors returned as `RelError` unchanged (`crates/persistant-kv/src/on_relational.rs`), leaf and controls in `crates/persistant-kv/src/tx_conformance.rs`.
 Source of the requirement: `DESIGN-KINDS.md` 4.4 point 4 ("a transaction can span both kinds on the same engine").
 
 ## 1. The need, as the design already states it
@@ -119,3 +119,13 @@ As built: `KvTransaction` (`crates/persistant-kv/src/kv_tx.rs`), implemented by 
 `KvOnRelational::within(&mut tx)`, and by `WrappedTx` from `wrap_tx` on `Faulty`, `Instrumented` and
 `Traced`. The trait does not commit or roll back: the transaction stays the caller's. The leaf runs
 through the trait. Run on SQLite; the server engines run it in CI.
+
+
+## 10. Work order 4 (registry): built 2026-12-09
+
+`registry::Handle::transaction(isolation)` returns a `HandleTx`, which is both a `KvTransaction` and a
+`RelationalTx`, so one value takes the program's SQL and its keys and has one `commit`. It is begun
+on the key-value store's own pool, which settles the same-instance question of 4.1 without a check
+at run time. Only a handle whose needs name `kv.in_relational_transaction` has it. Tested on SQLite,
+plain and bounded; **the server providers were compiled and linted, not run** through this method.
+There is no blocking form.

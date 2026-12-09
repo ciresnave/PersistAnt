@@ -100,6 +100,10 @@ name = "record_schema"
 required-features = ["record-schema"]
 
 [[test]]
+name = "registry_transaction"
+required-features = ["registry-sqlite"]
+
+[[test]]
 name = "registry_erased"
 required-features = ["registry-sqlite"]
 
