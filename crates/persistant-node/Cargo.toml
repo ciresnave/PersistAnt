@@ -14,7 +14,7 @@ test = false
 doctest = false
 
 [dependencies]
-persistant = { version = "0.23.0", path = "../..", features = ["registry", "registry-sqlite"] }
+persistant = { version = "0.24.0", path = "../..", features = ["registry", "registry-sqlite"] }
 napi = { version = "3.17.0", features = ["tokio_rt"] }
 napi-derive = "3.8.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

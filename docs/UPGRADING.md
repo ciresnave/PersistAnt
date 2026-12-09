@@ -52,13 +52,21 @@ it prevented can return and the retry is the backstop. A mixed run (8 workers ea
 server) lost no update and saw no error or retry. The retry is bounded (16 attempts), so under sustained
 opposite-order contention `batch` can return an error.
 
+### Next breaking release: the `chrono` features are gone
+
+`persistant`'s `sql-chrono` and `persistant-relational`'s `chrono` are removed. Use `sql-jiff` (or `jiff`):
+`DateTime<Utc>` becomes `jiff::Timestamp`, `NaiveDateTime`, `NaiveDate` and `NaiveTime` become
+`jiff::civil::{DateTime, Date, Time}`. The text read and written is the same. `sqlx_query!` and
+`sqlx_query_scalar!` now give date and time columns these `jiff` types, so the calling crate needs `jiff` as a
+dependency and `sql-jiff` on. To keep `chrono` values at a call, use `sqlx::query!` with sqlx's own `chrono` feature.
+
 ### 0.20.0: `persistant-sqlx` no longer depends on `chrono`
 
 If your `sqlx::query!` sites return `chrono` types, enable the feature yourself:
 `sqlx = { version = "0.9", features = ["chrono"] }`. A PostgreSQL `date`, `timestamp` or `timestamptz` in year 10000
 or later is now an error (it was text): select it as `::text`, or use `PgBackend::pool`. The `persistant` feature
-`sql-chrono` and the `persistant-relational` feature `chrono` are deprecated and will be removed no later than
-2027-01-09; `sql-jiff` and `jiff` are the replacements (`CHANGELOG.md` says what `sqlx_query!` does not check with them).
+`sql-chrono` and the `persistant-relational` feature `chrono` are deprecated here and removed by a later release (see
+below); `sql-jiff` and `jiff` are the replacements (`CHANGELOG.md` says what `sqlx_query!` does not check with them).
 
 ### 0.19.0: a connection string with no TLS mode requires TLS
 

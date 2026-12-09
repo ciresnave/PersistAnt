@@ -87,10 +87,8 @@ registry-mysql = ["registry", "sqlx-driver", "persistant-sqlx/mysql"]
 all-backends = ["registry", "registry-sqlite", "registry-postgres", "registry-mysql"]
 # `persistant::sql!`: build-time checked and translated SQL, run with `execute_sql` / `query_sql`.
 sql-macros = ["dep:persistant-macros", "relational", "persistant-relational/sql"]
-# `FromValue` / `ToValue` for `uuid::Uuid`, `chrono` and `serde_json::Value` (canonical text; see docs/DECODER-AUDIT.md).
+# `FromValue` / `ToValue` for `uuid::Uuid`, `jiff` and `serde_json::Value` (canonical text; see docs/DECODER-AUDIT.md).
 sql-uuid = ["sql-macros", "persistant-relational/uuid"]
-# Deprecated (RUSTSEC-2026-0543): to be removed no later than 2027-01-09; `sql-jiff` is the replacement.
-sql-chrono = ["sql-macros", "persistant-relational/chrono"]
 sql-jiff = ["sql-macros", "persistant-relational/jiff"]
 sql-json = ["sql-macros", "persistant-relational/json"]
 # `persistant::sqlx_query!`, `sqlx_query_as!`, `sqlx_query_scalar!`: sqlx's argument shape, typed from `.sqlx` offline data, run through UniSQL and PersistAnt (docs/DESIGN-SQLX-BRIDGE.md). `sqlx-query-checked` also runs sqlx's own check of each literal (your crate depends on sqlx with its `macros` feature).

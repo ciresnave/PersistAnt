@@ -14,7 +14,7 @@ use persistant_sqlx::OnConn;
 async fn insert(
     c: &mut sqlx::PgConnection,
     a: Option<uuid::Uuid>,
-    at: Option<chrono::DateTime<chrono::Utc>>,
+    at: Option<jiff::Timestamp>,
 ) -> Result<u64, persistant_relational::RelError> {
     sqlx_query!(
         crate = ::persistant_relational,
@@ -38,7 +38,7 @@ async fn null_then_some_on_one_connection() {
         return;
     };
     let u = Some(uuid::Uuid::from_u128(7));
-    let t = chrono::DateTime::from_timestamp(1_700_000_000, 0);
+    let t = jiff::Timestamp::from_second(1_700_000_000).ok();
 
     // NULL first (the statement is prepared with the parameters untyped), then values.
     let mut c = connect_with_table(&url).await;

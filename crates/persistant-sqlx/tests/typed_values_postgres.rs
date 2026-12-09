@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `FromValue` / `ToValue` for `Uuid`, `chrono` and `serde_json::Value` against a real PostgreSQL:
+//! `FromValue` / `ToValue` for `Uuid`, `jiff` and `serde_json::Value` against a real PostgreSQL:
 //! each is read from the text the driver returns and sent back as text with a cast on the placeholder.
 //!
 //! Needs `PERSISTANT_TEST_DATABASE_URL`; without it the test prints a note and passes, unless
 //! `PERSISTANT_REQUIRE_DATABASE=1` (the same rule as `kv_on_postgres.rs`).
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use jiff::{Timestamp, civil};
 use persistant_relational::{FromRow, FromValue, RelationalBackend, ToValue, Value};
 use persistant_sqlx::PgBackend;
 
@@ -28,8 +28,8 @@ async fn backend() -> Option<PgBackend> {
 #[persistant(crate = ::persistant_relational)]
 struct Event {
     id: uuid::Uuid,
-    at: DateTime<Utc>,
-    day: Option<NaiveDate>,
+    at: Timestamp,
+    day: Option<civil::Date>,
     doc: serde_json::Value,
 }
 
@@ -104,9 +104,10 @@ async fn a_text_array_column_reads_into_a_vec_of_strings() {
 async fn parameters_sent_as_text_with_a_cast_come_back_equal() {
     let Some(db) = backend().await else { return };
     let id = uuid::Uuid::parse_str("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11").unwrap();
-    let at = DateTime::<Utc>::from_value(&Value::Text("2026-10-17T12:34:56.789Z".into())).unwrap();
-    let day = NaiveDate::from_value(&Value::Text("2026-10-17".into())).unwrap();
-    let naive = NaiveDateTime::from_value(&Value::Text("2026-10-17T12:34:56.500".into())).unwrap();
+    let at = Timestamp::from_value(&Value::Text("2026-10-17T12:34:56.789Z".into())).unwrap();
+    let day = civil::Date::from_value(&Value::Text("2026-10-17".into())).unwrap();
+    let naive =
+        civil::DateTime::from_value(&Value::Text("2026-10-17T12:34:56.500".into())).unwrap();
     let doc = serde_json::json!({"k": "v"});
     let rows = db
         .query(
@@ -125,9 +126,9 @@ async fn parameters_sent_as_text_with_a_cast_come_back_equal() {
         .unwrap();
     let r = &rows[0];
     assert_eq!(uuid::Uuid::from_value(&r.values[0]).unwrap(), id);
-    assert_eq!(DateTime::<Utc>::from_value(&r.values[1]).unwrap(), at);
-    assert_eq!(NaiveDate::from_value(&r.values[2]).unwrap(), day);
-    assert_eq!(NaiveDateTime::from_value(&r.values[3]).unwrap(), naive);
+    assert_eq!(Timestamp::from_value(&r.values[1]).unwrap(), at);
+    assert_eq!(civil::Date::from_value(&r.values[2]).unwrap(), day);
+    assert_eq!(civil::DateTime::from_value(&r.values[3]).unwrap(), naive);
     assert_eq!(serde_json::Value::from_value(&r.values[4]).unwrap(), doc);
     assert_eq!(
         Option::<uuid::Uuid>::from_value(&r.values[5]).unwrap(),

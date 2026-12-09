@@ -4,8 +4,9 @@
 //! nullability, and the parameter types, as sqlx's own macros recorded them from a real server.
 //!
 //! This is the only source of result types in the bridge: nothing here is inferred from the SQL
-//! text. The type mapping is sqlx's (PostgreSQL, with its `chrono`, `uuid` and `json` features), so a
-//! generated record has the field types `sqlx::query!` would have given it.
+//! text. The type mapping is sqlx's (PostgreSQL, with its `uuid` and `json` features), so a
+//! generated record has the field types `sqlx::query!` would have given it, except date and time
+//! columns, which are `jiff` types (sqlx has no `jiff` feature).
 
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
@@ -53,7 +54,7 @@ pub(crate) fn offline_dir(env_dir: Option<&str>, manifest_dir: &Path) -> Option<
         .find(|d| d.is_dir())
 }
 
-/// The Rust type sqlx gives a PostgreSQL type (its `chrono`, `uuid` and `json` features on); `None`
+/// The Rust type sqlx gives a PostgreSQL type (its `uuid` and `json` features on; `jiff` for dates and times); `None`
 /// for a type it has no default for, which the caller reports as needing a `: Type` override.
 pub(crate) fn rust_type(pg: &str) -> Option<&'static str> {
     Some(match pg {
@@ -66,10 +67,10 @@ pub(crate) fn rust_type(pg: &str) -> Option<&'static str> {
         "Text" | "Varchar" | "Bpchar" | "Name" | "Citext" => "::std::string::String",
         "Bytea" => "::std::vec::Vec<u8>",
         "Uuid" => "::uuid::Uuid",
-        "Timestamptz" => "::chrono::DateTime<::chrono::Utc>",
-        "Timestamp" => "::chrono::NaiveDateTime",
-        "Date" => "::chrono::NaiveDate",
-        "Time" => "::chrono::NaiveTime",
+        "Timestamptz" => "::jiff::Timestamp",
+        "Timestamp" => "::jiff::civil::DateTime",
+        "Date" => "::jiff::civil::Date",
+        "Time" => "::jiff::civil::Time",
         "Json" | "Jsonb" => "::serde_json::Value",
         "BoolArray" => "::std::vec::Vec<bool>",
         "Int2Array" => "::std::vec::Vec<i16>",
