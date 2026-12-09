@@ -191,6 +191,10 @@ pub const SEED: &[(&str, &str)] = &[
         "two transactions that each wait for a row the other has updated are broken by the server: exactly one is refused as a deadlock victim (RelError::Deadlock, not an opaque backend error) and the other completes and commits; absent where the engine has a single write lock and so no cycle (SQLite)",
     ),
     (
+        "rel.error.constraint_name",
+        "a unique, a foreign-key and a check violation each report the name of the constraint the schema declared (RelError::constraint); absent where the driver reports no name",
+    ),
+    (
         "rel.foreign_key",
         "a reference to a missing row is rejected as a foreign key violation, and so is deleting a referenced row",
     ),

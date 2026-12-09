@@ -48,7 +48,7 @@
 //! the target at all (a failure to create it is "missing", not "wrong"). The **known-bad** controls are
 //! real: a [`Defect`] wrapper that makes the same target misbehave in one way (no transactions, lossy
 //! bytes, unclassified errors), and, for the two constraint leaves, the same test run against a schema
-//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json` and `rel.array`: a plain text column; for `rel.catalog`: neither object created), which must be caught accepting the bad row.
+//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json` and `rel.array`: a plain text column; for `rel.catalog`: neither object created; for `rel.error.constraint_name`: the constraints under other names), which must be caught.
 //!
 //! Statements are written per dialect (this is a probe of the dialect itself, not of translation).
 //! Booleans are left out of `rel.values`: how a driver returns one (`BOOL`, `TINYINT(1)`, `0/1`) is a
@@ -104,11 +104,13 @@ pub enum Leaf {
     Array,
     /// `rel.catalog`
     Catalog,
+    /// `rel.error.constraint_name`
+    ConstraintName,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 21] = [
+    pub const ALL: [Leaf; 22] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -130,6 +132,7 @@ impl Leaf {
         Leaf::Json,
         Leaf::Array,
         Leaf::Catalog,
+        Leaf::ConstraintName,
     ];
 
     /// The capability id.
@@ -156,6 +159,7 @@ impl Leaf {
             Leaf::Json => "rel.json",
             Leaf::Array => "rel.array",
             Leaf::Catalog => "rel.catalog",
+            Leaf::ConstraintName => "rel.error.constraint_name",
         }
     }
 
@@ -172,7 +176,7 @@ impl Leaf {
             | Leaf::AdvisoryLock
             | Leaf::SessionSetting => &[Defect::NoTransactions],
             Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
-            Leaf::UniqueClassified => &[Defect::UnclassifiedErrors],
+            Leaf::UniqueClassified | Leaf::ConstraintName => &[Defect::UnclassifiedErrors],
             Leaf::ForeignKey
             | Leaf::CheckConstraint
             | Leaf::UpsertWhere
@@ -198,6 +202,7 @@ impl Leaf {
                 | Leaf::Json
                 | Leaf::Array
                 | Leaf::Catalog
+                | Leaf::ConstraintName
         )
     }
 }
@@ -480,6 +485,7 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::Json => json(b, &s, constrained).await,
         Leaf::Array => array(b, &s, constrained).await,
         Leaf::Catalog => catalog(b, &s, constrained).await,
+        Leaf::ConstraintName => constraint_name(b, &s, constrained).await,
     }
 }
 
@@ -1837,6 +1843,87 @@ async fn check<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Resul
     }
     .await;
     drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.error.constraint_name`: a unique, a foreign-key and a check violation each name the
+/// constraint the schema declared. A server that names none is "missing"; one that names another
+/// is "wrong". `constrained = false` declares the same constraints under other names.
+async fn constraint_name<R: RelationalBackend>(
+    b: &R,
+    s: &Sql,
+    constrained: bool,
+) -> Result<(), Failure> {
+    const P: &str = "persistant_rel_cname_p";
+    const C: &str = "persistant_rel_cname_c";
+    const UNIQUE: &str = "persistant_cname_unique";
+    const FOREIGN: &str = "persistant_cname_foreign";
+    const CHECK: &str = "persistant_cname_check";
+    let x = if constrained { "" } else { "_other" };
+    drop_tables(b, &[C, P]).await?;
+    b.execute(
+        &format!("CREATE TABLE {P} ({}){}", s.pk("id"), s.tail()),
+        &[],
+    )
+    .await?;
+    let result = async {
+        b.execute(
+            &format!(
+                "CREATE TABLE {C} ({}, u BIGINT NOT NULL, pid BIGINT NOT NULL, n BIGINT NOT NULL, \
+                 CONSTRAINT {UNIQUE}{x} UNIQUE (u), \
+                 CONSTRAINT {FOREIGN}{x} FOREIGN KEY (pid) REFERENCES {P} (id), \
+                 CONSTRAINT {CHECK}{x} CHECK (n >= 0)){}",
+                s.pk("id"),
+                s.tail()
+            ),
+            &[],
+        )
+        .await?;
+        b.execute(
+            &format!("INSERT INTO {P} (id) VALUES ({})", s.p(1)),
+            &[Value::Int(1)],
+        )
+        .await?;
+        let ins = format!(
+            "INSERT INTO {C} (id, u, pid, n) VALUES ({}, {}, {}, {})",
+            s.p(1),
+            s.p(2),
+            s.p(3),
+            s.p(4)
+        );
+        let row = |id, u, pid, n| [id, u, pid, n].map(Value::Int);
+        b.execute(&ins, &row(1, 1, 1, 0)).await?;
+        for (name, values) in [
+            (UNIQUE, row(2, 1, 1, 0)),
+            (FOREIGN, row(3, 3, 99, 0)),
+            (CHECK, row(4, 4, 1, -1)),
+        ] {
+            let e = match b.execute(&ins, &values).await {
+                Ok(_) => return wrong(format!("a row violating {name} was accepted")),
+                Err(e) => e,
+            };
+            let classified = match name {
+                UNIQUE => matches!(e, RelError::UniqueViolation { .. }),
+                FOREIGN => matches!(e, RelError::ForeignKeyViolation { .. }),
+                _ => matches!(e, RelError::CheckViolation { .. }),
+            };
+            if !classified {
+                return wrong(format!("violating {name} came back as {e:?}"));
+            }
+            match e.constraint() {
+                Some(got) if got == name => {}
+                Some(got) => return wrong(format!("violating {name} named {got}")),
+                None => {
+                    return Err(Failure::Backend(RelError::Unsupported(format!(
+                        "violating {name} reports no constraint name"
+                    ))));
+                }
+            }
+        }
+        Ok(())
+    }
+    .await;
+    drop_tables(b, &[C, P]).await?;
     result
 }
 

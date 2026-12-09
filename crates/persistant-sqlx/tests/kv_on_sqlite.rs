@@ -220,7 +220,8 @@ async fn the_relational_leaves_certify_on() {
             "rel.session_setting",
             "rel.json",
             "rel.array",
-            "rel.catalog"
+            "rel.catalog",
+            "rel.error.constraint_name"
         ],
         "{off:#?}"
     );

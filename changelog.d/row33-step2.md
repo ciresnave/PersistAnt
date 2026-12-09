@@ -9,3 +9,5 @@ kind: **BREAKING**: six relational capability leaves (two unique-index, one tran
 New: `persistant_relational::require_dialect(&backend, &Dialect::Postgres, &[16])` refuses a server of another dialect or an older version (`rel.dialect(d, min)`; MariaDB is not MySQL).
 
 New: `persistant_sqlx::native::certify_bulk_copy` decides the leaf `rel.bulk_copy` (`COPY FROM STDIN` and `COPY TO STDOUT` keep quotes, line breaks, NULL and the empty string; PostgreSQL only).
+
+**BREAKING:** relational capability leaf `rel.error.constraint_name` (a unique, a foreign-key and a check violation each report the declared constraint name): PostgreSQL only; missing on SQLite, MySQL and MariaDB, whose driver reports no name. `conformance::Leaf` has one more variant and `Leaf::ALL` is now `[Leaf; 22]`.
