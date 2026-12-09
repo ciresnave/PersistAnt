@@ -21,6 +21,8 @@
                                                                    `blob.durable` is recorded only for one
                                                                    that HELD in every cycle, with both
                                                                    controls passing in the same run
+    opendal-fs-create  atomic_write_dir + sync_directories(),      MEASURED, the same way; no matrix row
+                       create_exclusive in new subdirectories
 
   Each cycle uses a fresh database, so keys from an earlier cycle cannot satisfy a later check. The
   host learns of an acknowledgement when the line `acked N` arrives over SSH, so what it checks is
@@ -42,7 +44,7 @@ param(
     [string[]]$Backends = @('sqlite', 'postgres', 'mysql'),
     # blob.durable: the Linux machine_vm_blob binary, and which of its backends to cut. Empty = no blob step.
     [string]$BlobBinary = '',
-    [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic'),
+    [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create'),
     [int]$BlobCycles = 3,
     [int]$BlobControlCycles = 3,
     [int]$Cycles = 5,
@@ -159,7 +161,7 @@ function Wait-Database([string]$Backend) {
     throw "$Backend did not come up after the boot"
 }
 
-$BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic')
+$BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create')
 function Get-Tool([string]$Backend) { if ($Backend -in $BlobSet) { 'machine_vm_blob' } else { 'machine_vm' } }
 
 function Get-Spec([string]$Backend, [string]$Name) {
