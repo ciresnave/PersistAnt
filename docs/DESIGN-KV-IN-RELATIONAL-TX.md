@@ -127,5 +127,5 @@ through the trait. Run on SQLite; the server engines run it in CI.
 `RelationalTx`, so one value takes the program's SQL and its keys and has one `commit`. It is begun
 on the key-value store's own pool, which settles the same-instance question of 4.1 without a check
 at run time. Only a handle whose needs name `kv.in_relational_transaction` has it. Tested on SQLite,
-plain and bounded; **the server providers were compiled and linted, not run** through this method.
+plain and bounded, and on PostgreSQL 16 (`tests/registry_servers.rs`); **MySQL and MariaDB were compiled, not run** through this method.
 There is no blocking form.
