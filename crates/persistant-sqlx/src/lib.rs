@@ -11,7 +11,6 @@
 
 pub mod advisory;
 mod array;
-mod bounded;
 #[cfg(feature = "bridge")]
 mod bridge;
 mod decode;
@@ -24,7 +23,7 @@ mod options;
 mod sqlite;
 mod testdb;
 
-pub use bounded::{Bounded, BoundedTx, call_bound_from_env, parse_bound};
+pub use persistant_relational::{Bounded, BoundedTx, call_bound_from_env, parse_bound};
 #[cfg(feature = "bridge")]
 pub use bridge::{OnConn, OnPool};
 pub use migrate::{FromSqlxError, migrations_from_sqlx};

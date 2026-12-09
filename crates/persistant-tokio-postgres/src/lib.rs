@@ -25,6 +25,8 @@ mod tls;
 mod wire;
 
 pub use deadpool_postgres;
+/// A per-call timeout: `Bounded::new(backend, duration)`. It is the one `persistant-sqlx` offers.
+pub use persistant_relational::{Bounded, BoundedTx, call_bound_from_env, parse_bound};
 pub use tls::TlsPolicy;
 
 use deadpool_postgres::{

@@ -13,7 +13,7 @@ use persistant_relational::{
     ConnectionSecret, Isolation, RelError, RelationalBackend, RelationalTx, Value,
 };
 use persistant_sqlx::PgBackend;
-use persistant_tokio_postgres::{ConnectOptions, TlsPolicy, TokioPgBackend};
+use persistant_tokio_postgres::{Bounded, ConnectOptions, TlsPolicy, TokioPgBackend};
 
 /// The tests share one server and the conformance suites use fixed table names.
 static SERVER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -248,6 +248,28 @@ async fn every_key_value_leaf_comes_out_as_through_sqlx() {
         "{:?}",
         summary(&a)
     );
+}
+
+/// With a call timeout, a batch blocked on a row lock held by another session returns the timeout
+/// and leaves nothing applied.
+#[tokio::test]
+async fn a_bounded_backend_gives_the_bounded_call_leaf() {
+    let Some(url) = url() else { return };
+    let _serial = SERVER.lock().await;
+    let db = TokioPgBackend::connect(&url).await.unwrap();
+    let bound = std::time::Duration::from_millis(3000);
+    let kv = KvOnRelational::open(Bounded::new(db, bound)).await.unwrap();
+    let config = Config::new()
+        .with("dialect", "postgres")
+        .with("call_timeout_ms", "3000");
+    let rows = persistant_kv::conformance::certify_leaves(
+        &kv,
+        &config,
+        &Config::new(),
+        &[persistant_kv::conformance::Leaf::BoundedCall],
+    )
+    .await;
+    assert!(rows[0].row.enabled, "{}", rows[0].row.note);
 }
 
 /// The plain test server offers no TLS, so a connection that insists on it must fail there.

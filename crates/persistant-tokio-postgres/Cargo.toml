@@ -10,7 +10,7 @@ keywords = ["sql", "postgres", "tokio-postgres", "persistence"]
 categories = ["database"]
 
 [dependencies]
-persistant-relational = { workspace = true, features = ["pg-wire"] }
+persistant-relational = { workspace = true, features = ["pg-wire", "bounded"] }
 tokio = { version = "1.53.2", default-features = false, features = ["rt"] }
 tokio-postgres = "0.7.19"
 deadpool-postgres = "0.15.0"

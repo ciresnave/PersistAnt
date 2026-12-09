@@ -19,6 +19,8 @@ mod backend;
 mod bound;
 #[cfg(feature = "catalog")]
 pub mod catalog;
+#[cfg(feature = "bounded")]
+mod bounded;
 pub mod choose;
 pub mod conformance;
 pub mod contract;
@@ -42,6 +44,8 @@ mod traced;
 mod value;
 
 pub use backend::{Isolation, RelationalBackend, RelationalTx};
+#[cfg(feature = "bounded")]
+pub use bounded::{Bounded, BoundedTx, call_bound_from_env, parse_bound};
 pub use error::{RelError, ServerError};
 pub use fault::{Faulty, FaultyTx};
 pub use migrate::{MigrateError, MigrateReport, Migrates, Migration};
