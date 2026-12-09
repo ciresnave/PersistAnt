@@ -143,6 +143,9 @@ pub struct OpendalBlob {
     /// The mode of the files this driver creates on `fs` (see [`OpendalBlob::owner_only`] and
     /// [`OpendalBlob::executable`]).
     mode: FileMode,
+    /// Sync the key's directories before a change returns (see
+    /// [`OpendalBlob::sync_directories`]). Only ever set on Unix, on `fs` with a scratch directory.
+    sync_dirs: bool,
 }
 
 impl OpendalBlob {
@@ -156,6 +159,7 @@ impl OpendalBlob {
             fs: None,
             atomic_replace: true,
             mode: FileMode::default(),
+            sync_dirs: false,
         })
     }
 
@@ -189,6 +193,7 @@ impl OpendalBlob {
             }),
             atomic_replace: atomic_write_dir.is_some(),
             mode: FileMode::default(),
+            sync_dirs: false,
         })
     }
 
@@ -229,6 +234,38 @@ impl OpendalBlob {
             self.mode.executable = true;
         }
         self
+    }
+
+    /// On Unix, for an `fs` driver with a scratch directory: before `write`, `replace_atomic`,
+    /// `create_exclusive`, `append`, `delete` or a streamed write's `finish` returns, `fsync` every
+    /// directory from the key's own up to the root, so the change to the directory entry is not
+    /// left only in the operating system's cache. The root itself must already exist durably. If
+    /// that sync fails the error is returned although the change may be in place.
+    ///
+    /// **This is not a certified power-loss capability:** no matrix row records it and the declared
+    /// durability class is unchanged.
+    ///
+    /// **A no-op** on Windows (a directory cannot be synced this way), without a scratch directory
+    /// (the value is written in place) and on the memory service.
+    #[must_use]
+    pub fn sync_directories(mut self) -> Self {
+        if cfg!(unix) && self.fs.as_ref().is_some_and(|f| f.scratch.is_some()) {
+            self.sync_dirs = true;
+        }
+        self
+    }
+
+    /// Whether `write` and `replace_atomic` must stage the file here rather than in OpenDAL.
+    fn stages_by_hand(&self) -> bool {
+        (self.mode.by_hand() || self.sync_dirs) && self.atomic_replace && self.fs.is_some()
+    }
+
+    /// With [`OpendalBlob::sync_directories`], sync the directories above `key`; otherwise nothing.
+    async fn sync_key_dirs(&self, key: &str, op: &str) -> Result<(), BlobError> {
+        let Some(FsDirs { root, .. }) = self.fs.as_ref().filter(|_| self.sync_dirs) else {
+            return Ok(());
+        };
+        sync_dirs_up_to(root.clone(), key_path(root, key, op)?).await
     }
 
     /// For an `fs` driver with a file mode: create the key's file empty with it if it is not there,
@@ -272,7 +309,8 @@ impl OpendalBlob {
         }) = &self.fs
         {
             clean_staging(scratch);
-            return HandSink::open(root, scratch, key, self.mode).await;
+            let sync_root = self.sync_dirs.then(|| root.clone());
+            return HandSink::open(root, scratch, key, self.mode, sync_root).await;
         }
         let writer = self.op.writer(key).await.map_err(backend)?;
         Ok(Box::new(OpendalSink {
@@ -380,8 +418,9 @@ impl BlobBackend for OpendalBlob {
     }
 
     async fn write(&self, key: &str, bytes: Vec<u8>) -> Result<(), BlobError> {
-        if self.mode.by_hand() && self.atomic_replace && self.fs.is_some() {
-            // OpenDAL would rename a default-mode scratch file onto the key: stage it by hand.
+        if self.stages_by_hand() {
+            // OpenDAL would rename a default-mode scratch file onto the key, and would not sync
+            // the directory: stage it by hand.
             return self.write_staged(key, &bytes).await;
         }
         let created = self.precreate(key, "write")?;
@@ -395,7 +434,8 @@ impl BlobBackend for OpendalBlob {
     }
 
     async fn delete(&self, key: &str) -> Result<(), BlobError> {
-        self.op.delete(key).await.map_err(backend)
+        self.op.delete(key).await.map_err(backend)?;
+        self.sync_key_dirs(key, "delete").await
     }
 
     /// `fs` only: overwrite the file's bytes with zeros in place, sync, then unlink. The memory
@@ -426,7 +466,7 @@ impl BlobBackend for OpendalBlob {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(io("stat", e)),
         }
-        self.op.delete(key).await.map_err(backend)
+        self.delete(key).await
     }
 
     async fn stat(&self, key: &str) -> Result<Option<Entry>, BlobError> {
@@ -504,7 +544,11 @@ impl BlobBackend for OpendalBlob {
             scratch: Some(scratch),
         }) = &self.fs
         {
-            return create_by_hard_link(root, scratch, key, &bytes, self.mode).await;
+            let created = create_by_hard_link(root, scratch, key, &bytes, self.mode).await?;
+            // Also when the key was there already: its creator may not have synced yet, and the
+            // caller is about to rely on its being there.
+            self.sync_key_dirs(key, "create_exclusive").await?;
+            return Ok(created);
         }
         if self.mode.by_hand() && self.fs.is_some() {
             return self.create_in_place(key, &bytes);
@@ -525,7 +569,7 @@ impl BlobBackend for OpendalBlob {
                 "replace_atomic without atomic_write_dir writes in place".to_string(),
             ));
         }
-        if self.mode.by_hand() && self.fs.is_some() {
+        if self.stages_by_hand() {
             return self.write_staged(key, &bytes).await;
         }
         self.write_whole(key, bytes).await
@@ -575,7 +619,8 @@ impl BlobBackend for OpendalBlob {
         {
             let _ = std::fs::remove_file(p);
         }
-        r
+        r?;
+        self.sync_key_dirs(key, "append").await
     }
 }
 
@@ -654,6 +699,8 @@ struct HandSink {
     /// The staging file; `None` once it has been renamed or removed.
     staged: Option<PathBuf>,
     target: PathBuf,
+    /// The root, if the target's directories are synced after the rename.
+    sync_root: Option<PathBuf>,
 }
 
 impl HandSink {
@@ -662,6 +709,7 @@ impl HandSink {
         scratch: &Path,
         key: &str,
         mode: FileMode,
+        sync_root: Option<PathBuf>,
     ) -> Result<Box<dyn BlobSink>, BlobError> {
         let io = fs_error;
         let target = key_path(root, key, "write_stream")?;
@@ -693,6 +741,7 @@ impl HandSink {
             file: Some(tokio::fs::File::from_std(file)),
             staged: Some(staged),
             target,
+            sync_root,
         }))
     }
 
@@ -748,7 +797,10 @@ impl BlobSink for HandSink {
                 Ok(()) => {
                     self.staged = None;
                     self.file = None;
-                    Ok(())
+                    match self.sync_root.take() {
+                        Some(root) => sync_dirs_up_to(root, self.target.clone()).await,
+                        None => Ok(()),
+                    }
                 }
                 Err(e) => {
                     self.discard();
@@ -783,6 +835,27 @@ fn failpoint_pause_before_publish() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         std::thread::sleep(std::time::Duration::from_secs(120));
     }
+}
+
+/// `fsync` each directory above `path`, from its parent up to and including `root`. All of them,
+/// not only the parent: any may have just been made, by this call or a concurrent one. One that is
+/// not there (a delete of a key that never was) is passed over.
+async fn sync_dirs_up_to(root: PathBuf, path: PathBuf) -> Result<(), BlobError> {
+    tokio::task::spawn_blocking(move || {
+        for dir in path.ancestors().skip(1) {
+            if !dir.starts_with(&root) {
+                break;
+            }
+            match std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(fs_error("sync the key's directory", e)),
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| BlobError::Backend(format!("sync the key's directory: {e}")))?
 }
 
 /// `rename`, retried for a short while on `PermissionDenied`. On Windows a rename onto a key a
