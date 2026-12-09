@@ -177,7 +177,8 @@ mod tests {
     }
 
     /// The state a killed migrator leaves (claim, no done marker), made directly: the next run reports
-    /// the claim by name and does not run the step. A real killed-process test is not built.
+    /// the claim by name and does not run the step. The killed-process test is
+    /// `persistant-opendal/tests/ledger_killed.rs`.
     #[tokio::test]
     async fn a_claim_without_done_is_reported_by_name_not_rerun() {
         let b = MemoryBlob::new();

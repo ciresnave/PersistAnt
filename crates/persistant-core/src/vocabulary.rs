@@ -255,6 +255,14 @@ pub const SEED: &[(&str, &str)] = &[
         "a BEFORE UPDATE row trigger that raises an error stops the update it forbids, inside and outside a transaction, leaves the row unchanged, and lets a permitted update through",
     ),
     (
+        "rel.unique_index.partial",
+        "a unique index with a WHERE predicate refuses a duplicate among the rows the predicate selects, as a unique violation, and allows it among the other rows; absent where the engine has no partial index (MySQL, MariaDB)",
+    ),
+    (
+        "rel.unique_index.expression",
+        "a unique index on lower(trim(column)) refuses a value that differs only in case and surrounding spaces, as a unique violation; absent where the engine has no index on an expression (MariaDB)",
+    ),
+    (
         "rel.upsert_where",
         "INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE updates the existing row only when the condition holds, and inserts when the row is absent; absent where the dialect has no such clause (MySQL, MariaDB)",
     ),

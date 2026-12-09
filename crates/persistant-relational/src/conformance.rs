@@ -25,6 +25,11 @@
 //!   (probed with `SKIP LOCKED`, which skips it) until the transaction ends. SQLite has no row locks, so it is off there.
 //! - `rel.trigger`: a `BEFORE UPDATE` row trigger that rejects a decrease stops that update, inside and outside a
 //!   transaction, leaves the row as it was, and lets an increase through.
+//! - `rel.unique_index.partial`: a unique index with a `WHERE` predicate refuses a duplicate among the rows the
+//!   predicate selects, as [`RelError::UniqueViolation`], and allows it among the rows it does not. MySQL and MariaDB
+//!   have no partial index, so it is off there.
+//! - `rel.unique_index.expression`: a unique index on `lower(trim(name))` refuses a name that differs only in case
+//!   and surrounding spaces, as [`RelError::UniqueViolation`]. MariaDB has no index on an expression, so it is off there.
 //! - `rel.upsert_where`: `INSERT .. ON CONFLICT (..) DO UPDATE .. WHERE ..` (MySQL: `ON DUPLICATE KEY UPDATE n = IF(cond, new, n)`) updates only when the condition holds.
 //!   MySQL and MariaDB have no such clause, so it is off there.
 //! - `rel.savepoint`: inside a transaction, `ROLLBACK TO` a savepoint undoes the work after it and keeps the work before it.
@@ -34,7 +39,7 @@
 //! the target at all (a failure to create it is "missing", not "wrong"). The **known-bad** controls are
 //! real: a [`Defect`] wrapper that makes the same target misbehave in one way (no transactions, lossy
 //! bytes, unclassified errors), and, for the two constraint leaves, the same test run against a schema
-//! created *without* the constraint (for `rel.trigger`: without the trigger), which must be caught accepting the bad row.
+//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index), which must be caught accepting the bad row.
 //!
 //! Statements are written per dialect (this is a probe of the dialect itself, not of translation).
 //! Booleans are left out of `rel.values`: how a driver returns one (`BOOL`, `TINYINT(1)`, `0/1`) is a
@@ -78,11 +83,15 @@ pub enum Leaf {
     UpsertWhere,
     /// `rel.trigger`
     Trigger,
+    /// `rel.unique_index.partial`
+    PartialUniqueIndex,
+    /// `rel.unique_index.expression`
+    ExpressionUniqueIndex,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 15] = [
+    pub const ALL: [Leaf; 17] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -98,6 +107,8 @@ impl Leaf {
         Leaf::AdvisoryLock,
         Leaf::UpsertWhere,
         Leaf::Trigger,
+        Leaf::PartialUniqueIndex,
+        Leaf::ExpressionUniqueIndex,
     ];
 
     /// The capability id.
@@ -118,6 +129,8 @@ impl Leaf {
             Leaf::AdvisoryLock => "rel.advisory_lock",
             Leaf::UpsertWhere => "rel.upsert_where",
             Leaf::Trigger => "rel.trigger",
+            Leaf::PartialUniqueIndex => "rel.unique_index.partial",
+            Leaf::ExpressionUniqueIndex => "rel.unique_index.expression",
         }
     }
 
@@ -134,7 +147,12 @@ impl Leaf {
             | Leaf::AdvisoryLock => &[Defect::NoTransactions],
             Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
             Leaf::UniqueClassified => &[Defect::UnclassifiedErrors],
-            Leaf::ForeignKey | Leaf::CheckConstraint | Leaf::UpsertWhere | Leaf::Trigger => &[],
+            Leaf::ForeignKey
+            | Leaf::CheckConstraint
+            | Leaf::UpsertWhere
+            | Leaf::Trigger
+            | Leaf::PartialUniqueIndex
+            | Leaf::ExpressionUniqueIndex => &[],
         }
     }
 
@@ -142,7 +160,12 @@ impl Leaf {
     fn has_unconstrained_control(self) -> bool {
         matches!(
             self,
-            Leaf::ForeignKey | Leaf::CheckConstraint | Leaf::UpsertWhere | Leaf::Trigger
+            Leaf::ForeignKey
+                | Leaf::CheckConstraint
+                | Leaf::UpsertWhere
+                | Leaf::Trigger
+                | Leaf::PartialUniqueIndex
+                | Leaf::ExpressionUniqueIndex
         )
     }
 }
@@ -419,6 +442,8 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::AdvisoryLock => advisory_lock(b, &s).await,
         Leaf::UpsertWhere => upsert_where(b, &s, constrained).await,
         Leaf::Trigger => trigger(b, &s, constrained).await,
+        Leaf::PartialUniqueIndex => partial_unique_index(b, &s, constrained).await,
+        Leaf::ExpressionUniqueIndex => expression_unique_index(b, &s, constrained).await,
     }
 }
 
@@ -1172,6 +1197,111 @@ async fn unique<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
             other => wrong(format!(
                 "a duplicate key in a transaction came back as {other:?}"
             )),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.unique_index.partial`: `code` is unique only among the rows with `live = 1`.
+async fn partial_unique_index<R: RelationalBackend>(
+    b: &R,
+    s: &Sql,
+    constrained: bool,
+) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_partial_index";
+    if matches!(s.0, Dialect::MySql | Dialect::MariaDb) {
+        return Err(Failure::Backend(RelError::Unsupported(
+            "MySQL and MariaDB have no index with a WHERE predicate".to_string(),
+        )));
+    }
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, code BIGINT NOT NULL, live BIGINT NOT NULL){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        if constrained {
+            b.execute(
+                &format!("CREATE UNIQUE INDEX {T}_code ON {T} (code) WHERE live = 1"),
+                &[],
+            )
+            .await?;
+        }
+        let ins = format!(
+            "INSERT INTO {T} (id, code, live) VALUES ({}, {}, {})",
+            s.p(1),
+            s.p(2),
+            s.p(3)
+        );
+        let row = |id, live| [Value::Int(id), Value::Int(7), Value::Int(live)];
+        // Rows outside the predicate may repeat, beside each other and beside one inside it.
+        for (id, live) in [(1, 0), (2, 0), (3, 1)] {
+            match b.execute(&ins, &row(id, live)).await {
+                Ok(_) => {}
+                Err(RelError::UniqueViolation { .. }) => {
+                    return wrong("a duplicate outside the index predicate was refused");
+                }
+                Err(e) => return Err(Failure::Backend(e)),
+            }
+        }
+        match b.execute(&ins, &row(4, 1)).await {
+            Err(RelError::UniqueViolation { .. }) => Ok(()),
+            Err(e) => Err(Failure::Backend(e)),
+            Ok(_) => wrong("a duplicate inside the index predicate was accepted"),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.unique_index.expression`: `name` is unique after `lower(trim(..))`.
+async fn expression_unique_index<R: RelationalBackend>(
+    b: &R,
+    s: &Sql,
+    constrained: bool,
+) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_expr_index";
+    if matches!(s.0, Dialect::MariaDb) {
+        return Err(Failure::Backend(RelError::Unsupported(
+            "MariaDB has no index on an expression".to_string(),
+        )));
+    }
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, name {} NOT NULL){}",
+            s.pk("id"),
+            s.ty(Ty::Text),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        if constrained {
+            // MySQL wants a functional key part in its own parentheses; the others accept them.
+            b.execute(
+                &format!("CREATE UNIQUE INDEX {T}_name ON {T} ((lower(trim(name))))"),
+                &[],
+            )
+            .await?;
+        }
+        let ins = format!("INSERT INTO {T} (id, name) VALUES ({}, {})", s.p(1), s.p(2));
+        let row = |id, name: &str| [Value::Int(id), Value::Text(name.to_string())];
+        b.execute(&ins, &row(1, "Ada")).await?;
+        b.execute(&ins, &row(2, "Grace")).await?;
+        match b.execute(&ins, &row(3, "  aDA ")).await {
+            Err(RelError::UniqueViolation { .. }) => Ok(()),
+            Err(e) => Err(Failure::Backend(e)),
+            Ok(_) => wrong("a name equal after lower(trim(..)) was accepted"),
         }
     }
     .await;
