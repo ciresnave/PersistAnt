@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! PersistAnt's vocabulary and verification model. No I/O except [`owner_only`] (owner-only files) and [`atomic_file`] (atomic replace); the one dependency is `capant`, which reads and writes the matrix file (and `windows-sys` on Windows).
+//! PersistAnt's vocabulary and verification model. No I/O except [`owner_only`] (owner-only files), [`atomic_file`] (atomic replace) and [`Secret::resolve`] (reads an environment variable or a file); the one dependency is `capant`, which reads and writes the matrix file (and `windows-sys` on Windows).
 //!
 //! A **capability** is a boolean for one `(backend, version, config)`; it is off until an automated
 //! test passed (`docs/DESIGN-KINDS.md` §2.1). This crate holds the pieces every kind shares:
@@ -23,6 +23,7 @@ mod matrix;
 pub mod owner_only;
 pub mod provider;
 mod row;
+mod secret;
 pub mod telemetry;
 mod verdict;
 pub mod vocabulary;
@@ -31,6 +32,7 @@ pub use config::{Config, ConfigError};
 pub use id::{CapabilityId, IdError};
 pub use matrix::{Lookup, Matrix, capant_provider};
 pub use row::{ParseError, Reason, Row};
+pub use secret::{Redacted, Secret, SecretError, SecretSource};
 pub use verdict::{Controls, ControlsNotRun, Verdict};
 
 /// The crate version, as declared in the workspace manifest.

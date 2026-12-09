@@ -396,7 +396,7 @@ impl RelationalBackend for SqliteBackend {
                 .await
                 .map(|r| r.rows_affected())
                 .map_err(classify)?;
-            Ok(n)
+            Ok::<u64, RelError>(n)
         }
         .await;
         let restore = sqlx::query(AssertSqlSafe(format!("PRAGMA secure_delete = {before}")))

@@ -34,7 +34,6 @@ pub mod pg_wire;
 mod require;
 #[cfg(feature = "sql")]
 pub mod row;
-mod secret;
 pub mod speed;
 #[cfg(feature = "sql")]
 mod sql_ext;
@@ -49,8 +48,10 @@ pub use bounded::{Bounded, BoundedTx, call_bound_from_env, parse_bound};
 pub use error::{RelError, ServerError};
 pub use fault::{Faulty, FaultyTx};
 pub use migrate::{MigrateError, MigrateReport, Migrates, Migration};
+/// The handle itself lives in `persistant-core`, so that every kind of store takes the same one;
+/// `ConnectionSecret` is its name here.
+pub use persistant_core::{Redacted, Secret as ConnectionSecret, SecretError, SecretSource};
 pub use require::require_dialect;
-pub use secret::{ConnectionSecret, Redacted, SecretSource};
 pub use sweep::{SweepError, SweepReport, sweep};
 #[cfg(feature = "tracing")]
 pub use traced::{Traced, TracedTx};

@@ -226,3 +226,10 @@ impl fmt::Display for RelError {
 }
 
 impl std::error::Error for RelError {}
+
+/// A secret that could not be resolved is [`RelError::Backend`].
+impl From<persistant_core::SecretError> for RelError {
+    fn from(e: persistant_core::SecretError) -> Self {
+        RelError::Backend(e.to_string())
+    }
+}

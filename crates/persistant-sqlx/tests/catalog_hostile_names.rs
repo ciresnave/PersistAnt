@@ -12,6 +12,10 @@ const HOSTILE: &str = "a\" ); DROP TABLE victim; --";
 #[tokio::test]
 async fn a_table_and_an_index_named_like_sql_are_read_as_names() {
     let path = std::env::temp_dir().join(format!("persistant-hostile-{}.db", std::process::id()));
+    // A run that failed leaves its file behind, and a later process can get the same id.
+    for ext in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+    }
     let db = persistant_sqlx::SqliteBackend::open(&path).await.unwrap();
     let q = |n: &str| format!("\"{}\"", n.replace('"', "\"\""));
     for sql in [
