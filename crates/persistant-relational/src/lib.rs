@@ -26,6 +26,7 @@ mod error;
 mod fault;
 mod migrate;
 pub mod migrate_conformance;
+mod require;
 #[cfg(feature = "sql")]
 pub mod row;
 mod secret;
@@ -41,6 +42,7 @@ pub use backend::{Isolation, RelationalBackend, RelationalTx};
 pub use error::{RelError, ServerError};
 pub use fault::{Faulty, FaultyTx};
 pub use migrate::{MigrateError, MigrateReport, Migrates, Migration};
+pub use require::require_dialect;
 pub use secret::{ConnectionSecret, Redacted, SecretSource};
 pub use sweep::{SweepError, SweepReport, sweep};
 #[cfg(feature = "tracing")]
