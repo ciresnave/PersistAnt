@@ -66,14 +66,14 @@ read 2026-10-17. Ruling it cites (board 196, relayed by the PM): all projects ad
 | Load Humboldt's 36 `migrations/*.sql` | Built | **C3, built (0.8.x):** `migrations_from_sqlx` and the directory loader of `persistant-migrate`, so a consumer does not copy files into code |
 | Row expiry sweep over its own tables | `kv.purge_expired` sweeps the kv table only | **C4, built (0.7.13):** `persistant_relational::sweep(db, table, column, cutoff, batch, max_batches)`; the consumer owns the retention policy (PM, 2026-10-17) |
 | 399 `sqlx::query!` calls, 29 transactions | `PgBackend::pool()` hands back the concrete `PgPool`; the relational trait is deliberately small | **Board 230, ruled option 3 (CireSnave 2026-10-22): the sqlx bridge**, see the section below. Typed queries keep sqlx's own check |
-| Encrypted dump, per-table digest, restore check | Not built, no consumer outside Humboldt measured | **C5, only if a second consumer wants it** |
+| Encrypted dump, per-table digest, restore check | Built, PostgreSQL only: `persistant_sqlx::dump`, feature `dump` | **C5, built (assigned by pm-ants 2026-12-09):** `dump`, `restore`, `check`, `table_digests` (`docs/DESIGN-DUMP.md`) |
 
 Open (CireSnave, via the PM): what "adopt" means for a project whose value is compile-time-checked SQL. Reading A (wrap
 the pool, take migrations and expiry) needs C1-C4 only. Reading B (queries through the trait) removes the
 compile-time check and is not offered. Recommendation: A. C4 also needs the owner of retention policy named: PersistAnt
 provides the mechanism, the consumer names tables and ages.
 
-C1 to C4 are built (above). Reading A is what Humboldt takes; C5 stays "only if a second consumer wants it".
+C1 to C5 are built (above). Reading A is what Humboldt takes.
 
 ## Migration CLI (queued by the PM 2026-10-17; first cut built, 0.8.2)
 
