@@ -23,7 +23,7 @@ crc = "3.4.0"
 
 [dev-dependencies]
 persistant-core = { workspace = true }
-persistant-kv = { workspace = true }
+persistant-kv = { workspace = true, features = ["text-index"] }
 # The differential tests: both PostgreSQL drivers read the same server and must agree.
 persistant-sqlx = { workspace = true }
 tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "time", "sync"] }

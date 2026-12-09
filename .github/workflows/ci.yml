@@ -207,6 +207,20 @@ jobs:
       - name: Compare with the checked-in file
         run: diff -u matrix/sqlx-postgres.tsv generated/sqlx-postgres.tsv
 
+      # No checked-in file to compare with yet: the first one is this artifact, unedited.
+      - name: Generate the tokio-postgres matrix rows
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p generated
+          cargo run --locked -q -p persistant-tokio-postgres --example matrix_tokio_postgres > generated/tokio-postgres.tsv
+
+      - name: Upload the tokio-postgres matrix rows
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: matrix-tokio-postgres
+          path: generated/tokio-postgres.tsv
+
   sqlite:
     name: SQLite (bundled library, no server)
     runs-on: ubuntu-latest
