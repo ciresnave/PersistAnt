@@ -572,9 +572,11 @@ jobs:
           - server: redis
             image: redis:8@sha256:388ac71aef2483ab383a2efe3dfc8bbb1f746339e5239382969b35070b73d00b
             cli: redis-cli
+            daemon: redis-server
           - server: valkey
             image: valkey/valkey:8@sha256:d7fbb828d41b0d6859be1f33d53f65b5f7c3f07a4052e6b83b3b3664d2f147cd
             cli: valkey-cli
+            daemon: valkey-server
     services:
       server:
         image: ${{ matrix.image }}
@@ -594,7 +596,14 @@ jobs:
         uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
         with:
           toolchain: stable
+      - name: Start a server that speaks only TLS
+        run: bash .github/scripts/redis-tls.sh persistant-test-tls 6380 "$RUNNER_TEMP/ca.pem" '${{ matrix.image }}' ${{ matrix.daemon }} ${{ matrix.cli }}
+      # Includes the TLS test and the test that kills a server of its own.
       - name: Test
+        env:
+          PERSISTANT_TEST_REDIS_TLS_URL: rediss://127.0.0.1:6380
+          PERSISTANT_TEST_REDIS_TLS_CA: ${{ runner.temp }}/ca.pem
+          PERSISTANT_TEST_REDIS_IMAGE: ${{ matrix.image }}
         run: cargo test -p persistant-redis
       - name: Generate the matrix rows
         run: |

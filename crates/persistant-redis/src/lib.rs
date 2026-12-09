@@ -23,10 +23,14 @@
 //! - **One server (or a primary with replicas), not Redis Cluster:** the scripts touch keys they
 //!   work out themselves.
 //! - **Redis or Valkey 7 or later.**
+//! - For a `rediss://` URL, if the program has installed no rustls `CryptoProvider`, this crate
+//!   installs `ring` for the whole process. A program that wants another installs it first.
 //! - A server that may evict keys when memory is full is refused at open: it would drop
 //!   acknowledged writes without an error.
-//! - **Nothing here claims the data survives a crash of the server.** That depends on the server's
-//!   `appendonly` and `appendfsync` settings and has not been tested.
+//! - **What survives a server crash is the server's setting, not this crate's.** With
+//!   `appendonly yes`, acknowledged writes survived the server process being killed
+//!   (`appendfsync` `always` and `everysec`); with no persistence they were all lost
+//!   (`tests/durability.rs`). A power cut or an operating system crash has not been tested.
 //! - [`KvBackend::count`] and a scan with a very large limit run as one script, which holds the
 //!   server for as long as they take.
 //! - No `delete_erased` and no per-call bound (`kv.bounded_call`): Redis may still run a command
@@ -46,6 +50,7 @@ pub struct RedisOptions {
     namespace: String,
     allow_plaintext: bool,
     response_timeout: Duration,
+    root_certificate: Option<Vec<u8>>,
 }
 
 impl Default for RedisOptions {
@@ -54,6 +59,7 @@ impl Default for RedisOptions {
             namespace: "persistant:".to_string(),
             allow_plaintext: false,
             response_timeout: Duration::from_secs(30),
+            root_certificate: None,
         }
     }
 }
@@ -75,6 +81,14 @@ impl RedisOptions {
     /// server's certificate. Without this, only `rediss://` and Unix sockets open.
     pub fn allow_plaintext(mut self) -> Self {
         self.allow_plaintext = true;
+        self
+    }
+
+    /// Trust the CA certificates in `pem` for a `rediss://` URL **instead of** the public ones:
+    /// for a server whose certificate a private CA signed. Opening a URL that is not
+    /// `rediss://` with this set fails.
+    pub fn root_certificate(mut self, pem: impl Into<Vec<u8>>) -> Self {
+        self.root_certificate = Some(pem.into());
         self
     }
 
@@ -115,6 +129,18 @@ fn is_protected(addr: &ConnectionAddr) -> bool {
         ConnectionAddr::TcpTls { insecure, .. } => !insecure,
         ConnectionAddr::Unix(_) => true,
         _ => false,
+    }
+}
+
+/// `redis` asks rustls for the process's default crypto provider and panics if there is none to
+/// pick. If the program has not installed one, install `ring`.
+fn use_a_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // `ring`, as every TLS connection in this workspace uses.
+        #[expect(deprecated, reason = "ring is the provider the whole workspace uses")]
+        let provider = rustls::crypto::ring::default_provider();
+        // An error means another thread installed one first, which serves as well.
+        let _ = provider.install_default();
     }
 }
 
@@ -325,7 +351,20 @@ impl RedisKv {
                     .to_string(),
             ));
         }
-        let client = redis::Client::open(info).map_err(backend_error)?;
+        if matches!(info.addr(), ConnectionAddr::TcpTls { .. }) {
+            use_a_crypto_provider();
+        }
+        let client = match options.root_certificate {
+            None => redis::Client::open(info),
+            Some(pem) => redis::Client::build_with_tls(
+                info,
+                redis::TlsCertificates {
+                    client_tls: None,
+                    root_cert: Some(pem),
+                },
+            ),
+        }
+        .map_err(backend_error)?;
         let config = ConnectionManagerConfig::new()
             .set_response_timeout(Some(options.response_timeout))
             .set_number_of_retries(2);

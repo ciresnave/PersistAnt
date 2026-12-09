@@ -1255,6 +1255,7 @@ dependencies = [
  "persistant-core",
  "persistant-kv",
  "redis",
+ "rustls",
  "tokio",
 ]
 
