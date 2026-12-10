@@ -30,9 +30,9 @@ const call = async (work) => {
 export async function openKv(backend, { needs, durability, path, url, urlEnv }) {
   const kv = await call(() => native.openKv(backend, needs, durability, path, url, urlEnv));
   return {
-    get: (key) => call(() => kv.get(key)),
-    put: (key, value, ttlMs) => call(() => kv.put(key, value, ttlMs)),
-    delete: (key) => call(() => kv.delete(key)),
+    get: (key) => call(() => native.kvGet(kv, key)),
+    put: (key, value, ttlMs) => call(() => native.kvPut(kv, key, value, ttlMs)),
+    delete: (key) => call(() => native.kvDelete(kv, key)),
   };
 }
 

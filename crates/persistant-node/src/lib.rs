@@ -104,34 +104,33 @@ pub struct Kv {
     inner: AnyKv,
 }
 
+// Free functions, not `#[napi] impl` methods: napi requires methods to be `pub`, and CodeRipper's
+// dead-code rule (MOD-011) narrows `pub` and then cannot build the crate.
 #[napi]
-impl Kv {
-    #[napi]
-    pub async fn get(&self, key: String) -> napi::Result<Option<Buffer>> {
-        guard(async {
-            let value = self.inner.get(&key).await.map_err(kv_error)?;
-            Ok(value.map(Buffer::from))
-        })
-        .await
-    }
+pub async fn kv_get(kv: &Kv, key: String) -> napi::Result<Option<Buffer>> {
+    guard(async {
+        let value = kv.inner.get(&key).await.map_err(kv_error)?;
+        Ok(value.map(Buffer::from))
+    })
+    .await
+}
 
-    #[napi]
-    pub async fn put(&self, key: String, value: Buffer, ttl_ms: Option<i64>) -> napi::Result<()> {
-        let value = value.to_vec();
-        guard(async {
-            let ttl = ttl_ms
-                .map(|ms| u64::try_from(ms).map_err(|_| invalid("ttlMs is negative")))
-                .transpose()?
-                .map(Duration::from_millis);
-            self.inner.put(&key, value, ttl).await.map_err(kv_error)
-        })
-        .await
-    }
+#[napi]
+pub async fn kv_put(kv: &Kv, key: String, value: Buffer, ttl_ms: Option<i64>) -> napi::Result<()> {
+    let value = value.to_vec();
+    guard(async {
+        let ttl = ttl_ms
+            .map(|ms| u64::try_from(ms).map_err(|_| invalid("ttlMs is negative")))
+            .transpose()?
+            .map(Duration::from_millis);
+        kv.inner.put(&key, value, ttl).await.map_err(kv_error)
+    })
+    .await
+}
 
-    #[napi]
-    pub async fn delete(&self, key: String) -> napi::Result<()> {
-        guard(async { self.inner.delete(&key).await.map_err(kv_error) }).await
-    }
+#[napi]
+pub async fn kv_delete(kv: &Kv, key: String) -> napi::Result<()> {
+    guard(async { kv.inner.delete(&key).await.map_err(kv_error) }).await
 }
 
 /// `open_named` for the key-value kind. `needs` and `durability` have no default: the caller states
