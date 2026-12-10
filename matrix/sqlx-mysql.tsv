@@ -49,6 +49,8 @@ capability	rel.json	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=r
 capability	rel.array	mysql	8.4.11	dialect=mysql	no	missing	arch=x86_64;os=linux;probe=rel::rel.array	database does not support: mysql has no array column type
 capability	rel.catalog	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.catalog	
 capability	rel.error.constraint_name	mysql	8.4.11	dialect=mysql	no	missing	arch=x86_64;os=linux;probe=rel::rel.error.constraint_name	database does not support: violating persistant_cname_unique reports no constraint name
+capability	rel.error.not_null	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.error.not_null	
+capability	rel.error.unavailable	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.error.unavailable	
 capability	rel.migrate.apply	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
 capability	rel.migrate.checksum	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.checksum	
 capability	rel.migrate.newer	mysql	8.4.11	dialect=mysql	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.newer	

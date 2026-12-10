@@ -207,7 +207,7 @@ jobs:
       - name: Compare with the checked-in file
         run: diff -u matrix/sqlx-postgres.tsv generated/sqlx-postgres.tsv
 
-      # No checked-in file to compare with yet: the first one is this artifact, unedited.
+      # `matrix/tokio-postgres.tsv` is this artifact, unedited.
       - name: Generate the tokio-postgres matrix rows
         if: ${{ !cancelled() }}
         run: |
@@ -220,6 +220,10 @@ jobs:
         with:
           name: matrix-tokio-postgres
           path: generated/tokio-postgres.tsv
+
+      - name: Compare the tokio-postgres rows with the checked-in file
+        if: ${{ !cancelled() }}
+        run: diff -u matrix/tokio-postgres.tsv generated/tokio-postgres.tsv
 
   sqlite:
     name: SQLite (bundled library, no server)

@@ -49,6 +49,8 @@ capability	rel.json	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;pr
 capability	rel.array	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.array	
 capability	rel.catalog	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.catalog	
 capability	rel.error.constraint_name	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.error.constraint_name	
+capability	rel.error.not_null	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.error.not_null	
+capability	rel.error.unavailable	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.error.unavailable	
 capability	rel.bulk_copy	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.bulk_copy	
 capability	rel.migrate.apply	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
 capability	rel.migrate.checksum	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.checksum	

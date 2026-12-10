@@ -49,6 +49,8 @@ capability	rel.json	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;pr
 capability	rel.array	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.array	database does not support: mariadb has no array column type
 capability	rel.catalog	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.catalog	
 capability	rel.error.constraint_name	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.error.constraint_name	database does not support: violating persistant_cname_unique reports no constraint name
+capability	rel.error.not_null	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.error.not_null	
+capability	rel.error.unavailable	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.error.unavailable	
 capability	rel.migrate.apply	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
 capability	rel.migrate.checksum	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.checksum	
 capability	rel.migrate.newer	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.newer	
