@@ -15,7 +15,7 @@ test = false
 doctest = false
 
 [dependencies]
-persistant = { version = "0.24.0", path = "../..", features = ["registry", "registry-sqlite"] }
+persistant = { path = "../..",features = ["registry", "registry-sqlite"] }
 # `extension-module`: do not link libpython; the interpreter that loads the module has the symbols.
 pyo3 = { version = "0.30.1", features = ["abi3-py310", "extension-module"] }
 tokio = { version = "1.53.2", features = ["rt-multi-thread"] }
