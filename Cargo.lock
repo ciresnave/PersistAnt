@@ -1131,7 +1131,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-node"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "futures-util",
  "napi",
