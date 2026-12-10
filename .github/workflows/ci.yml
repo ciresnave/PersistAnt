@@ -547,6 +547,21 @@ jobs:
         working-directory: crates/persistant-node
         run: npm test
 
+  python:
+    name: Python binding (key-value)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+      - name: Build the extension and run its tests
+        working-directory: crates/persistant-python
+        run: |
+          python3 build.py
+          python3 -m unittest discover -s tests -t . -v
+
   deny:
     name: cargo deny (advisories, licences, bans, sources)
     runs-on: ubuntu-latest

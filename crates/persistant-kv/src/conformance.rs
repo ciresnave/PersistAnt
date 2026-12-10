@@ -45,6 +45,9 @@ pub enum Leaf {
     PutIfAbsent,
     /// `kv.prefix_list`
     PrefixList,
+    /// `kv.prefix_list.exactly_once`: `kv.prefix_list`, and no key comes back twice, also when keys
+    /// are written between pages
+    PrefixListExactlyOnce,
     /// `kv.ordered_scan`
     OrderedScan,
     /// `kv.compare_and_swap`, by sampled concurrency
@@ -93,13 +96,14 @@ pub enum Leaf {
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 24] = [
+    pub const ALL: [Leaf; 25] = [
         Leaf::Get,
         Leaf::Put,
         Leaf::Delete,
         Leaf::Ttl,
         Leaf::PutIfAbsent,
         Leaf::PrefixList,
+        Leaf::PrefixListExactlyOnce,
         Leaf::OrderedScan,
         Leaf::CompareAndSwap,
         Leaf::CompareAndDelete,
@@ -129,6 +133,7 @@ impl Leaf {
             Leaf::Ttl => "kv.ttl",
             Leaf::PutIfAbsent => "kv.put_if_absent",
             Leaf::PrefixList => "kv.prefix_list",
+            Leaf::PrefixListExactlyOnce => "kv.prefix_list.exactly_once",
             Leaf::OrderedScan => "kv.ordered_scan",
             Leaf::CompareAndSwap => "kv.compare_and_swap",
             Leaf::CompareAndDelete => "kv.compare_and_delete",
@@ -183,6 +188,7 @@ impl Leaf {
             | Leaf::Lease
             | Leaf::LockFencing
             | Leaf::PrefixList
+            | Leaf::PrefixListExactlyOnce
             | Leaf::Count
             | Leaf::ScanValues => true,
             Leaf::Get
@@ -212,6 +218,12 @@ impl Leaf {
             Leaf::Ttl => &[Defect::TtlIgnored, Defect::ListShowsExpired],
             Leaf::PutIfAbsent => &[Defect::PutIfAbsentNotExclusive],
             Leaf::PrefixList => &[
+                Defect::ListPrefixIsPattern,
+                Defect::ListIgnoresPaging,
+                Defect::ListShowsExpired,
+            ],
+            Leaf::PrefixListExactlyOnce => &[
+                Defect::ListCursorIsInclusive,
                 Defect::ListPrefixIsPattern,
                 Defect::ListIgnoresPaging,
                 Defect::ListShowsExpired,
@@ -303,6 +315,7 @@ async fn run_once<K: KvBackend>(leaf: Leaf, b: &K) -> Result<(), Failure> {
         Leaf::Ttl => ttl(b, &base).await,
         Leaf::PutIfAbsent => put_if_absent(b, &base).await,
         Leaf::PrefixList => prefix_list(b, &base).await,
+        Leaf::PrefixListExactlyOnce => prefix_list_exactly_once(b, &base).await,
         Leaf::OrderedScan => ordered_scan(b, &base).await,
         Leaf::CompareAndSwap => compare_and_swap(b, &base).await,
         Leaf::CompareAndDelete => compare_and_delete(b, &base).await,
@@ -565,6 +578,49 @@ async fn prefix_list<K: KvBackend>(b: &K, base: &str) -> Result<(), Failure> {
         return wrong("a live key is missing next to an expired one");
     }
     Ok(())
+}
+
+async fn prefix_list_exactly_once<K: KvBackend>(b: &K, base: &str) -> Result<(), Failure> {
+    prefix_list(b, base).await?;
+    const LIMIT: usize = 2;
+    let prefix = format!("{base}once/");
+    let present: Vec<String> = (0..9).map(|i| format!("{prefix}k{i}")).collect();
+    for k in &present {
+        b.put(k, b"0".to_vec(), None).await?;
+    }
+
+    // Between pages: a new key that sorts before every other (it moves an offset-based cursor
+    // back), and an overwrite of a key already returned (it moves a write-ordered one).
+    let mut seen = BTreeSet::new();
+    let mut after: Option<String> = None;
+    for page in 0..100 {
+        let p = b.prefix_list(&prefix, after.as_deref(), LIMIT).await?;
+        if p.keys.len() > LIMIT {
+            return wrong(format!(
+                "a page of limit {LIMIT} held {} keys",
+                p.keys.len()
+            ));
+        }
+        let first = p.keys.first().cloned();
+        for k in p.keys {
+            if !seen.insert(k.clone()) {
+                return wrong(format!("{k} was listed twice"));
+            }
+        }
+        let Some(next) = p.next else {
+            return match present.iter().find(|k| !seen.contains(*k)) {
+                Some(k) => wrong(format!("{k} was present throughout and was not listed")),
+                None => Ok(()),
+            };
+        };
+        after = Some(next);
+        b.put(&format!("{prefix}!new{page:03}"), b"1".to_vec(), None)
+            .await?;
+        if let Some(k) = first {
+            b.put(&k, b"2".to_vec(), None).await?;
+        }
+    }
+    wrong("paging did not terminate in 100 pages")
 }
 
 async fn ordered_scan<K: KvBackend>(b: &K, base: &str) -> Result<(), Failure> {

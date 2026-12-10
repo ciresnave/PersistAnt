@@ -25,6 +25,20 @@
 //!   (probed with `SKIP LOCKED`, which skips it) until the transaction ends. SQLite has no row locks, so it is off there.
 //! - `rel.trigger`: a `BEFORE UPDATE` row trigger that rejects a decrease stops that update, inside and outside a
 //!   transaction, leaves the row as it was, and lets an increase through.
+//! - `rel.unique_index.partial`: a unique index with a `WHERE` predicate refuses a duplicate among the rows the
+//!   predicate selects, as [`RelError::UniqueViolation`], and allows it among the rows it does not. MySQL and MariaDB
+//!   have no partial index, so it is off there.
+//! - `rel.unique_index.expression`: a unique index on `lower(trim(name))` refuses a name that differs only in case
+//!   and surrounding spaces, as [`RelError::UniqueViolation`]. MariaDB has no index on an expression, so it is off there.
+//! - `rel.session_setting`: `set_config(name, value, true)` inside a transaction is what a trigger reads there, is
+//!   not seen by another connection, and is gone after commit and after rollback. PostgreSQL only.
+//! - `rel.json`: a `JSONB` (MySQL, MariaDB: `JSON`) column refuses text that is not JSON and can be filtered by a
+//!   field of the document. SQLite has no JSON column type, so it is off there.
+//! - `rel.array`: a `TEXT[]` column refuses text that is not an array and can be filtered by one whole element
+//!   (an element containing a comma stays one element). PostgreSQL only.
+//! - `rel.catalog`: `pg_trigger` and `pg_proc` (MySQL, MariaDB: `information_schema`) list a trigger and a
+//!   stored function by name after they are created and not after they are dropped. SQLite has no stored
+//!   functions, so it is off there.
 //! - `rel.upsert_where`: `INSERT .. ON CONFLICT (..) DO UPDATE .. WHERE ..` (MySQL: `ON DUPLICATE KEY UPDATE n = IF(cond, new, n)`) updates only when the condition holds.
 //!   MySQL and MariaDB have no such clause, so it is off there.
 //! - `rel.savepoint`: inside a transaction, `ROLLBACK TO` a savepoint undoes the work after it and keeps the work before it.
@@ -34,7 +48,7 @@
 //! the target at all (a failure to create it is "missing", not "wrong"). The **known-bad** controls are
 //! real: a [`Defect`] wrapper that makes the same target misbehave in one way (no transactions, lossy
 //! bytes, unclassified errors), and, for the two constraint leaves, the same test run against a schema
-//! created *without* the constraint (for `rel.trigger`: without the trigger), which must be caught accepting the bad row.
+//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json` and `rel.array`: a plain text column; for `rel.catalog`: neither object created; for `rel.error.constraint_name`: the constraints under other names), which must be caught.
 //!
 //! Statements are written per dialect (this is a probe of the dialect itself, not of translation).
 //! Booleans are left out of `rel.values`: how a driver returns one (`BOOL`, `TINYINT(1)`, `0/1`) is a
@@ -78,11 +92,25 @@ pub enum Leaf {
     UpsertWhere,
     /// `rel.trigger`
     Trigger,
+    /// `rel.unique_index.partial`
+    PartialUniqueIndex,
+    /// `rel.unique_index.expression`
+    ExpressionUniqueIndex,
+    /// `rel.session_setting`
+    SessionSetting,
+    /// `rel.json`
+    Json,
+    /// `rel.array`
+    Array,
+    /// `rel.catalog`
+    Catalog,
+    /// `rel.error.constraint_name`
+    ConstraintName,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 15] = [
+    pub const ALL: [Leaf; 22] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -98,6 +126,13 @@ impl Leaf {
         Leaf::AdvisoryLock,
         Leaf::UpsertWhere,
         Leaf::Trigger,
+        Leaf::PartialUniqueIndex,
+        Leaf::ExpressionUniqueIndex,
+        Leaf::SessionSetting,
+        Leaf::Json,
+        Leaf::Array,
+        Leaf::Catalog,
+        Leaf::ConstraintName,
     ];
 
     /// The capability id.
@@ -118,6 +153,13 @@ impl Leaf {
             Leaf::AdvisoryLock => "rel.advisory_lock",
             Leaf::UpsertWhere => "rel.upsert_where",
             Leaf::Trigger => "rel.trigger",
+            Leaf::PartialUniqueIndex => "rel.unique_index.partial",
+            Leaf::ExpressionUniqueIndex => "rel.unique_index.expression",
+            Leaf::SessionSetting => "rel.session_setting",
+            Leaf::Json => "rel.json",
+            Leaf::Array => "rel.array",
+            Leaf::Catalog => "rel.catalog",
+            Leaf::ConstraintName => "rel.error.constraint_name",
         }
     }
 
@@ -131,10 +173,19 @@ impl Leaf {
             | Leaf::Savepoint
             | Leaf::RowLock
             | Leaf::SkipLocked
-            | Leaf::AdvisoryLock => &[Defect::NoTransactions],
+            | Leaf::AdvisoryLock
+            | Leaf::SessionSetting => &[Defect::NoTransactions],
             Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
-            Leaf::UniqueClassified => &[Defect::UnclassifiedErrors],
-            Leaf::ForeignKey | Leaf::CheckConstraint | Leaf::UpsertWhere | Leaf::Trigger => &[],
+            Leaf::UniqueClassified | Leaf::ConstraintName => &[Defect::UnclassifiedErrors],
+            Leaf::ForeignKey
+            | Leaf::CheckConstraint
+            | Leaf::UpsertWhere
+            | Leaf::Trigger
+            | Leaf::PartialUniqueIndex
+            | Leaf::ExpressionUniqueIndex
+            | Leaf::Json
+            | Leaf::Array
+            | Leaf::Catalog => &[],
         }
     }
 
@@ -142,7 +193,16 @@ impl Leaf {
     fn has_unconstrained_control(self) -> bool {
         matches!(
             self,
-            Leaf::ForeignKey | Leaf::CheckConstraint | Leaf::UpsertWhere | Leaf::Trigger
+            Leaf::ForeignKey
+                | Leaf::CheckConstraint
+                | Leaf::UpsertWhere
+                | Leaf::Trigger
+                | Leaf::PartialUniqueIndex
+                | Leaf::ExpressionUniqueIndex
+                | Leaf::Json
+                | Leaf::Array
+                | Leaf::Catalog
+                | Leaf::ConstraintName
         )
     }
 }
@@ -419,6 +479,13 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::AdvisoryLock => advisory_lock(b, &s).await,
         Leaf::UpsertWhere => upsert_where(b, &s, constrained).await,
         Leaf::Trigger => trigger(b, &s, constrained).await,
+        Leaf::PartialUniqueIndex => partial_unique_index(b, &s, constrained).await,
+        Leaf::ExpressionUniqueIndex => expression_unique_index(b, &s, constrained).await,
+        Leaf::SessionSetting => session_setting(b, &s).await,
+        Leaf::Json => json(b, &s, constrained).await,
+        Leaf::Array => array(b, &s, constrained).await,
+        Leaf::Catalog => catalog(b, &s, constrained).await,
+        Leaf::ConstraintName => constraint_name(b, &s, constrained).await,
     }
 }
 
@@ -1179,6 +1246,111 @@ async fn unique<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
     result
 }
 
+/// `rel.unique_index.partial`: `code` is unique only among the rows with `live = 1`.
+async fn partial_unique_index<R: RelationalBackend>(
+    b: &R,
+    s: &Sql,
+    constrained: bool,
+) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_partial_index";
+    if matches!(s.0, Dialect::MySql | Dialect::MariaDb) {
+        return Err(Failure::Backend(RelError::Unsupported(
+            "MySQL and MariaDB have no index with a WHERE predicate".to_string(),
+        )));
+    }
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, code BIGINT NOT NULL, live BIGINT NOT NULL){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        if constrained {
+            b.execute(
+                &format!("CREATE UNIQUE INDEX {T}_code ON {T} (code) WHERE live = 1"),
+                &[],
+            )
+            .await?;
+        }
+        let ins = format!(
+            "INSERT INTO {T} (id, code, live) VALUES ({}, {}, {})",
+            s.p(1),
+            s.p(2),
+            s.p(3)
+        );
+        let row = |id, live| [Value::Int(id), Value::Int(7), Value::Int(live)];
+        // Rows outside the predicate may repeat, beside each other and beside one inside it.
+        for (id, live) in [(1, 0), (2, 0), (3, 1)] {
+            match b.execute(&ins, &row(id, live)).await {
+                Ok(_) => {}
+                Err(RelError::UniqueViolation { .. }) => {
+                    return wrong("a duplicate outside the index predicate was refused");
+                }
+                Err(e) => return Err(Failure::Backend(e)),
+            }
+        }
+        match b.execute(&ins, &row(4, 1)).await {
+            Err(RelError::UniqueViolation { .. }) => Ok(()),
+            Err(e) => Err(Failure::Backend(e)),
+            Ok(_) => wrong("a duplicate inside the index predicate was accepted"),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.unique_index.expression`: `name` is unique after `lower(trim(..))`.
+async fn expression_unique_index<R: RelationalBackend>(
+    b: &R,
+    s: &Sql,
+    constrained: bool,
+) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_expr_index";
+    if matches!(s.0, Dialect::MariaDb) {
+        return Err(Failure::Backend(RelError::Unsupported(
+            "MariaDB has no index on an expression".to_string(),
+        )));
+    }
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, name {} NOT NULL){}",
+            s.pk("id"),
+            s.ty(Ty::Text),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        if constrained {
+            // MySQL wants a functional key part in its own parentheses; the others accept them.
+            b.execute(
+                &format!("CREATE UNIQUE INDEX {T}_name ON {T} ((lower(trim(name))))"),
+                &[],
+            )
+            .await?;
+        }
+        let ins = format!("INSERT INTO {T} (id, name) VALUES ({}, {})", s.p(1), s.p(2));
+        let row = |id, name: &str| [Value::Int(id), Value::Text(name.to_string())];
+        b.execute(&ins, &row(1, "Ada")).await?;
+        b.execute(&ins, &row(2, "Grace")).await?;
+        match b.execute(&ins, &row(3, "  aDA ")).await {
+            Err(RelError::UniqueViolation { .. }) => Ok(()),
+            Err(e) => Err(Failure::Backend(e)),
+            Ok(_) => wrong("a name equal after lower(trim(..)) was accepted"),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
 /// `rel.trigger`: the database itself enforces "n never goes down" with a row trigger.
 async fn trigger<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
     const T: &str = "persistant_rel_trigger";
@@ -1271,6 +1443,321 @@ async fn trigger<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Res
     result
 }
 
+/// `rel.json`: a JSON column refuses text that is not JSON and can be filtered by a field of the document.
+/// `constrained = false` makes the column plain text, which must be caught accepting the bad value.
+async fn json<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_json";
+    // The parameter is bound as text, so PostgreSQL needs the casts spelled out.
+    let (column, value, field) = match s.0 {
+        Dialect::Postgres if constrained => {
+            ("JSONB", "CAST(CAST($1 AS text) AS jsonb)", "doc ->> 'name'")
+        }
+        Dialect::Postgres => ("TEXT", "$1", "CAST(doc AS jsonb) ->> 'name'"),
+        Dialect::MySql | Dialect::MariaDb => (
+            if constrained { "JSON" } else { "LONGTEXT" },
+            "?",
+            "JSON_UNQUOTE(JSON_EXTRACT(doc, '$.name'))",
+        ),
+        _ => {
+            return Err(Failure::Backend(RelError::Unsupported(format!(
+                "{} has no JSON column type",
+                s.0
+            ))));
+        }
+    };
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, doc {column} NOT NULL){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        let ins = |id: i64| format!("INSERT INTO {T} (id, doc) VALUES ({id}, {value})");
+        for (id, name) in [(1, "ant"), (2, "bee \u{2713}")] {
+            let doc = format!("{{\"name\": \"{name}\", \"tags\": [1, 2]}}");
+            b.execute(&ins(id), &[Value::Text(doc)]).await?;
+        }
+        let find = format!("SELECT id FROM {T} WHERE {field} = {}", s.p(1));
+        for (id, name) in [(1, "ant"), (2, "bee \u{2713}")] {
+            let rows = b.query(&find, &[Value::Text(name.to_string())]).await?;
+            if rows.len() != 1 || rows[0].values != [Value::Int(id)] {
+                return wrong(format!(
+                    "filtering on a JSON field found {rows:?}, not row {id}"
+                ));
+            }
+        }
+        let bad = [Value::Text("{\"name\": ".to_string())];
+        match b.execute(&ins(3), &bad).await {
+            Ok(_) => wrong("text that is not JSON was accepted"),
+            Err(e @ RelError::Unavailable(_)) => Err(Failure::Backend(e)),
+            Err(_) => Ok(()),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.array`: a text array column refuses text that is not an array and can be filtered by one whole
+/// element. `constrained = false` makes the column plain text, which must be caught accepting the bad value.
+async fn array<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_array";
+    if s.0 != Dialect::Postgres {
+        return Err(Failure::Backend(RelError::Unsupported(format!(
+            "{} has no array column type",
+            s.0
+        ))));
+    }
+    // The parameter is bound as text, so PostgreSQL needs the casts spelled out.
+    let (column, value, elements) = if constrained {
+        ("TEXT[]", "CAST(CAST($1 AS text) AS text[])", "tags")
+    } else {
+        ("TEXT", "$1", "CAST(tags AS text[])")
+    };
+    drop_tables(b, &[T]).await?;
+    b.execute(
+        &format!("CREATE TABLE {T} ({}, tags {column} NOT NULL)", s.pk("id")),
+        &[],
+    )
+    .await?;
+    let result = async {
+        let ins = |id: i64| format!("INSERT INTO {T} (id, tags) VALUES ({id}, {value})");
+        for (id, literal) in [(1, "{ant,\"a,b\"}"), (2, "{\"bee \u{2713}\"}")] {
+            b.execute(&ins(id), &[Value::Text(literal.to_string())])
+                .await?;
+        }
+        let find = format!("SELECT id FROM {T} WHERE $1 = ANY({elements}) ORDER BY id");
+        for (element, id) in [
+            ("ant", Some(1)),
+            ("a,b", Some(1)),
+            ("bee \u{2713}", Some(2)),
+            ("a", None),
+        ] {
+            let rows = b.query(&find, &[Value::Text(element.to_string())]).await?;
+            let found: Vec<_> = rows.iter().flat_map(|r| r.values.clone()).collect();
+            let expected: Vec<_> = id.into_iter().map(Value::Int).collect();
+            if found != expected {
+                return wrong(format!(
+                    "filtering on the element {element:?} found {found:?}, not {expected:?}"
+                ));
+            }
+        }
+        let bad = [Value::Text("{ant".to_string())];
+        match b.execute(&ins(3), &bad).await {
+            Ok(_) => wrong("text that is not an array was accepted"),
+            Err(e @ RelError::Unavailable(_)) => Err(Failure::Backend(e)),
+            Err(_) => Ok(()),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.catalog`: a trigger and a stored function are listed by name while they exist and not afterwards.
+/// `constrained = false` creates neither, which must be caught as not listed.
+async fn catalog<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_catalog";
+    const F: &str = "persistant_rel_catalog_fn";
+    const G: &str = "persistant_rel_catalog_guard";
+    let (triggers, functions) = match s.0 {
+        Dialect::Postgres => (
+            "SELECT COUNT(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid \
+             WHERE c.relnamespace = CAST(current_schema() AS regnamespace) \
+             AND c.relname = $1 AND t.tgname = $2",
+            "SELECT COUNT(*) FROM pg_proc \
+             WHERE pronamespace = CAST(current_schema() AS regnamespace) AND proname = $1",
+        ),
+        Dialect::MySql | Dialect::MariaDb => (
+            "SELECT COUNT(*) FROM information_schema.triggers \
+             WHERE trigger_schema = DATABASE() AND event_object_table = ? AND trigger_name = ?",
+            "SELECT COUNT(*) FROM information_schema.routines \
+             WHERE routine_schema = DATABASE() AND routine_type = 'FUNCTION' AND routine_name = ?",
+        ),
+        _ => {
+            return Err(Failure::Backend(RelError::Unsupported(format!(
+                "{} has no stored functions",
+                s.0
+            ))));
+        }
+    };
+    let postgres = s.0 == Dialect::Postgres;
+    // Dropping the table drops its trigger; the function outlives it.
+    async fn clean<R: RelationalBackend>(b: &R, postgres: bool) -> Result<(), RelError> {
+        drop_tables(b, &[T]).await?;
+        let args = if postgres { "()" } else { "" };
+        b.execute(&format!("DROP FUNCTION IF EXISTS {F}{args}"), &[])
+            .await?;
+        Ok(())
+    }
+    clean(b, postgres).await?;
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, n BIGINT NOT NULL){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        if constrained {
+            let on = format!("CREATE TRIGGER {G} BEFORE UPDATE ON {T} FOR EACH ROW");
+            if postgres {
+                b.execute(
+                    &format!(
+                        "CREATE FUNCTION {F}() RETURNS trigger LANGUAGE plpgsql \
+                         AS $$ BEGIN RETURN NEW; END $$"
+                    ),
+                    &[],
+                )
+                .await?;
+                b.execute(&format!("{on} EXECUTE FUNCTION {F}()"), &[])
+                    .await?;
+            } else {
+                b.execute(
+                    &format!("CREATE FUNCTION {F}() RETURNS INT DETERMINISTIC RETURN 1"),
+                    &[],
+                )
+                .await?;
+                b.execute(&format!("{on} SET NEW.n = NEW.n"), &[]).await?;
+            }
+        }
+        let trigger_names = [Value::Text(T.to_string()), Value::Text(G.to_string())];
+        let function_name = [Value::Text(F.to_string())];
+        let listed = |what: &str, rows: &[Row], expected: i64| {
+            let found = rows.first().map(|r| r.values.as_slice());
+            if found == Some(&[Value::Int(expected)]) {
+                Ok(())
+            } else {
+                wrong(format!(
+                    "the catalog counted {found:?} of the {what}, not {expected}"
+                ))
+            }
+        };
+        listed("trigger", &b.query(triggers, &trigger_names).await?, 1)?;
+        listed("function", &b.query(functions, &function_name).await?, 1)?;
+        let table = if postgres {
+            format!(" ON {T}")
+        } else {
+            String::new()
+        };
+        b.execute(&format!("DROP TRIGGER {G}{table}"), &[]).await?;
+        listed(
+            "dropped trigger",
+            &b.query(triggers, &trigger_names).await?,
+            0,
+        )?;
+        clean(b, postgres).await?;
+        listed(
+            "dropped function",
+            &b.query(functions, &function_name).await?,
+            0,
+        )?;
+        Ok(())
+    }
+    .await;
+    clean(b, postgres).await?;
+    result
+}
+
+/// `rel.session_setting`: a setting made for one transaction is what a trigger reads, only inside it.
+/// The trigger refuses every delete unless the setting says `on`.
+async fn session_setting<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_setting";
+    const F: &str = "persistant_rel_setting_fn";
+    const NAME: &str = "persistant.allow_delete";
+    const WHY: &str = "persistant: delete not allowed";
+    if !matches!(s.0, Dialect::Postgres) {
+        return Err(Failure::Backend(RelError::Unsupported(format!(
+            "{} has no transaction-local setting",
+            s.0
+        ))));
+    }
+    async fn clean<R: RelationalBackend>(b: &R) -> Result<(), RelError> {
+        drop_tables(b, &[T]).await?;
+        b.execute(&format!("DROP FUNCTION IF EXISTS {F}()"), &[])
+            .await?;
+        Ok(())
+    }
+    clean(b).await?;
+    b.execute(
+        &format!("CREATE TABLE {T} ({}){}", s.pk("id"), s.tail()),
+        &[],
+    )
+    .await?;
+    let result = async {
+        b.execute(
+            &format!(
+                "CREATE FUNCTION {F}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+                 IF current_setting('{NAME}', true) IS DISTINCT FROM 'on' THEN \
+                 RAISE EXCEPTION '{WHY}'; END IF; RETURN OLD; END $$"
+            ),
+            &[],
+        )
+        .await?;
+        b.execute(
+            &format!(
+                "CREATE TRIGGER {T}_guard BEFORE DELETE ON {T} FOR EACH ROW EXECUTE FUNCTION {F}()"
+            ),
+            &[],
+        )
+        .await?;
+        b.execute(&format!("INSERT INTO {T} (id) VALUES (1), (2), (3)"), &[])
+            .await?;
+        let set = format!("SELECT set_config('{NAME}', 'on', true)");
+        let read = format!("SELECT current_setting('{NAME}', true)");
+        let delete = format!("DELETE FROM {T} WHERE id = {}", s.p(1));
+        let is_on = |rows: &[Row]| {
+            rows.first().map(|r| r.values.as_slice()) == Some(&[Value::Text("on".to_string())])
+        };
+        let refused = |r: Result<u64, RelError>| match r {
+            Err(e) if e.to_string().contains(WHY) => Ok(()),
+            Err(e) => Err(Failure::Backend(e)),
+            Ok(_) => wrong("a delete was accepted with no setting made for it"),
+        };
+        refused(b.execute(&delete, &[Value::Int(1)]).await)?;
+        for (id, commit) in [(1, true), (2, false)] {
+            let mut tx = b.begin(Isolation::ReadCommitted).await?;
+            let inside = async {
+                tx.query(&set, &[]).await?;
+                if !is_on(&tx.query(&read, &[]).await?) {
+                    return wrong("the transaction cannot read the setting it made");
+                }
+                if is_on(&b.query(&read, &[]).await?) {
+                    return wrong("another connection reads a transaction's setting");
+                }
+                match tx.execute(&delete, &[Value::Int(id)]).await {
+                    Ok(1) => Ok(()),
+                    other => wrong(format!("the trigger did not see the setting: {other:?}")),
+                }
+            }
+            .await;
+            if commit && inside.is_ok() {
+                tx.commit().await?;
+            } else {
+                let _ = tx.rollback().await;
+            }
+            inside?;
+            // Several reads, so that a pool hands back the connection the transaction used.
+            for _ in 0..16 {
+                if is_on(&b.query(&read, &[]).await?) {
+                    return wrong("the setting outlived its transaction");
+                }
+            }
+            refused(b.execute(&delete, &[Value::Int(3)]).await)?;
+        }
+        Ok(())
+    }
+    .await;
+    clean(b).await?;
+    result
+}
+
 async fn foreign_key<R: RelationalBackend>(
     b: &R,
     s: &Sql,
@@ -1356,6 +1843,87 @@ async fn check<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Resul
     }
     .await;
     drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.error.constraint_name`: a unique, a foreign-key and a check violation each name the
+/// constraint the schema declared. A server that names none is "missing"; one that names another
+/// is "wrong". `constrained = false` declares the same constraints under other names.
+async fn constraint_name<R: RelationalBackend>(
+    b: &R,
+    s: &Sql,
+    constrained: bool,
+) -> Result<(), Failure> {
+    const P: &str = "persistant_rel_cname_p";
+    const C: &str = "persistant_rel_cname_c";
+    const UNIQUE: &str = "persistant_cname_unique";
+    const FOREIGN: &str = "persistant_cname_foreign";
+    const CHECK: &str = "persistant_cname_check";
+    let x = if constrained { "" } else { "_other" };
+    drop_tables(b, &[C, P]).await?;
+    b.execute(
+        &format!("CREATE TABLE {P} ({}){}", s.pk("id"), s.tail()),
+        &[],
+    )
+    .await?;
+    let result = async {
+        b.execute(
+            &format!(
+                "CREATE TABLE {C} ({}, u BIGINT NOT NULL, pid BIGINT NOT NULL, n BIGINT NOT NULL, \
+                 CONSTRAINT {UNIQUE}{x} UNIQUE (u), \
+                 CONSTRAINT {FOREIGN}{x} FOREIGN KEY (pid) REFERENCES {P} (id), \
+                 CONSTRAINT {CHECK}{x} CHECK (n >= 0)){}",
+                s.pk("id"),
+                s.tail()
+            ),
+            &[],
+        )
+        .await?;
+        b.execute(
+            &format!("INSERT INTO {P} (id) VALUES ({})", s.p(1)),
+            &[Value::Int(1)],
+        )
+        .await?;
+        let ins = format!(
+            "INSERT INTO {C} (id, u, pid, n) VALUES ({}, {}, {}, {})",
+            s.p(1),
+            s.p(2),
+            s.p(3),
+            s.p(4)
+        );
+        let row = |id, u, pid, n| [id, u, pid, n].map(Value::Int);
+        b.execute(&ins, &row(1, 1, 1, 0)).await?;
+        for (name, values) in [
+            (UNIQUE, row(2, 1, 1, 0)),
+            (FOREIGN, row(3, 3, 99, 0)),
+            (CHECK, row(4, 4, 1, -1)),
+        ] {
+            let e = match b.execute(&ins, &values).await {
+                Ok(_) => return wrong(format!("a row violating {name} was accepted")),
+                Err(e) => e,
+            };
+            let classified = match name {
+                UNIQUE => matches!(e, RelError::UniqueViolation { .. }),
+                FOREIGN => matches!(e, RelError::ForeignKeyViolation { .. }),
+                _ => matches!(e, RelError::CheckViolation { .. }),
+            };
+            if !classified {
+                return wrong(format!("violating {name} came back as {e:?}"));
+            }
+            match e.constraint() {
+                Some(got) if got == name => {}
+                Some(got) => return wrong(format!("violating {name} named {got}")),
+                None => {
+                    return Err(Failure::Backend(RelError::Unsupported(format!(
+                        "violating {name} reports no constraint name"
+                    ))));
+                }
+            }
+        }
+        Ok(())
+    }
+    .await;
+    drop_tables(b, &[C, P]).await?;
     result
 }
 

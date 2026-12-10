@@ -1052,7 +1052,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistant"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "capant",
  "futures-util",
@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-blob"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "persistant-core",
  "tokio",
@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-core"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "capant",
  "windows-sys 0.61.2",
@@ -1091,7 +1091,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-kv"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "persistant-blob",
  "persistant-core",
@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-macros"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "proc-macro2",
  "serde_json",
@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-migrate"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "persistant-relational",
  "persistant-sqlx",
@@ -1131,7 +1131,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-node"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "futures-util",
  "napi",
@@ -1143,7 +1143,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-opendal"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "futures-util",
  "opendal",
@@ -1156,8 +1156,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "persistant-python"
+version = "0.26.0"
+dependencies = [
+ "futures-util",
+ "persistant",
+ "pyo3",
+ "pyo3-build-config",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "persistant-relational"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "jiff 1.1.0",
  "persistant-core",
@@ -1172,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-sqlx"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "bytes",
  "futures-core",
@@ -1242,6 +1254,63 @@ checksum = "4dcd034599e63b970727f70d79e02d62390a4a84f7c6b827c27c46d5ac3fa622"
 dependencies = [
  "ar_archive_writer",
  "cc",
+]
+
+[[package]]
+name = "pyo3"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "229ca13b8a15bb0d1487b81ab975bfcd97513416499a8312011b6036e42e0de4"
+dependencies = [
+ "libc",
+ "once_cell",
+ "portable-atomic",
+ "pyo3-build-config",
+ "pyo3-ffi",
+ "pyo3-macros",
+]
+
+[[package]]
+name = "pyo3-build-config"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70130e2b6dd1ee589a8788026a429561ca5c40fa7a2fa7914c2282eddae24700"
+dependencies = [
+ "target-lexicon",
+]
+
+[[package]]
+name = "pyo3-ffi"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e7ff73c555c286d212d4ce7e5fbda845a973c4f61bd5f160f5f2c3c2a04d1c4"
+dependencies = [
+ "libc",
+ "pyo3-build-config",
+]
+
+[[package]]
+name = "pyo3-macros"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c46d2e5862c7bb8207e3b639f713dda3c499933444784154c11d013c5a691b60"
+dependencies = [
+ "proc-macro2",
+ "pyo3-macros-backend",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "pyo3-macros-backend"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38b89f066f2ae72a2aef52d1537ca2fcd104440ebfadee06e97aa90738a25b9b"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1820,6 +1889,12 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "target-lexicon"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "tempfile"

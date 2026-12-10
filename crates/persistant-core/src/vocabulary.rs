@@ -191,6 +191,10 @@ pub const SEED: &[(&str, &str)] = &[
         "two transactions that each wait for a row the other has updated are broken by the server: exactly one is refused as a deadlock victim (RelError::Deadlock, not an opaque backend error) and the other completes and commits; absent where the engine has a single write lock and so no cycle (SQLite)",
     ),
     (
+        "rel.error.constraint_name",
+        "a unique, a foreign-key and a check violation each report the name of the constraint the schema declared (RelError::constraint); absent where the driver reports no name",
+    ),
+    (
         "rel.foreign_key",
         "a reference to a missing row is rejected as a foreign key violation, and so is deleting a referenced row",
     ),
@@ -253,6 +257,34 @@ pub const SEED: &[(&str, &str)] = &[
     (
         "rel.trigger",
         "a BEFORE UPDATE row trigger that raises an error stops the update it forbids, inside and outside a transaction, leaves the row unchanged, and lets a permitted update through",
+    ),
+    (
+        "rel.unique_index.partial",
+        "a unique index with a WHERE predicate refuses a duplicate among the rows the predicate selects, as a unique violation, and allows it among the other rows; absent where the engine has no partial index (MySQL, MariaDB)",
+    ),
+    (
+        "rel.unique_index.expression",
+        "a unique index on lower(trim(column)) refuses a value that differs only in case and surrounding spaces, as a unique violation; absent where the engine has no index on an expression (MariaDB)",
+    ),
+    (
+        "rel.session_setting",
+        "a setting made for one transaction (set_config(name, value, true)) is read by a trigger inside that transaction, is not seen by another connection, and is gone after commit or rollback; absent where the engine has no transaction-local setting (SQLite, MySQL, MariaDB)",
+    ),
+    (
+        "rel.json",
+        "a JSON column refuses text that is not JSON and a query can filter on a field of the stored document; absent where the engine has no JSON column type (SQLite)",
+    ),
+    (
+        "rel.array",
+        "a text array column refuses text that is not an array and a query can filter on one whole element of it; absent where the engine has no array column type (SQLite, MySQL, MariaDB)",
+    ),
+    (
+        "rel.catalog",
+        "the engine's catalog lists, by name, a trigger and a stored function the program created, and lists neither once they are dropped; absent where the engine has no stored functions (SQLite)",
+    ),
+    (
+        "rel.bulk_copy",
+        "rows are loaded from a stream the program writes and read back as a stream (COPY FROM STDIN and COPY TO STDOUT), with quotes, line breaks, NULL and the empty string intact; PostgreSQL only",
     ),
     (
         "rel.upsert_where",

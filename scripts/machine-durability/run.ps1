@@ -21,6 +21,8 @@
                                                                    `blob.durable` is recorded only for one
                                                                    that HELD in every cycle, with both
                                                                    controls passing in the same run
+    opendal-fs-create  atomic_write_dir + sync_directories(),      MEASURED, the same way; no matrix row
+                       create_exclusive in new subdirectories
 
   Each cycle uses a fresh database, so keys from an earlier cycle cannot satisfy a later check. The
   host learns of an acknowledgement when the line `acked N` arrives over SSH, so what it checks is
@@ -42,7 +44,7 @@ param(
     [string[]]$Backends = @('sqlite', 'postgres', 'mysql'),
     # blob.durable: the Linux machine_vm_blob binary, and which of its backends to cut. Empty = no blob step.
     [string]$BlobBinary = '',
-    [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic'),
+    [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create'),
     [int]$BlobCycles = 3,
     [int]$BlobControlCycles = 3,
     [int]$Cycles = 5,
@@ -76,7 +78,8 @@ if ($LASTEXITCODE -ne 0) { throw "could not restrict the ACL of $Key" }
 $VmName = "pa-durability-run-$PID"
 # The guest's address. NOT its DNS name: the Default Switch keeps the name of the provisioning VM (same
 # hostname, another address) and answers with that, so port 22 times out. Found from the VM's own
-# adapter instead (Resolve-GuestAddress); the name is the last resort.
+# adapter instead (Resolve-GuestAddress). The name is never connected to (see Wait-Guest); it is only the
+# value shown in diagnostics until an address is found.
 $Guest = 'pa-durability.mshome.net'
 $SshOpts = @('-i', $Key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
     '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'LogLevel=ERROR')
@@ -136,9 +139,12 @@ function Invoke-Guest([string]$Command) {
 function Wait-Guest([int]$Seconds = 300) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
-        $null = Resolve-GuestAddress
-        $r = Invoke-Guest 'true'
-        if ($r.Code -eq 0) { return }
+        # No ssh until THIS VM's adapter has an address: another VM built from the same image answers
+        # to the same DNS name with the same key (runs 48084083330, 48355907995, 48454847495).
+        if (Resolve-GuestAddress) {
+            $r = Invoke-Guest 'true'
+            if ($r.Code -eq 0) { return }
+        }
         Start-Sleep -Seconds 3
     }
     Write-VmDiagnostics
@@ -159,7 +165,7 @@ function Wait-Database([string]$Backend) {
     throw "$Backend did not come up after the boot"
 }
 
-$BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic')
+$BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create')
 function Get-Tool([string]$Backend) { if ($Backend -in $BlobSet) { 'machine_vm_blob' } else { 'machine_vm' } }
 
 function Get-Spec([string]$Backend, [string]$Name) {

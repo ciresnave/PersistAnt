@@ -242,7 +242,7 @@ request grows by accident, and every request is a design review. Instead:
 | `kv.count` | count under a prefix | auth `count_active_sessions` | SQL | scan |
 | `lock.lease` | exclusive lease with owner token, expiry, safe reclaim | 4 hand-written locks (§1.2) | built on `kv.put_if_absent` + `kv.ttl`, or on `blob.create_exclusive` | built by this crate; on only if its lock test passes |
 | `lock.process` | held until the process dies, no staleness | user-request, synapse RoleLock, coderipper, baracuda (6 sites) | local fs only | not offered remotely |
-| `rel.dialect(d, min)` | the program writes SQL for dialect `d` and the backend *is* `d` at version >= `min` | Humboldt, lightbulb, synapse, auth-framework | Postgres | see §4 |
+| `rel.dialect(d, min)` | the program writes SQL for dialect `d` and the backend *is* `d` at version >= `min` | Humboldt, lightbulb, synapse, auth-framework | Postgres | see §4. Built as `require_dialect`: read off the connected server, so it has no matrix row |
 | `rel.source_dialect(d)` | statements written in `d` are accepted and **translated** for this backend (UniSQL); each construct is a leaf (`cast.to_uuid`, `upsert.where`, ...) | UniSQL; agreed with its lane 2026-10-12 | a backend with a UniSQL dialect crate | a construct UniSQL refuses is simply not on; it never turns into a status |
 | `rel.transaction` | begin/commit/rollback | Humboldt (`routes/accounts.rs:115`), migrations | Postgres, SQLite | none |
 | `rel.isolation(level)` | read committed / repeatable read / serializable | Humboldt uses `REPEATABLE READ READ ONLY` (`transfer.rs:12`) | Postgres | — |

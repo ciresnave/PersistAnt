@@ -16,6 +16,8 @@
 //! - `opendal-fs`: `OpendalBlob::fs` (no scratch directory), `write`: **the target**.
 //! - `opendal-fs-atomic`: `OpendalBlob::fs` with `atomic_write_dir` (a directory next to `<dir>`),
 //!   `replace_atomic`: the target's other write path.
+//! - `opendal-fs-create`: `OpendalBlob::fs` with `atomic_write_dir` and `sync_directories()`,
+//!   `create_exclusive` of keys in new subdirectories (ROADMAP row 33). Measured; no matrix row yet.
 //! - `std-synced`: **the positive control**: write a temp file, `fsync` it, rename it, `fsync` the
 //!   parent directory. It must HOLD every acknowledged file, or the harness cannot show a pass.
 //! - `std-unsynced`: **the known-bad control**: a plain `std::fs::write`, no sync of any kind, with the
@@ -38,10 +40,25 @@ fn name(n: u32) -> String {
     format!("blob-{n:06}")
 }
 
+/// `create_exclusive`'s keys: a new two-level directory every 20 files, so the cut also tests that
+/// the directory entries leading to a key survive, not only the key's own.
+fn nested(n: u32) -> String {
+    let d = n / 20;
+    format!("d{d:05}/e/{}", name(n))
+}
+
 /// The store the commands run on.
 enum Store {
     Opendal(OpendalBlob, bool),
+    Create(OpendalBlob),
     Std(PathBuf, bool),
+}
+
+/// `OpendalBlob::fs` with a scratch directory next to `dir`.
+fn with_scratch(dir: &Path) -> Result<OpendalBlob, String> {
+    let scratch = dir.with_extension("scratch");
+    std::fs::create_dir_all(&scratch).map_err(|e| format!("create {}: {e}", scratch.display()))?;
+    OpendalBlob::fs(dir, Some(&scratch)).map_err(|e| format!("{e:?}"))
 }
 
 impl Store {
@@ -51,14 +68,8 @@ impl Store {
             "opendal-fs" => OpendalBlob::fs(dir, None)
                 .map(|b| Store::Opendal(b, false))
                 .map_err(|e| format!("{e:?}")),
-            "opendal-fs-atomic" => {
-                let scratch = dir.with_extension("scratch");
-                std::fs::create_dir_all(&scratch)
-                    .map_err(|e| format!("create {}: {e}", scratch.display()))?;
-                OpendalBlob::fs(dir, Some(&scratch))
-                    .map(|b| Store::Opendal(b, true))
-                    .map_err(|e| format!("{e:?}"))
-            }
+            "opendal-fs-atomic" => with_scratch(dir).map(|b| Store::Opendal(b, true)),
+            "opendal-fs-create" => with_scratch(dir).map(|b| Store::Create(b.sync_directories())),
             "std-synced" => Ok(Store::Std(dir.to_path_buf(), true)),
             "std-unsynced" => Ok(Store::Std(dir.to_path_buf(), false)),
             other => Err(format!("unknown backend {other}")),
@@ -75,6 +86,11 @@ impl Store {
                 };
                 r.map_err(|e| format!("{e:?}"))
             }
+            Store::Create(b) => match b.create_exclusive(&nested(n), value(n)).await {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(format!("{} was already there", nested(n))),
+                Err(e) => Err(format!("{e:?}")),
+            },
             Store::Std(dir, synced) => {
                 let path = dir.join(name(n));
                 if !synced {
@@ -97,6 +113,7 @@ impl Store {
     async fn get(&self, n: u32) -> Result<Option<Vec<u8>>, String> {
         match self {
             Store::Opendal(b, _) => b.read(&name(n)).await.map_err(|e| format!("{e:?}")),
+            Store::Create(b) => b.read(&nested(n)).await.map_err(|e| format!("{e:?}")),
             Store::Std(dir, _) => match std::fs::read(dir.join(name(n))) {
                 Ok(v) => Ok(Some(v)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
