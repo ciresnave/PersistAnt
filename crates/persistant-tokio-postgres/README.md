@@ -11,7 +11,9 @@ let rows = db.query("SELECT $1::bigint + 1", &[Value::Int(41)]).await?;
 
 The connection is encrypted unless the URL says `sslmode=disable`. By default the server's certificate is not checked; use `connect_with` and `TlsPolicy::VerifyFull` to check it.
 
-It has no migration runner (use `persistant-sqlx` for that), and the registry does not offer it yet.
+Migrations (`persistant_relational::Migrates`) are kept in sqlx's `_sqlx_migrations` table under sqlx's advisory lock, so this driver, `persistant-sqlx` and `sqlx migrate run` can share a database. `Bounded` puts a timeout on every call.
+
+The registry does not offer this driver yet.
 
 Part of [PersistAnt](https://github.com/ciresnave/PersistAnt); all its crates share one version number. Design: [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md).
 

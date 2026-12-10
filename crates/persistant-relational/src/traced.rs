@@ -36,6 +36,7 @@ async fn span<T>(
             Err(RelError::UniqueViolation { .. }) => "unique_violation",
             Err(RelError::ForeignKeyViolation { .. }) => "foreign_key_violation",
             Err(RelError::CheckViolation { .. }) => "check_violation",
+            Err(RelError::NotNullViolation { .. }) => "not_null_violation",
             Err(RelError::Serialization) => "serialization",
             Err(RelError::Deadlock) => "deadlock",
             Err(RelError::Unavailable(_)) => "unavailable",

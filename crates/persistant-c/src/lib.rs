@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The C ABI (`include/persistant.h`, `docs/DESIGN-BINDINGS.md`): the registry's key-value surface
+//! and nothing else, as blocking calls. It calls the Rust code; refusal and the capability matrix
+//! are the registry's own. An error crosses as a status plus a JSON object; a panic is caught.
+//!
+//! # Safety
+//!
+//! Every function here trusts its caller as the header says: a non-null pointer is valid for what
+//! the function does with it, strings are NUL-terminated, a handle or buffer came from this library
+//! and has not been freed. Null where a pointer is required is refused, not dereferenced.
+
+use persistant::capability::choose::Durability;
+use persistant::capability::provider::{DurabilityShortfall, ProviderNeeds, Unmet};
+use persistant::capability::{CapabilityId, Lookup};
+use persistant::kv::{KvBackend, KvError};
+use persistant::registry::{self, AnyKv, Endpoint, OpenError};
+use persistant::relational::ConnectionSecret;
+use serde_json::{Value, json};
+use std::ffi::{CStr, CString, c_char};
+use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::OnceLock;
+use std::time::Duration;
+use tokio::runtime::Runtime;
+
+/// `persistant_status` in the header; the numbers must match it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub enum Status {
+    Ok = 0,
+    Unknown = 1,
+    InvalidArgument = 2,
+    Panicked = 3,
+    UnknownBackend = 10,
+    WrongEndpoint = 11,
+    Unmet = 12,
+    BoundRequired = 13,
+    ServerMismatch = 14,
+    OpenFailed = 15,
+    Backend = 20,
+    Unsupported = 21,
+    Corrupt = 22,
+    TimedOut = 23,
+}
+
+/// An open key-value store (`persistant_kv`).
+pub struct Kv {
+    inner: AnyKv,
+}
+
+/// `persistant_buf`.
+#[repr(C)]
+pub struct Buf {
+    data: *mut u8,
+    len: usize,
+}
+
+struct Failure {
+    status: Status,
+    fields: Value,
+}
+
+fn failure(status: Status, kind: &str, message: impl Into<String>, mut fields: Value) -> Failure {
+    fields["kind"] = kind.into();
+    fields["message"] = message.into().into();
+    Failure { status, fields }
+}
+
+fn invalid(message: impl Into<String>) -> Failure {
+    failure(
+        Status::InvalidArgument,
+        "invalidArgument",
+        message,
+        json!({}),
+    )
+}
+
+fn kv_error(e: KvError) -> Failure {
+    let message = e.to_string();
+    let (status, kind, fields) = match e {
+        KvError::Backend(_) => (Status::Backend, "backend", json!({})),
+        KvError::Unsupported(_) => (Status::Unsupported, "unsupported", json!({})),
+        KvError::Corrupt(_) => (Status::Corrupt, "corrupt", json!({})),
+        KvError::TimedOut(after) => (
+            Status::TimedOut,
+            "timedOut",
+            json!({"after_ms": after.as_millis() as u64}),
+        ),
+        _ => (Status::Unknown, "unknown", json!({})),
+    };
+    failure(status, kind, message, fields)
+}
+
+fn unmet(u: &Unmet) -> Value {
+    u.providers
+        .iter()
+        .map(|p| {
+            let missing: Vec<Value> = p
+                .missing
+                .iter()
+                .map(|(id, l)| {
+                    let state = if matches!(l, Lookup::Off(_)) {
+                        "off"
+                    } else {
+                        "unverified"
+                    };
+                    json!({"id": id.as_str(), "state": state})
+                })
+                .collect();
+            let durability = p.durability.map(|d| match d {
+                DurabilityShortfall::Below(class) => class.as_str(),
+                DurabilityShortfall::Unknown => "unknown",
+            });
+            json!({"provider": p.provider, "missing": missing, "durability": durability})
+        })
+        .collect()
+}
+
+fn open_error(e: OpenError) -> Failure {
+    let message = e.to_string();
+    let (status, kind, fields) = match e {
+        OpenError::UnknownBackend { id, known } => (
+            Status::UnknownBackend,
+            "unknownBackend",
+            json!({"id": id, "known": known}),
+        ),
+        OpenError::WrongEndpoint { id, got, .. } => (
+            Status::WrongEndpoint,
+            "wrongEndpoint",
+            json!({"id": id, "got": got}),
+        ),
+        OpenError::Unmet(u) => (Status::Unmet, "unmet", json!({"providers": unmet(&u)})),
+        OpenError::BoundRequired { id } => {
+            (Status::BoundRequired, "boundRequired", json!({"id": id}))
+        }
+        OpenError::ServerMismatch { id, found } => (
+            Status::ServerMismatch,
+            "serverMismatch",
+            json!({"id": id, "found": found}),
+        ),
+        OpenError::Open(_) => (Status::OpenFailed, "open", json!({})),
+        // The other variants belong to options this binding does not offer.
+        _ => (Status::Unknown, "unknown", json!({})),
+    };
+    failure(status, kind, message, fields)
+}
+
+/// Runs the body of one exported function: catches a panic, and writes the error out.
+unsafe fn guard(error: *mut *mut c_char, body: impl FnOnce() -> Result<(), Failure>) -> Status {
+    if !error.is_null() {
+        unsafe { *error = std::ptr::null_mut() };
+    }
+    let result = catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|_| {
+        Err(failure(
+            Status::Panicked,
+            "panicked",
+            "the call panicked",
+            json!({}),
+        ))
+    });
+    match result {
+        Ok(()) => Status::Ok,
+        Err(f) => {
+            if !error.is_null() {
+                // JSON text escapes NUL, so this cannot fail.
+                let text = CString::new(f.fields.to_string()).unwrap_or_default();
+                unsafe { *error = text.into_raw() };
+            }
+            f.status
+        }
+    }
+}
+
+fn block<T>(work: impl Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
+    static RUNTIME: OnceLock<std::io::Result<Runtime>> = OnceLock::new();
+    let runtime = RUNTIME.get_or_init(Runtime::new).as_ref().map_err(|e| {
+        failure(
+            Status::OpenFailed,
+            "open",
+            format!("no async runtime: {e}"),
+            json!({}),
+        )
+    })?;
+    runtime.block_on(work)
+}
+
+unsafe fn text<'a>(p: *const c_char, name: &str) -> Result<&'a str, Failure> {
+    if p.is_null() {
+        return Err(invalid(format!("{name} is NULL")));
+    }
+    unsafe { CStr::from_ptr(p) }
+        .to_str()
+        .map_err(|_| invalid(format!("{name} is not UTF-8")))
+}
+
+unsafe fn handle<'a>(kv: *const Kv) -> Result<&'a Kv, Failure> {
+    unsafe { kv.as_ref() }.ok_or_else(|| invalid("kv is NULL"))
+}
+
+/// The `options` JSON of `persistant_kv_open`.
+fn parse_options(options: &str) -> Result<(String, Endpoint, ProviderNeeds), Failure> {
+    let value: Value =
+        serde_json::from_str(options).map_err(|e| invalid(format!("options is not JSON: {e}")))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| invalid("options is not a JSON object"))?;
+    const KNOWN: [&str; 6] = ["backend", "needs", "durability", "path", "url", "url_env"];
+    // A misspelt member must not be silently dropped.
+    if let Some(k) = object.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+        return Err(invalid(format!("unknown option `{k}`")));
+    }
+    let string = |name: &str| match object.get(name) {
+        None => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(invalid(format!("`{name}` is not a string"))),
+    };
+    let backend = string("backend")?.ok_or_else(|| invalid("`backend` is required"))?;
+    let needs = object
+        .get("needs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("`needs` is required: an array of capability ids"))?
+        .iter()
+        .map(|v| {
+            let s = v
+                .as_str()
+                .ok_or_else(|| invalid("a need is not a string"))?;
+            CapabilityId::new(s.to_string()).map_err(|e| invalid(format!("capability id: {e}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let durability = match string("durability")?.as_deref() {
+        Some("volatile") => Durability::Volatile,
+        Some("process") => Durability::Process,
+        Some("machine") => Durability::Machine,
+        _ => {
+            return Err(invalid(
+                "`durability` is required: `volatile`, `process` or `machine`",
+            ));
+        }
+    };
+    let endpoint = match (string("path")?, string("url")?, string("url_env")?) {
+        (None, None, None) => Endpoint::None,
+        (Some(p), None, None) => Endpoint::path(p),
+        (None, Some(u), None) => Endpoint::Secret(ConnectionSecret::literal(u)),
+        (None, None, Some(name)) => Endpoint::url_env(name),
+        _ => return Err(invalid("give one of `path`, `url` and `url_env`")),
+    };
+    Ok((backend, endpoint, ProviderNeeds::new(needs, durability)))
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_kv_open(
+    options: *const c_char,
+    out: *mut *mut Kv,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            *out = std::ptr::null_mut();
+            let (backend, endpoint, needs) = parse_options(text(options, "options")?)?;
+            let inner = block(async {
+                registry::open_named(&backend, &endpoint, &needs)
+                    .await
+                    .map(|h| h.into_kv())
+                    .map_err(open_error)
+            })?;
+            *out = Box::into_raw(Box::new(Kv { inner }));
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_kv_get(
+    kv: *const Kv,
+    key: *const c_char,
+    value: *mut Buf,
+    found: *mut bool,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if value.is_null() || found.is_null() {
+                return Err(invalid("value or found is NULL"));
+            }
+            value.write(Buf {
+                data: std::ptr::null_mut(),
+                len: 0,
+            });
+            *found = false;
+            let kv = handle(kv)?;
+            let key = text(key, "key")?;
+            if let Some(v) = block(async { kv.inner.get(key).await.map_err(kv_error) })? {
+                let len = v.len();
+                let data = Box::into_raw(v.into_boxed_slice()).cast::<u8>();
+                value.write(Buf { data, len });
+                *found = true;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_kv_put(
+    kv: *const Kv,
+    key: *const c_char,
+    value: *const u8,
+    len: usize,
+    ttl_ms: i64,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let kv = handle(kv)?;
+            let key = text(key, "key")?;
+            let value = if len == 0 {
+                Vec::new()
+            } else if value.is_null() {
+                return Err(invalid("value is NULL and len is not 0"));
+            } else {
+                std::slice::from_raw_parts(value, len).to_vec()
+            };
+            let ttl = u64::try_from(ttl_ms).ok().map(Duration::from_millis);
+            block(async { kv.inner.put(key, value, ttl).await.map_err(kv_error) })
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_kv_delete(
+    kv: *const Kv,
+    key: *const c_char,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let kv = handle(kv)?;
+            let key = text(key, "key")?;
+            block(async { kv.inner.delete(key).await.map_err(kv_error) })
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_kv_close(kv: *mut Kv) {
+    if !kv.is_null() {
+        // A panic in a destructor must not cross the boundary.
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(kv) })));
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_buf_free(buf: Buf) {
+    if !buf.data.is_null() {
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(buf.data, buf.len)) });
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        drop(unsafe { CString::from_raw(s) });
+    }
+}

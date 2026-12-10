@@ -20,12 +20,15 @@ jiff = ["sql", "dep:jiff"]
 json = ["sql", "dep:serde_json"]
 # `pg_wire`: PostgreSQL's wire forms, for the driver crates.
 pg-wire = ["dep:jiff"]
+# `Bounded`: a per-call timeout around any backend (needs a Tokio runtime with time enabled).
+bounded = ["dep:tokio"]
 # `Traced`: one `tracing` span per call, with the shared `persist.*` names.
 tracing = ["dep:tracing"]
 
 [dependencies]
 persistant-core = { workspace = true }
 tracing = { version = "0.1.44", optional = true }
+tokio = { version = "1.53.2", default-features = false, features = ["time"], optional = true }
 # Published version only (portfolio rule 2026-10-07). No dependencies of its own, `no_std`.
 unisql-embed = { version = "0.29.1", optional = true }
 unisql-core = { version = "0.29.1", features = ["serde"], optional = true }

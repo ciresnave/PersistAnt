@@ -10,17 +10,20 @@ keywords = ["sql", "postgres", "tokio-postgres", "persistence"]
 categories = ["database"]
 
 [dependencies]
-persistant-relational = { workspace = true, features = ["pg-wire"] }
+persistant-relational = { workspace = true, features = ["pg-wire", "bounded"] }
 tokio = { version = "1.53.2", default-features = false, features = ["rt"] }
 tokio-postgres = "0.7.19"
 deadpool-postgres = "0.15.0"
 tokio-postgres-rustls = { version = "0.14.0", features = ["ring"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
+# The ledger's checksum and lock key, as sqlx computes them.
+sha2 = "0.11.3"
+crc = "3.4.0"
 
 [dev-dependencies]
 persistant-core = { workspace = true }
-persistant-kv = { workspace = true }
+persistant-kv = { workspace = true, features = ["text-index"] }
 # The differential tests: both PostgreSQL drivers read the same server and must agree.
 persistant-sqlx = { workspace = true }
 tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "time", "sync"] }

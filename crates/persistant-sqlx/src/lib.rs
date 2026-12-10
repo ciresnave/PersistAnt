@@ -11,7 +11,6 @@
 
 pub mod advisory;
 mod array;
-mod bounded;
 #[cfg(feature = "bridge")]
 mod bridge;
 mod decode;
@@ -24,13 +23,13 @@ mod options;
 mod sqlite;
 mod testdb;
 
-pub use bounded::{Bounded, BoundedTx, call_bound_from_env, parse_bound};
 #[cfg(feature = "bridge")]
 pub use bridge::{OnConn, OnPool};
 pub use migrate::{FromSqlxError, migrations_from_sqlx};
 #[cfg(feature = "mysql")]
 pub use mysql::{MysqlBackend, MysqlTx};
 pub use options::{ConnectOptions, TlsPolicy};
+pub use persistant_relational::{Bounded, BoundedTx, call_bound_from_env, parse_bound};
 pub use persistant_relational::{MigrateError, MigrateReport, Migrates, Migration};
 #[cfg(feature = "sqlite")]
 pub use sqlite::{SqliteBackend, SqliteTx};
@@ -59,7 +58,8 @@ pub(crate) fn classify(e: sqlx::Error) -> RelError {
             match db.code().as_deref() {
                 Some("23505") => RelError::unique_violation(constraint, server),
                 Some("23503") => RelError::foreign_key_violation(constraint, server),
-                Some("23514") | Some("23502") => RelError::check_violation(constraint, server),
+                Some("23514") => RelError::check_violation(constraint, server),
+                Some("23502") => RelError::not_null_violation(constraint, server),
                 Some("40001") => RelError::Serialization,
                 Some("40P01") => RelError::Deadlock,
                 Some(c) if c.starts_with("08") || c.starts_with("57P") => {

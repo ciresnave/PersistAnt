@@ -188,7 +188,7 @@ const PG_EPOCH: Date = Date::constant(2000, 1, 1);
 
 fn out_of_range(ty: &str, n: i64) -> String {
     format!(
-        "{ty} out of range ({n}): only years -9999 to 9999 are carried, and not infinity; use PgBackend::pool"
+        "{ty} out of range ({n}): only years -9999 to 9999 are carried, and not infinity; use the driver's own pool"
     )
 }
 

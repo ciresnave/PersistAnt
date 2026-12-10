@@ -195,6 +195,14 @@ pub const SEED: &[(&str, &str)] = &[
         "a unique, a foreign-key and a check violation each report the name of the constraint the schema declared (RelError::constraint); absent where the driver reports no name",
     ),
     (
+        "rel.error.not_null",
+        "NULL written to a NOT NULL column, or the column left out, is reported as a not-null violation (RelError::NotNullViolation), and a CHECK violation on the same table is still a check violation",
+    ),
+    (
+        "rel.error.unavailable",
+        "a transaction whose connection the server killed reports its next statement as the server being unavailable (RelError::Unavailable); absent where there is no server connection (SQLite)",
+    ),
+    (
         "rel.foreign_key",
         "a reference to a missing row is rejected as a foreign key violation, and so is deleting a referenced row",
     ),

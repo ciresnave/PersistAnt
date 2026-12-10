@@ -10,10 +10,11 @@
 use persistant_core::Config;
 use persistant_kv::KvOnRelational;
 use persistant_relational::{
-    ConnectionSecret, Isolation, RelError, RelationalBackend, RelationalTx, Value,
+    ConnectionSecret, Isolation, MigrateError, Migrates, Migration, RelError, RelationalBackend,
+    RelationalTx, Value,
 };
 use persistant_sqlx::PgBackend;
-use persistant_tokio_postgres::{ConnectOptions, TlsPolicy, TokioPgBackend};
+use persistant_tokio_postgres::{Bounded, ConnectOptions, TlsPolicy, TokioPgBackend};
 
 /// The tests share one server and the conformance suites use fixed table names.
 static SERVER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -250,6 +251,28 @@ async fn every_key_value_leaf_comes_out_as_through_sqlx() {
     );
 }
 
+/// With a call timeout, a batch blocked on a row lock held by another session returns the timeout
+/// and leaves nothing applied.
+#[tokio::test]
+async fn a_bounded_backend_gives_the_bounded_call_leaf() {
+    let Some(url) = url() else { return };
+    let _serial = SERVER.lock().await;
+    let db = TokioPgBackend::connect(&url).await.unwrap();
+    let bound = std::time::Duration::from_millis(3000);
+    let kv = KvOnRelational::open(Bounded::new(db, bound)).await.unwrap();
+    let config = Config::new()
+        .with("dialect", "postgres")
+        .with("call_timeout_ms", "3000");
+    let rows = persistant_kv::conformance::certify_leaves(
+        &kv,
+        &config,
+        &Config::new(),
+        &[persistant_kv::conformance::Leaf::BoundedCall],
+    )
+    .await;
+    assert!(rows[0].row.enabled, "{}", rows[0].row.note);
+}
+
 /// The plain test server offers no TLS, so a connection that insists on it must fail there.
 #[tokio::test]
 async fn a_url_that_names_no_tls_mode_never_connects_in_plain_text() {
@@ -342,4 +365,129 @@ async fn over_tls_require_encrypts_and_verify_full_checks_the_certificate() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("certificate"), "{e}");
+}
+
+/// Both drivers on a schema of their own, so the ledger is the test's.
+async fn both_in_schema(schema: &str) -> Option<(TokioPgBackend, PgBackend)> {
+    let url = url()?;
+    let admin = TokioPgBackend::connect(&url).await.unwrap();
+    for sql in [
+        format!("DROP SCHEMA IF EXISTS {schema} CASCADE"),
+        format!("CREATE SCHEMA {schema}"),
+    ] {
+        admin.execute(&sql, &[]).await.expect(&sql);
+    }
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let scoped = format!("{url}{sep}options=-c%20search_path%3D{schema}");
+    Some((
+        TokioPgBackend::connect(&scoped)
+            .await
+            .expect("tokio-postgres"),
+        PgBackend::connect(&scoped).await.expect("sqlx"),
+    ))
+}
+
+#[tokio::test]
+async fn the_migration_leaves_certify_on() {
+    let _serial = SERVER.lock().await;
+    let Some((ours, _)) = both_in_schema("persistant_tp_mig_leaves").await else {
+        return;
+    };
+    let config = Config::new().with("dialect", "postgres");
+    let rows =
+        persistant_relational::migrate_conformance::certify(&ours, &config, &Config::new()).await;
+    let off: Vec<_> = rows
+        .iter()
+        .filter(|c| !c.row.enabled)
+        .map(|c| format!("{}: {}", c.leaf.id(), c.row.note))
+        .collect();
+    assert!(off.is_empty(), "{off:#?}");
+    assert_eq!(
+        rows.len(),
+        persistant_relational::migrate_conformance::MigrateLeaf::ALL.len()
+    );
+}
+
+#[tokio::test]
+async fn each_driver_accepts_the_ledger_the_other_wrote() {
+    let _serial = SERVER.lock().await;
+    let Some((ours, sqlx)) = both_in_schema("persistant_tp_mig_shared").await else {
+        return;
+    };
+    let one = Migration::new(1, "t", "CREATE TABLE t (id BIGINT PRIMARY KEY)");
+    let two = Migration::new(
+        2,
+        "row",
+        "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)",
+    );
+    let three = Migration::new(3, "more", "INSERT INTO t VALUES (3)");
+
+    let a = Migrates::migrate(&ours, std::slice::from_ref(&one))
+        .await
+        .unwrap();
+    assert_eq!(a.applied, [1]);
+    let both_versions = [one.clone(), two.clone()];
+    let b = Migrates::migrate(&sqlx, &both_versions).await.unwrap();
+    assert_eq!((b.applied, b.already_applied), (vec![2], vec![1]));
+    let all = [one.clone(), two.clone(), three];
+    let c = Migrates::migrate(&ours, &all).await.unwrap();
+    assert_eq!((c.applied, c.already_applied), (vec![3], vec![1, 2]));
+    let d = Migrates::migrate(&sqlx, &all).await.unwrap();
+    assert!(d.applied.is_empty(), "{d:?}");
+    assert_eq!(c.checksums, d.checksums);
+    assert_eq!(Migrates::applied_versions(&ours).await.unwrap(), [1, 2, 3]);
+    // Controls: a changed text and a program that knows fewer versions are both refused.
+    let [_, two, three] = all;
+    let changed = [Migration::new(1, "t", "SELECT 1"), two.clone(), three];
+    assert_eq!(
+        Migrates::migrate(&ours, &changed).await.unwrap_err(),
+        MigrateError::ChecksumMismatch { version: 1 }
+    );
+    assert_eq!(
+        Migrates::migrate(&ours, &[one, two]).await.unwrap_err(),
+        MigrateError::NewerThanProgram { version: 3 }
+    );
+}
+
+/// The two drivers take the same lock: started together, one waits for the other. With different
+/// keys both would apply version 1 and one would fail.
+#[tokio::test]
+async fn the_two_drivers_do_not_run_migrations_at_the_same_time() {
+    let _serial = SERVER.lock().await;
+    let Some((ours, sqlx)) = both_in_schema("persistant_tp_mig_lock").await else {
+        return;
+    };
+    let slow = [Migration::new(
+        1,
+        "slow",
+        "SELECT pg_sleep(1); CREATE TABLE t (id BIGINT PRIMARY KEY)",
+    )];
+    let (a, b) = tokio::join!(
+        Migrates::migrate(&ours, &slow),
+        Migrates::migrate(&sqlx, &slow)
+    );
+    let applied = a.expect("tokio-postgres").applied.len() + b.expect("sqlx").applied.len();
+    assert_eq!(applied, 1);
+}
+
+/// A failed run releases the lock: the next run does not wait for it.
+#[tokio::test]
+async fn a_failed_migration_does_not_block_the_next_run() {
+    let _serial = SERVER.lock().await;
+    let Some((ours, sqlx)) = both_in_schema("persistant_tp_mig_failed").await else {
+        return;
+    };
+    let bad = [Migration::new(1, "bad", "SELECT 1/0")];
+    assert!(matches!(
+        Migrates::migrate(&ours, &bad).await,
+        Err(MigrateError::Failed { version: 1, .. })
+    ));
+    let good = [Migration::new(1, "good", "SELECT 1")];
+    let next = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        Migrates::migrate(&sqlx, &good),
+    )
+    .await
+    .expect("the lock was left held");
+    assert_eq!(next.unwrap().applied, [1]);
 }

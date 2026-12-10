@@ -34,8 +34,10 @@ fn classify(e: sqlx::Error) -> RelError {
                 Some(1062) | Some(1586) => RelError::unique_violation(constraint, None),
                 // ER_NO_REFERENCED_ROW_2, ER_ROW_IS_REFERENCED_2
                 Some(1452) | Some(1451) => RelError::foreign_key_violation(constraint, None),
-                // ER_CHECK_CONSTRAINT_VIOLATED (MySQL), ER_CONSTRAINT_FAILED (MariaDB), ER_BAD_NULL_ERROR
-                Some(3819) | Some(4025) | Some(1048) => RelError::check_violation(constraint, None),
+                // ER_CHECK_CONSTRAINT_VIOLATED (MySQL), ER_CONSTRAINT_FAILED (MariaDB)
+                Some(3819) | Some(4025) => RelError::check_violation(constraint, None),
+                // ER_BAD_NULL_ERROR, ER_NO_DEFAULT_FOR_FIELD
+                Some(1048) | Some(1364) => RelError::not_null_violation(constraint, None),
                 // ER_LOCK_DEADLOCK
                 Some(1213) => RelError::Deadlock,
                 // ER_LOCK_WAIT_TIMEOUT

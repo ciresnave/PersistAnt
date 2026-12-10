@@ -6,7 +6,7 @@
 //! second driver. The pool is available through [`TokioPgBackend::pool`].
 //!
 //! It takes the same statements and returns the same values and error classes as `PgBackend` in
-//! `persistant-sqlx`.
+//! `persistant-sqlx`, and its migrations ([`persistant_relational::Migrates`]) share sqlx's ledger.
 //!
 //! ```no_run
 //! use persistant_relational::{RelationalBackend, Value};
@@ -21,10 +21,13 @@
 
 #![warn(missing_docs)]
 
+mod migrate;
 mod tls;
 mod wire;
 
 pub use deadpool_postgres;
+/// A per-call timeout: `Bounded::new(backend, duration)`. It is the one `persistant-sqlx` offers.
+pub use persistant_relational::{Bounded, BoundedTx, call_bound_from_env, parse_bound};
 pub use tls::TlsPolicy;
 
 use deadpool_postgres::{
@@ -60,7 +63,8 @@ fn classify(e: tokio_postgres::Error) -> RelError {
     match code {
         "23505" => RelError::unique_violation(constraint, server),
         "23503" => RelError::foreign_key_violation(constraint, server),
-        "23514" | "23502" => RelError::check_violation(constraint, server),
+        "23514" => RelError::check_violation(constraint, server),
+        "23502" => RelError::not_null_violation(constraint, server),
         "40001" => RelError::Serialization,
         "40P01" => RelError::Deadlock,
         c if c.starts_with("08") || c.starts_with("57P") => RelError::Unavailable(describe(&e)),

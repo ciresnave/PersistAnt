@@ -15,9 +15,7 @@
 //! * a **single statement** outside a transaction, or a `commit` that timed out, may or may not have
 //!   taken effect on the server: the outcome is unknown, as for any timed-out network call.
 
-use persistant_relational::{
-    Dialect, Isolation, RelError, RelationalBackend, RelationalTx, Row, Value,
-};
+use crate::{Dialect, Isolation, RelError, RelationalBackend, RelationalTx, Row, Value};
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;

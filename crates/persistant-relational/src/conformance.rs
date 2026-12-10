@@ -10,6 +10,10 @@
 //!   opaque backend error.
 //! - `rel.foreign_key`: a reference to a missing row is rejected as [`RelError::ForeignKeyViolation`].
 //! - `rel.check_constraint`: a row violating a `CHECK` is rejected as [`RelError::CheckViolation`].
+//! - `rel.error.not_null`: `NULL` written to a `NOT NULL` column, or the column left out, is reported as
+//!   [`RelError::NotNullViolation`], while a `CHECK` on the same table is still a [`RelError::CheckViolation`].
+//! - `rel.error.unavailable`: after another connection kills the one a transaction is on, that transaction's
+//!   next statement is reported as [`RelError::Unavailable`]. SQLite has no server connection to kill, so it is off there.
 //! - `rel.isolation.no_dirty_read`: a write inside an open transaction is invisible to another
 //!   connection until it commits, and visible after (read committed or stronger).
 //! - `rel.isolation.repeatable_read`: inside one transaction begun at that level a row read twice reads the same,
@@ -48,7 +52,7 @@
 //! the target at all (a failure to create it is "missing", not "wrong"). The **known-bad** controls are
 //! real: a [`Defect`] wrapper that makes the same target misbehave in one way (no transactions, lossy
 //! bytes, unclassified errors), and, for the two constraint leaves, the same test run against a schema
-//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json` and `rel.array`: a plain text column; for `rel.catalog`: neither object created; for `rel.error.constraint_name`: the constraints under other names), which must be caught.
+//! created *without* the constraint (for `rel.trigger`: without the trigger; for the two index leaves: without the index; for `rel.json` and `rel.array`: a plain text column; for `rel.catalog`: neither object created; for `rel.error.constraint_name`: the constraints under other names; for `rel.error.not_null`: a nullable column), which must be caught.
 //!
 //! Statements are written per dialect (this is a probe of the dialect itself, not of translation).
 //! Booleans are left out of `rel.values`: how a driver returns one (`BOOL`, `TINYINT(1)`, `0/1`) is a
@@ -106,11 +110,15 @@ pub enum Leaf {
     Catalog,
     /// `rel.error.constraint_name`
     ConstraintName,
+    /// `rel.error.not_null`
+    NotNullClassified,
+    /// `rel.error.unavailable`
+    UnavailableClassified,
 }
 
 impl Leaf {
     /// Every leaf with a test here.
-    pub const ALL: [Leaf; 22] = [
+    pub const ALL: [Leaf; 24] = [
         Leaf::Values,
         Leaf::Transaction,
         Leaf::UniqueClassified,
@@ -133,6 +141,8 @@ impl Leaf {
         Leaf::Array,
         Leaf::Catalog,
         Leaf::ConstraintName,
+        Leaf::NotNullClassified,
+        Leaf::UnavailableClassified,
     ];
 
     /// The capability id.
@@ -160,6 +170,8 @@ impl Leaf {
             Leaf::Array => "rel.array",
             Leaf::Catalog => "rel.catalog",
             Leaf::ConstraintName => "rel.error.constraint_name",
+            Leaf::NotNullClassified => "rel.error.not_null",
+            Leaf::UnavailableClassified => "rel.error.unavailable",
         }
     }
 
@@ -176,7 +188,10 @@ impl Leaf {
             | Leaf::AdvisoryLock
             | Leaf::SessionSetting => &[Defect::NoTransactions],
             Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
-            Leaf::UniqueClassified | Leaf::ConstraintName => &[Defect::UnclassifiedErrors],
+            Leaf::UniqueClassified
+            | Leaf::ConstraintName
+            | Leaf::NotNullClassified
+            | Leaf::UnavailableClassified => &[Defect::UnclassifiedErrors],
             Leaf::ForeignKey
             | Leaf::CheckConstraint
             | Leaf::UpsertWhere
@@ -195,6 +210,7 @@ impl Leaf {
             self,
             Leaf::ForeignKey
                 | Leaf::CheckConstraint
+                | Leaf::NotNullClassified
                 | Leaf::UpsertWhere
                 | Leaf::Trigger
                 | Leaf::PartialUniqueIndex
@@ -486,6 +502,8 @@ pub async fn run_leaf<R: RelationalBackend>(
         Leaf::Array => array(b, &s, constrained).await,
         Leaf::Catalog => catalog(b, &s, constrained).await,
         Leaf::ConstraintName => constraint_name(b, &s, constrained).await,
+        Leaf::NotNullClassified => not_null(b, &s, constrained).await,
+        Leaf::UnavailableClassified => unavailable(b, &s).await,
     }
 }
 
@@ -1844,6 +1862,96 @@ async fn check<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Resul
     .await;
     drop_tables(b, &[T]).await?;
     result
+}
+
+/// `rel.error.not_null`: `NULL` given and column left out are both `NotNullViolation`, and a `CHECK`
+/// on the same table is not. `constrained = false` makes the column nullable.
+async fn not_null<R: RelationalBackend>(b: &R, s: &Sql, constrained: bool) -> Result<(), Failure> {
+    const T: &str = "persistant_rel_not_null";
+    drop_tables(b, &[T]).await?;
+    let nn = if constrained { " NOT NULL" } else { "" };
+    b.execute(
+        &format!(
+            "CREATE TABLE {T} ({}, n BIGINT{nn}, m BIGINT CHECK (m >= 0)){}",
+            s.pk("id"),
+            s.tail()
+        ),
+        &[],
+    )
+    .await?;
+    let result = async {
+        b.execute(&format!("INSERT INTO {T} (id, n) VALUES (1, 0)"), &[])
+            .await?;
+        for (what, sql) in [
+            ("NULL", format!("INSERT INTO {T} (id, n) VALUES (2, NULL)")),
+            ("no value", format!("INSERT INTO {T} (id) VALUES (3)")),
+        ] {
+            match b.execute(&sql, &[]).await {
+                Err(RelError::NotNullViolation { .. }) => {}
+                Ok(_) => return wrong(format!("{what} for a NOT NULL column was accepted")),
+                other => {
+                    return wrong(format!(
+                        "{what} for a NOT NULL column came back as {other:?}"
+                    ));
+                }
+            }
+        }
+        match b
+            .execute(
+                &format!("INSERT INTO {T} (id, n, m) VALUES (4, 0, -1)"),
+                &[],
+            )
+            .await
+        {
+            Err(RelError::CheckViolation { .. }) => Ok(()),
+            Ok(_) => wrong("a row violating a CHECK was accepted"),
+            other => wrong(format!("a row violating a CHECK came back as {other:?}")),
+        }
+    }
+    .await;
+    drop_tables(b, &[T]).await?;
+    result
+}
+
+/// `rel.error.unavailable`: a transaction pins one connection; another kills it on the server; the
+/// transaction's next statement must say the server went away.
+async fn unavailable<R: RelationalBackend>(b: &R, s: &Sql) -> Result<(), Failure> {
+    let who = match s.0 {
+        Dialect::Postgres => "SELECT pg_backend_pid()::bigint",
+        Dialect::MySql | Dialect::MariaDb => "SELECT CAST(CONNECTION_ID() AS SIGNED)",
+        _ => {
+            return Err(Failure::Backend(RelError::Unsupported(
+                "no server connection to kill".to_string(),
+            )));
+        }
+    };
+    let mut tx = b.begin(Isolation::ReadCommitted).await?;
+    let rows = tx.query(who, &[]).await?;
+    let Some(&Value::Int(id)) = rows.first().and_then(|r| r.values.first()) else {
+        let _ = tx.rollback().await;
+        return wrong(format!("the connection id came back as {rows:?}"));
+    };
+    let kill = match s.0 {
+        // Waits (up to 5 s) until the backend has gone.
+        Dialect::Postgres => format!("SELECT pg_terminate_backend({id}, 5000)"),
+        _ => format!("KILL {id}"),
+    };
+    // A server that does not let this user kill its own connection cannot be probed.
+    if let Err(e) = b.execute(&kill, &[]).await {
+        let _ = tx.rollback().await;
+        return Err(Failure::Backend(RelError::Unsupported(format!(
+            "the connection could not be killed: {e}"
+        ))));
+    }
+    let after = tx.query(who, &[]).await;
+    let _ = tx.rollback().await;
+    match after {
+        Err(RelError::Unavailable(_)) => Ok(()),
+        Ok(_) => wrong("a statement on a killed connection succeeded"),
+        Err(e) => wrong(format!(
+            "a statement on a killed connection came back as {e:?}"
+        )),
+    }
 }
 
 /// `rel.error.constraint_name`: a unique, a foreign-key and a check violation each name the
