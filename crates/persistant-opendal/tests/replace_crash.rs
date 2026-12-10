@@ -14,8 +14,13 @@ fn child_entry() {
     crash::maybe_run_child();
 }
 
+/// A work directory under Cargo's target directory, not the system temp directory.
+fn work_dir() -> tempfile::TempDir {
+    tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
+}
+
 fn dirs(name: &str) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
-    let work = tempfile::tempdir().unwrap();
+    let work = work_dir();
     let root = work.path().join(format!("{name}-root"));
     let scratch = work.path().join(format!("{name}-scratch"));
     std::fs::create_dir_all(&root).unwrap();
@@ -51,7 +56,7 @@ fn known_bad_control_an_in_place_write_is_found_torn() {
 
 #[test]
 fn certification_rows_say_on_with_the_scratch_dir_and_missing_without() {
-    let work = tempfile::tempdir().unwrap();
+    let work = work_dir();
     let rows = crash::certify_replace(work.path(), &CHILD_ARGS, &Config::new()).unwrap();
     assert_eq!(rows.len(), 2);
     let unset = &rows[0];

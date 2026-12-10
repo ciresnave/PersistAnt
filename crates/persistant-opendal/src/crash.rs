@@ -223,6 +223,9 @@ pub fn run(
 /// With the scratch directory the target is killed and judged against both controls. Without it the
 /// driver itself refuses `replace_atomic` (it writes in place), so the row is `missing` and no
 /// process is killed.
+///
+/// `work` receives the files the kills leave behind, torn ones included. A directory under Cargo's
+/// target directory is a good place for it.
 pub fn certify_replace(
     work: &Path,
     child_args: &[&str],

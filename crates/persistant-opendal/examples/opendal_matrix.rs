@@ -47,7 +47,10 @@ fn main() {
         .with("arch", std::env::consts::ARCH);
     // The crash half of `blob.replace_atomic` kills child processes, so it runs before any
     // runtime exists.
-    let work = tempfile::tempdir().unwrap();
+    // The crash test's files go beside this binary (in the target directory), not in the system
+    // temp directory.
+    let exe = std::env::current_exe().expect("own path");
+    let work = tempfile::tempdir_in(exe.parent().expect("exe directory")).expect("work dir");
     let crash_rows =
         persistant_opendal::crash::certify_replace(work.path(), &[], &env).expect("crash test ran");
     let tmp_work = work.path().to_string_lossy().into_owned();

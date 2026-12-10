@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.1 — Fixed: the opendal crash test no longer works in the system temp directory
+
+`persistant-opendal`'s crash test (`tests/replace_crash.rs`) and the `opendal_matrix` example now make
+the crash test's work directories under Cargo's target directory instead of the system temp directory.
+No behavior or API change.
+
 ## 0.24.0 — **BREAKING**: more OpenDAL errors are `BlobError::Io`; one statement for a batch's stripe locks; `SecretSource`; `rel.trigger`; `ops.pitr`
 
 A key-value batch on PostgreSQL, MySQL and MariaDB takes all its stripe locks with one statement, in ascending order, instead of one statement per stripe. No speed change is claimed. Verified: the row 47 tests on PostgreSQL 16 and MySQL 8.4, and a new ordering test that fails when the sort is reversed.
