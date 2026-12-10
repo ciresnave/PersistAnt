@@ -78,7 +78,8 @@ if ($LASTEXITCODE -ne 0) { throw "could not restrict the ACL of $Key" }
 $VmName = "pa-durability-run-$PID"
 # The guest's address. NOT its DNS name: the Default Switch keeps the name of the provisioning VM (same
 # hostname, another address) and answers with that, so port 22 times out. Found from the VM's own
-# adapter instead (Resolve-GuestAddress); the name is the last resort.
+# adapter instead (Resolve-GuestAddress). The name is never connected to (see Wait-Guest); it is only the
+# value shown in diagnostics until an address is found.
 $Guest = 'pa-durability.mshome.net'
 $SshOpts = @('-i', $Key, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
     '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'LogLevel=ERROR')
@@ -138,9 +139,12 @@ function Invoke-Guest([string]$Command) {
 function Wait-Guest([int]$Seconds = 300) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
-        $null = Resolve-GuestAddress
-        $r = Invoke-Guest 'true'
-        if ($r.Code -eq 0) { return }
+        # No ssh until THIS VM's adapter has an address: another VM built from the same image answers
+        # to the same DNS name with the same key (runs 48084083330, 48355907995, 48454847495).
+        if (Resolve-GuestAddress) {
+            $r = Invoke-Guest 'true'
+            if ($r.Code -eq 0) { return }
+        }
         Start-Sleep -Seconds 3
     }
     Write-VmDiagnostics
