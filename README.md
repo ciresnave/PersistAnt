@@ -220,6 +220,33 @@ unchanged; these features, all off by default, re-export the rest under one modu
 Nothing here is on by derivation: a capability is on for a backend and version only where a
 recorded test says so (`matrix/*.tsv`).
 
+### Which backend, endpoint and example (the registry)
+
+Backend names for `registry::open_named(name, &endpoint, &needs)`: `memory` and `fs` (blob and key-value
+over blob; no locks, no leases), `sqlite`, `sqlite-full` and `sqlite-secure`, `postgres`, `mysql`,
+`mariadb` (relational, and key-value and leases over it). A name whose backend cannot give a requested
+capability is refused at the open, with the unmet ids.
+
+- **Endpoint:** `Endpoint::None` (`memory`), `Endpoint::path(dir_or_file)` (`fs`, `sqlite*`) or
+  `Endpoint::url_env("VAR")` (`postgres`, `mysql`, `mariadb`: the URL is read from that environment
+  variable when the backend opens, so it is never in your code or in a `Debug` print). `Endpoint::Url` is
+  deprecated since 0.17.0. A connection string with no TLS mode requires TLS.
+- **Durability** in `ProviderNeeds::new(ids, durability)`: `Volatile` (lost at exit), `Process` (survives
+  the process exiting or crashing) or `Machine` (flushed to stable storage before it is acknowledged).
+- **Async or blocking:** `persistant::registry::open_named(..).await` and
+  `persistant::blocking::registry::open_named(..)` take the same arguments.
+
+| To do this | Capability ids | Cargo feature | Compiled example (run with `cargo run --example <name> --features <feature>`) |
+|---|---|---|---|
+| Key-value in memory | `kv.get`, `kv.put` | `registry` | `hello` |
+| Large value, streamed in, ranged out | `blob.write_stream`, `blob.write_stream.atomic`, `blob.read_range` | `registry` | `registry_blob_stream` |
+| SQL with parameters in a transaction | `rel.transaction` | `registry-sqlite`, `registry-postgres` or `registry-mysql` | `relational` |
+| Schema migrations | see the example | `registry-sqlite` | `migrations` |
+| A lease with a fencing token (one holder at a time) | `lock.lease`, `lock.fencing` | `registry-sqlite` | `lease`, using `persistant::kv::Lease::acquire` |
+
+The examples are the working answer to "what is the call?": they are compiled, so a signature that
+changed breaks the build instead of this page.
+
 ## Published versions
 
 Releases are on crates.io, and not every version number was published (0.4.5 to 0.4.7 were not). Check the registry, not this file, before depending on one.

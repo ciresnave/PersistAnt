@@ -1,6 +1,6 @@
 # Design: bindings for other languages
 
-ROADMAP row 15. A design note: nothing here is built. The earlier timing condition (`DESIGN-KINDS` 6 and non-goal
+ROADMAP row 15. Step 1 of section 5 is built (`crates/persistant-node`, not published); the rest is design. The earlier timing condition (`DESIGN-KINDS` 6 and non-goal
 11) was lifted by CireSnave, board 552, as relayed by pm-ants on 2026-12-04: "I agree that PersistAnt appears to
 work.  We can write bindings for other languages on it any time."
 
@@ -38,8 +38,9 @@ The open question is where the shape of `data` is defined.
 | B. Generated from TypeScript | Suits a TypeScript-first project | Rust types and `upgrade` become generated or hand-matched code |
 | C. Written by hand as JSON Schema, both sides generated | Neutral | A third language to maintain; generators differ in what they accept |
 
-**Proposed: A**, with the checked-in schema file as the only thing a binding reads, so moving to C later changes
-who writes the file and nothing downstream. Not decided.
+**Decided: A** (pm-ants, 2026-12-08), on the condition that the checked-in schema file is the only thing a binding
+reads, so moving to C later changes who writes the file and nothing downstream. `persistant::record_schema`
+(feature `record-schema`) writes it.
 
 Whichever is chosen:
 
@@ -58,14 +59,19 @@ Whichever is chosen:
 | Python | `PyO3` with `maturin` | Start on the blocking facade; async later |
 | C ABI | `cbindgen` over a small crate | The base for other languages; ownership and error rules must be written down by hand |
 
-None of these tools has been tried here, and their current versions have not been checked. A Worker or browser
+`napi-rs` 3.17.0 is used for step 1; the other two tools have not been tried here. The binding needs Node 24 or
+later. `decodeRecord` reads a record against its schema file, so a marked field is a `bigint` whatever its value;
+`parseJson`, with no schema, returns one only for an integer a number cannot hold exactly. A 64-bit field inside
+an enum with data, or any union other than `Option`, is refused. `node types.mjs <name.schema.json>` prints the TypeScript types for that file;
+a keyword it does not understand is an error. A Worker or browser
 target is out: it cannot load a native library.
 
 ## 5. Order of work
 
 1. TypeScript, key-value only, one platform, with the refusal and big-integer tests. It is the one that shows
    whether sections 2 and 3 hold.
-2. The shared record fixtures and the schema file.
+2. The shared record fixtures and the schema file. Built: `tests/fixtures/records`, read by
+   `tests/record_schema.rs` and `crates/persistant-node/test/record.test.mjs`.
 3. The other platforms and packaging. Publishing to npm or PyPI is a new publication channel: the PM and
    CireSnave decide it before anything is published.
 4. Python, then the C ABI, as consumers set the order.

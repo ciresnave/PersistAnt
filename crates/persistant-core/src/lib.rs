@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! PersistAnt's vocabulary and verification model. No I/O except [`owner_only`] (owner-only files); the one dependency is `capant`, which reads and writes the matrix file (and `windows-sys` on Windows).
+//! PersistAnt's vocabulary and verification model. No I/O except [`owner_only`] (owner-only files) and [`atomic_file`] (atomic replace); the one dependency is `capant`, which reads and writes the matrix file (and `windows-sys` on Windows).
 //!
 //! A **capability** is a boolean for one `(backend, version, config)`; it is off until an automated
 //! test passed (`docs/DESIGN-KINDS.md` §2.1). This crate holds the pieces every kind shares:
@@ -13,6 +13,7 @@
 #![warn(missing_docs)]
 
 mod adapter;
+pub mod atomic_file;
 pub mod bench;
 pub mod choose;
 mod config;

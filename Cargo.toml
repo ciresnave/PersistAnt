@@ -1,18 +1,18 @@
 [workspace]
-members = [".", "crates/persistant-core", "crates/persistant-blob", "crates/persistant-opendal", "crates/persistant-kv", "crates/persistant-relational", "crates/persistant-sqlx", "crates/persistant-migrate", "crates/persistant-macros"]
+members = [".", "crates/persistant-core", "crates/persistant-blob", "crates/persistant-opendal", "crates/persistant-kv", "crates/persistant-relational", "crates/persistant-sqlx", "crates/persistant-migrate", "crates/persistant-macros", "crates/persistant-node"]
 
 [workspace.package]
-version = "0.24.1"
+version = "0.25.0"
 
 [workspace.dependencies]
-persistant-core = { version = "0.24.1", path = "crates/persistant-core" }
-persistant-blob = { version = "0.24.1", path = "crates/persistant-blob" }
-persistant-kv = { version = "0.24.1", path = "crates/persistant-kv" }
-persistant-opendal = { version = "0.24.1", path = "crates/persistant-opendal" }
-persistant-relational = { version = "0.24.1", path = "crates/persistant-relational" }
-persistant-sqlx = { version = "0.24.1", path = "crates/persistant-sqlx" }
-persistant-migrate = { version = "0.24.1", path = "crates/persistant-migrate" }
-persistant-macros = { version = "0.24.1", path = "crates/persistant-macros" }
+persistant-core = { version = "0.25.0", path = "crates/persistant-core" }
+persistant-blob = { version = "0.25.0", path = "crates/persistant-blob" }
+persistant-kv = { version = "0.25.0", path = "crates/persistant-kv" }
+persistant-opendal = { version = "0.25.0", path = "crates/persistant-opendal" }
+persistant-relational = { version = "0.25.0", path = "crates/persistant-relational" }
+persistant-sqlx = { version = "0.25.0", path = "crates/persistant-sqlx" }
+persistant-migrate = { version = "0.25.0", path = "crates/persistant-migrate" }
+persistant-macros = { version = "0.25.0", path = "crates/persistant-macros" }
 
 [package]
 name = "persistant"
@@ -59,10 +59,13 @@ persistant-opendal = { workspace = true, optional = true }
 persistant-sqlx = { workspace = true, optional = true }
 # The compile-time SQL macro (a proc-macro crate): opt in with `sql-macros`.
 persistant-macros = { workspace = true, optional = true }
+schemars = { version = "1.2.3", optional = true }
 
 [features]
 # Each feature re-exports one crate under the module named in `src/lib.rs`. None changes `Store`.
 core = ["dep:persistant-core"]
+# `persistant::record_schema`: the JSON Schema of a `Record`, for readers in other languages.
+record-schema = ["dep:schemars"]
 blob = ["dep:persistant-blob", "core"]
 blob-tracing = ["blob", "persistant-blob/tracing"]
 relational = ["dep:persistant-relational"]
@@ -84,15 +87,17 @@ registry-mysql = ["registry", "sqlx-driver", "persistant-sqlx/mysql"]
 all-backends = ["registry", "registry-sqlite", "registry-postgres", "registry-mysql"]
 # `persistant::sql!`: build-time checked and translated SQL, run with `execute_sql` / `query_sql`.
 sql-macros = ["dep:persistant-macros", "relational", "persistant-relational/sql"]
-# `FromValue` / `ToValue` for `uuid::Uuid`, `chrono` and `serde_json::Value` (canonical text; see docs/DECODER-AUDIT.md).
+# `FromValue` / `ToValue` for `uuid::Uuid`, `jiff` and `serde_json::Value` (canonical text; see docs/DECODER-AUDIT.md).
 sql-uuid = ["sql-macros", "persistant-relational/uuid"]
-# Deprecated (RUSTSEC-2026-0543): to be removed no later than 2027-01-09; `sql-jiff` is the replacement.
-sql-chrono = ["sql-macros", "persistant-relational/chrono"]
 sql-jiff = ["sql-macros", "persistant-relational/jiff"]
 sql-json = ["sql-macros", "persistant-relational/json"]
 # `persistant::sqlx_query!`, `sqlx_query_as!`, `sqlx_query_scalar!`: sqlx's argument shape, typed from `.sqlx` offline data, run through UniSQL and PersistAnt (docs/DESIGN-SQLX-BRIDGE.md). `sqlx-query-checked` also runs sqlx's own check of each literal (your crate depends on sqlx with its `macros` feature).
 sqlx-query = ["sql-macros"]
 sqlx-query-checked = ["sqlx-query", "persistant-macros/sqlx-check"]
+
+[[test]]
+name = "record_schema"
+required-features = ["record-schema"]
 
 [[test]]
 name = "registry_erased"

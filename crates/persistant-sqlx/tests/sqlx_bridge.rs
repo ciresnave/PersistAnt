@@ -31,7 +31,7 @@ async fn on_a_pool_and_inside_an_sqlx_transaction() {
     .unwrap();
 
     let id = uuid::Uuid::from_u128(0x1111_1111_2222_3333_4444_5555_6666_7777);
-    let at = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+    let at = jiff::Timestamp::from_second(1_700_000_000).unwrap();
     let n = sqlx_query!(
         crate = ::persistant_relational,
         sqlx = none,

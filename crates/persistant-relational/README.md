@@ -4,7 +4,7 @@ PersistAnt's relational kind: a deliberately small `RelationalBackend` trait, po
 
 The trait runs a statement with parameters, begins a transaction, and reports the dialect and server version. It is not a query builder or a row mapper. `persistant-sqlx` is a driver.
 
-Features: `sql` (the value the `persistant::sql!` macro expands to), `catalog` (schema snapshot), `uuid`, `chrono`, `json`, `tracing`.
+Features: `sql` (the value the `persistant::sql!` macro expands to), `catalog` (schema snapshot), `uuid`, `jiff`, `json`, `tracing`.
 
 Part of [PersistAnt](https://github.com/ciresnave/PersistAnt); all its crates share one version number. Design: [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md).
 

@@ -5,10 +5,6 @@ all-features = true
 [advisories]
 version = 2
 ignore = [
-    # chrono 0.4.45 via persistant-relational (feature `chrono`) and sqlx-core 0.9.0. Dated ignore, expires 2026-12-17 (PM ruling 2026-11-17):
-    # Renewed 2026-11-22 (pm-ants): moving persistant-relational off chrono alone does not clear this, because persistant-sqlx keeps sqlx's `chrono` feature for Humboldt's query! sites (tests/sqlx_features.rs). Remove when ROADMAP row 42 is done together with that consumer change, or renew again with a reason.
-    # Renewed once, expires 2027-01-16. Never renew a second time.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice, no known vulnerability; renewed once (PM, CireSnave 2026-12-04, board 553 A), never twice; exit: replace chrono with jiff (ROADMAP row 54, due 2026-12-31); expires 2027-01-16" },
 ]
 
 [licenses]
