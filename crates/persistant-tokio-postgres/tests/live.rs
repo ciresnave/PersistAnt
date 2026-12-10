@@ -267,6 +267,35 @@ async fn a_url_that_names_no_tls_mode_never_connects_in_plain_text() {
 }
 
 #[tokio::test]
+async fn the_pool_bounds_and_application_name_are_applied() {
+    let Some(url) = url() else { return };
+    let options = ConnectOptions::default()
+        .with_tls(TlsPolicy::Disable)
+        .with_max_connections(1)
+        .with_acquire_timeout(std::time::Duration::from_millis(500))
+        .with_application_name("persistant-options-test");
+    let db = TokioPgBackend::connect_with(&ConnectionSecret::literal(url), &options)
+        .await
+        .unwrap();
+    let mut tx = db.begin(Isolation::ReadCommitted).await.unwrap();
+    let row = tx
+        .connection()
+        .unwrap()
+        .query_one("SELECT current_setting('application_name')", &[])
+        .await
+        .unwrap();
+    assert_eq!(row.get::<_, String>(0), "persistant-options-test");
+    // The only connection is the transaction's: the next caller waits for the bound, not the 10 s default.
+    let started = std::time::Instant::now();
+    let e = db.query("SELECT 1", &[]).await.unwrap_err();
+    assert!(matches!(e, RelError::Unavailable(_)), "{e:?}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    tx.rollback().await.unwrap();
+    // The control: with the connection back, the same call works.
+    db.query("SELECT 1", &[]).await.unwrap();
+}
+
+#[tokio::test]
 async fn the_password_is_in_no_error_and_no_debug_print() {
     let canary = "canary-9f3ab1";
     // A closed port, and a string that does not parse.
