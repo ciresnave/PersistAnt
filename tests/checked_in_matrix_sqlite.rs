@@ -13,14 +13,14 @@ fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
     // Each also records `kv.in_relational_transaction` and `rel.skip_locked` (off) on `sqlite` and
     // `sqlite-full`, `storage.no_plaintext_at_rest` (off) on both and on the secure profile, and
     // `rel.trigger` (on) on both.
-    const VERSIONS: [(&str, usize); 2] = [("3.51.3", 106), ("3.54.1", 106)];
+    const VERSIONS: [(&str, usize); 2] = [("3.51.3", 122), ("3.54.1", 122)];
     for (v, per_os) in VERSIONS {
         let n = m.rows().iter().filter(|r| r.version.ends_with(v)).count();
         assert_eq!(n, 3 * per_os, "rows recorded for SQLite {v}");
     }
     assert_eq!(
         m.rows().len(),
-        3 * (106 + 106),
+        3 * (122 + 122),
         "no other SQLite version is recorded"
     );
     // Each operating system recorded its own share of every version: a file whose rows were all
@@ -77,6 +77,11 @@ fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
                     | "rel.error.deadlock"
                     | "rel.isolation.repeatable_read"
                     | "rel.isolation.serializable"
+                    | "rel.array"
+                    | "rel.catalog"
+                    | "rel.error.constraint_name"
+                    | "rel.json"
+                    | "rel.session_setting"
             ),
             "{}: {}",
             r.subject,

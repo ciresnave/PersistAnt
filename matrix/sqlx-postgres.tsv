@@ -5,6 +5,7 @@ capability	kv.delete	kv-on-relational:postgres	0.25+16.15	dialect=postgres	yes		
 capability	kv.ttl	kv-on-relational:postgres	0.25+16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=kv::kv.ttl;sleep_ms=1200;ttl_ms=1000	
 capability	kv.put_if_absent	kv-on-relational:postgres	0.25+16.15	dialect=postgres	yes		arch=x86_64;contenders=16;os=linux;probe=kv::kv.put_if_absent;rounds=20;value_bytes=1024	
 capability	kv.prefix_list	kv-on-relational:postgres	0.25+16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=kv::kv.prefix_list	
+capability	kv.prefix_list.exactly_once	kv-on-relational:postgres	0.25+16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=kv::kv.prefix_list.exactly_once	
 capability	kv.ordered_scan	kv-on-relational:postgres	0.25+16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=kv::kv.ordered_scan	
 capability	kv.compare_and_swap	kv-on-relational:postgres	0.25+16.15	dialect=postgres	yes		arch=x86_64;contenders=16;os=linux;probe=kv::kv.compare_and_swap;rounds=20	
 capability	kv.compare_and_delete	kv-on-relational:postgres	0.25+16.15	dialect=postgres	yes		arch=x86_64;contenders=16;os=linux;probe=kv::kv.compare_and_delete;rounds=20	
@@ -41,6 +42,14 @@ capability	rel.skip_locked	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=l
 capability	rel.advisory_lock	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.advisory_lock	
 capability	rel.upsert_where	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.upsert_where	
 capability	rel.trigger	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.trigger	
+capability	rel.unique_index.partial	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.unique_index.partial	
+capability	rel.unique_index.expression	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.unique_index.expression	
+capability	rel.session_setting	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.session_setting	
+capability	rel.json	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.json	
+capability	rel.array	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.array	
+capability	rel.catalog	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.catalog	
+capability	rel.error.constraint_name	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.error.constraint_name	
+capability	rel.bulk_copy	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.bulk_copy	
 capability	rel.migrate.apply	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
 capability	rel.migrate.checksum	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.checksum	
 capability	rel.migrate.newer	postgres	16.15	dialect=postgres	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.newer	

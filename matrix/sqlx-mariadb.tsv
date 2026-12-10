@@ -5,6 +5,7 @@ capability	kv.delete	kv-on-relational:mariadb	0.25+11.4.13	dialect=mariadb	yes		
 capability	kv.ttl	kv-on-relational:mariadb	0.25+11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=kv::kv.ttl;sleep_ms=1200;ttl_ms=1000	
 capability	kv.put_if_absent	kv-on-relational:mariadb	0.25+11.4.13	dialect=mariadb	yes		arch=x86_64;contenders=16;os=linux;probe=kv::kv.put_if_absent;rounds=20;value_bytes=1024	
 capability	kv.prefix_list	kv-on-relational:mariadb	0.25+11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=kv::kv.prefix_list	
+capability	kv.prefix_list.exactly_once	kv-on-relational:mariadb	0.25+11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=kv::kv.prefix_list.exactly_once	
 capability	kv.ordered_scan	kv-on-relational:mariadb	0.25+11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=kv::kv.ordered_scan	
 capability	kv.compare_and_swap	kv-on-relational:mariadb	0.25+11.4.13	dialect=mariadb	yes		arch=x86_64;contenders=16;os=linux;probe=kv::kv.compare_and_swap;rounds=20	
 capability	kv.compare_and_delete	kv-on-relational:mariadb	0.25+11.4.13	dialect=mariadb	yes		arch=x86_64;contenders=16;os=linux;probe=kv::kv.compare_and_delete;rounds=20	
@@ -41,6 +42,13 @@ capability	rel.skip_locked	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=l
 capability	rel.advisory_lock	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.advisory_lock	database does not support: mariadb has no transaction-scoped named lock
 capability	rel.upsert_where	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.upsert_where	
 capability	rel.trigger	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.trigger	
+capability	rel.unique_index.partial	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.unique_index.partial	database does not support: MySQL and MariaDB have no index with a WHERE predicate
+capability	rel.unique_index.expression	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.unique_index.expression	database does not support: MariaDB has no index on an expression
+capability	rel.session_setting	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.session_setting	database does not support: mariadb has no transaction-local setting
+capability	rel.json	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.json	
+capability	rel.array	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.array	database does not support: mariadb has no array column type
+capability	rel.catalog	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.catalog	
+capability	rel.error.constraint_name	mariadb	11.4.13	dialect=mariadb	no	missing	arch=x86_64;os=linux;probe=rel::rel.error.constraint_name	database does not support: violating persistant_cname_unique reports no constraint name
 capability	rel.migrate.apply	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.apply	
 capability	rel.migrate.checksum	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.checksum	
 capability	rel.migrate.newer	mariadb	11.4.13	dialect=mariadb	yes		arch=x86_64;os=linux;probe=rel::rel.migrate.newer	
