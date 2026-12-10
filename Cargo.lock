@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-tokio-postgres"
-version = "0.24.0"
+version = "0.26.0"
 dependencies = [
  "deadpool-postgres",
  "persistant-core",
