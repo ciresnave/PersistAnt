@@ -1250,7 +1250,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-redis"
-version = "0.24.0"
+version = "0.26.0"
 dependencies = [
  "persistant-core",
  "persistant-kv",
