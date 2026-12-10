@@ -22,7 +22,7 @@ bridge = ["persistant-relational/sql"]
 
 [dependencies]
 persistant-core = { workspace = true }
-persistant-relational = { workspace = true, features = ["catalog"] }
+persistant-relational = { workspace = true, features = ["catalog", "pg-wire"] }
 tokio = { version = "1.53.2", default-features = false, features = ["sync", "time", "rt"] }
 # The date and time types the row decoder reads into. sqlx's own `time` and `chrono` features must stay off here: see tests/sqlx_features.rs.
 jiff = { version = "1", default-features = false, features = ["std"] }

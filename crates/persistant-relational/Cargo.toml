@@ -18,6 +18,8 @@ catalog = ["dep:unisql-core"]
 uuid = ["sql", "dep:uuid"]
 jiff = ["sql", "dep:jiff"]
 json = ["sql", "dep:serde_json"]
+# `pg_wire`: PostgreSQL's wire forms, for the driver crates.
+pg-wire = ["dep:jiff"]
 # `Traced`: one `tracing` span per call, with the shared `persist.*` names.
 tracing = ["dep:tracing"]
 

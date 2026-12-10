@@ -1,0 +1,26 @@
+[package]
+name = "persistant-tokio-postgres"
+version.workspace = true
+edition = "2024"
+rust-version = "1.94"
+description = "PersistAnt's relational driver for PostgreSQL over tokio-postgres."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ciresnave/PersistAnt"
+keywords = ["sql", "postgres", "tokio-postgres", "persistence"]
+categories = ["database"]
+
+[dependencies]
+persistant-relational = { workspace = true, features = ["pg-wire"] }
+tokio = { version = "1.53.2", default-features = false, features = ["rt"] }
+tokio-postgres = "0.7.19"
+deadpool-postgres = "0.15.0"
+tokio-postgres-rustls = { version = "0.14.0", features = ["ring"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+
+[dev-dependencies]
+persistant-core = { workspace = true }
+persistant-kv = { workspace = true }
+# The differential tests: both PostgreSQL drivers read the same server and must agree.
+persistant-sqlx = { workspace = true }
+tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "time", "sync"] }
