@@ -5,3 +5,5 @@ The secret handle is now `persistant_core::Secret`, so every kind of store takes
 **BREAKING:** `resolve` returns `Result<Redacted, SecretError>`, where it returned `RelError`: an implementation of `SecretSource` changes its return type, and builds the error with `SecretError::new`. `?` still turns it into `RelError::Backend` or `KvError::Backend`. Because `RelError` now has a `From` conversion, a block that used `?` on a `RelError` without naming its error type may need `Ok::<_, RelError>(..)`. `Debug` prints `Secret::Env(..)` where it printed `ConnectionSecret::Env(..)`, and an unreadable file is reported as `secret file ...`.
 
 `persistant-redis`: `RedisKv::open_secret` and `open_secret_with` take a `Secret` holding the URL.
+
+`persistant-tokio-postgres`: a migration that committed is no longer reported as failed when only the time it took could not be written to the ledger.

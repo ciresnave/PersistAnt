@@ -491,3 +491,24 @@ async fn a_failed_migration_does_not_block_the_next_run() {
     .expect("the lock was left held");
     assert_eq!(next.unwrap().applied, [1]);
 }
+
+/// The time taken is written after the commit: failing to write it does not fail a migration that
+/// applied.
+#[tokio::test]
+async fn a_timing_that_cannot_be_written_does_not_fail_an_applied_migration() {
+    let _serial = SERVER.lock().await;
+    let Some((ours, _)) = both_in_schema("persistant_tp_mig_timing").await else {
+        return;
+    };
+    let one = [Migration::new(
+        1,
+        "no updates",
+        "CREATE FUNCTION no_update() RETURNS trigger LANGUAGE plpgsql \
+         AS $$ BEGIN RAISE EXCEPTION 'no updates'; END $$; \
+         CREATE TRIGGER no_update BEFORE UPDATE ON _sqlx_migrations \
+         FOR EACH ROW EXECUTE FUNCTION no_update()",
+    )];
+    let report = Migrates::migrate(&ours, &one).await.expect("it applied");
+    assert_eq!(report.applied, [1]);
+    assert_eq!(Migrates::applied_versions(&ours).await.unwrap(), [1]);
+}
