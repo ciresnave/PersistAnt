@@ -1,0 +1,20 @@
+[package]
+name = "persistant-redis"
+version.workspace = true
+edition = "2024"
+rust-version = "1.94"
+description = "PersistAnt's key-value backend for Redis and Valkey."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ciresnave/PersistAnt"
+keywords = ["storage", "persistence", "key-value", "redis", "valkey"]
+categories = ["database"]
+
+[dependencies]
+persistant-core = { workspace = true }
+persistant-kv = { workspace = true }
+redis = { version = "1.8.4", default-features = false, features = ["script", "tokio-comp", "connection-manager", "tls-rustls-webpki-roots", "tokio-rustls-comp"] }
+# redis enables no crypto provider of its own; without one a `rediss://` connection panics.
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "time"] }
