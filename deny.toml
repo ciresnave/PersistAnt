@@ -22,6 +22,9 @@ allow = [
     # webpki-roots (Mozilla's CA bundle as data), pulled by sqlx's `tls-rustls-ring-webpki`; a
     # permissive data licence. Allowed here at 0.4.28; the PM may prefer `native-roots` instead.
     "CDLA-Permissive-2.0",
+    # xxhash-rust (the `redis` client's hasher, so `persistant-redis` and the `registry-redis` feature); the Boost licence is
+    # permissive and OSI approved. Allowed here at xxhash-rust 0.8.21; the PM may prefer otherwise.
+    "BSL-1.0",
 ]
 
 [bans]
