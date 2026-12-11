@@ -242,8 +242,11 @@ impl OpendalBlob {
     /// left only in the operating system's cache. The root itself must already exist durably. If
     /// that sync fails the error is returned although the change may be in place.
     ///
-    /// **This is not a certified power-loss capability:** no matrix row records it and the declared
-    /// durability class is unchanged.
+    /// The matrix rows are recorded under the config fact `sync_directories=on`. The one power-cut
+    /// row (`matrix/opendal-machine.tsv`, backend `opendal-fs-create`) covers `create_exclusive`
+    /// of keys in new subdirectories, on ext4 under Hyper-V; the other changes take the same syncs
+    /// and have no power-cut row of their own. The driver's declared class is unchanged: the
+    /// registry id `fs-durable` is where a Machine claim is made, with that scope.
     ///
     /// **A no-op** on Windows (a directory cannot be synced this way), without a scratch directory
     /// (the value is written in place) and on the memory service.
@@ -251,6 +254,7 @@ impl OpendalBlob {
     pub fn sync_directories(mut self) -> Self {
         if cfg!(unix) && self.fs.as_ref().is_some_and(|f| f.scratch.is_some()) {
             self.sync_dirs = true;
+            self.config = self.config.with("sync_directories", "on");
         }
         self
     }

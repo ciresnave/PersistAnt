@@ -73,19 +73,35 @@ async fn run(env: Config, crash_rows: Vec<Row>, lock_row: Row) {
     let root_b = tempfile::tempdir().unwrap();
     let root_c = tempfile::tempdir().unwrap();
     let root_d = tempfile::tempdir().unwrap();
+    let root_e = tempfile::tempdir().unwrap();
+    let root_f = tempfile::tempdir().unwrap();
     let scratch_b = tempfile::tempdir().unwrap();
     let scratch_d = tempfile::tempdir().unwrap();
-    let tmp: Vec<String> = [&root_a, &root_b, &root_c, &root_d, &scratch_b, &scratch_d]
-        .iter()
-        .map(|d| d.path().to_string_lossy().into_owned())
-        .collect();
+    let scratch_e = tempfile::tempdir().unwrap();
+    let scratch_f = tempfile::tempdir().unwrap();
+    let tmp: Vec<String> = [
+        &root_a, &root_b, &root_c, &root_d, &root_e, &root_f, &scratch_b, &scratch_d, &scratch_e,
+        &scratch_f,
+    ]
+    .iter()
+    .map(|d| d.path().to_string_lossy().into_owned())
+    .collect();
     let tmp: Vec<&str> = tmp.iter().map(String::as_str).collect();
 
     // Blob driver.
     let mem = OpendalBlob::memory().unwrap();
     let fs_unset = OpendalBlob::fs(root_a.path(), None).unwrap();
     let fs_set = OpendalBlob::fs(root_b.path(), Some(scratch_b.path())).unwrap();
-    for b in [&mem, &fs_unset, &fs_set] {
+    // `sync_directories()` stages by hand and syncs the key's directories: its own rows, under the
+    // config fact `sync_directories=on` (a no-op, and so no rows, off Unix).
+    let fs_sync = OpendalBlob::fs(root_e.path(), Some(scratch_e.path()))
+        .unwrap()
+        .sync_directories();
+    let mut blobs = vec![&mem, &fs_unset, &fs_set];
+    if fs_sync.config().get("sync_directories").is_some() {
+        blobs.push(&fs_sync);
+    }
+    for b in blobs {
         let certified = persistant_blob::conformance::certify(b, b.config(), &env).await;
         rows.extend(clean(certified.into_iter().map(|c| c.row), &tmp));
     }
@@ -118,12 +134,19 @@ async fn run(env: Config, crash_rows: Vec<Row>, lock_row: Row) {
     rows.extend(clean(erase_rows, &[erase_tmp.as_str()]));
 
     // KvOnBlob over each, strict; plus the explicit in-place mode on fs without a scratch dir.
-    let kvs = [
+    let mut kvs = vec![
         KvOnBlob::new(OpendalBlob::memory().unwrap()),
         KvOnBlob::new(OpendalBlob::fs(root_c.path(), None).unwrap()),
         KvOnBlob::with_in_place_put(OpendalBlob::fs(root_c.path(), None).unwrap()),
         KvOnBlob::new(OpendalBlob::fs(root_d.path(), Some(scratch_d.path())).unwrap()),
     ];
+    if fs_sync.config().get("sync_directories").is_some() {
+        kvs.push(KvOnBlob::new(
+            OpendalBlob::fs(root_f.path(), Some(scratch_f.path()))
+                .unwrap()
+                .sync_directories(),
+        ));
+    }
     for kv in &kvs {
         let cfg = merged(kv.blob().config(), &kv.config());
         let certified = persistant_kv::conformance::certify(kv, &cfg, &env).await;

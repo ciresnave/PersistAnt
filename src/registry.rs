@@ -28,7 +28,7 @@
 //! and never change meaning**: a changed meaning is a new id (the list is pinned by a test). The
 //! version of the driver or server is not part of the id; the gate checks it ([`open_named`]
 //! re-reads the recorded matrix for the backend it actually opened and refuses if it is not on
-//! it). The ids today: `memory`, `fs`, `sqlite`, `sqlite-full`, `sqlite-secure`, `postgres`, `mysql`,
+//! it). The ids today: `memory`, `fs`, `fs-durable` (Unix), `sqlite`, `sqlite-full`, `sqlite-secure`, `postgres`, `mysql`,
 //! `mariadb`, `redis`, `valkey`, `tokio-postgres`.
 //!
 //! # What a build can offer, and when a rebuild is needed
@@ -659,6 +659,29 @@ fn specs() -> Vec<Spec> {
             ],
         },
     ];
+    #[cfg(unix)]
+    v.push(Spec {
+        id: "fs-durable",
+        title: "Files in a local directory, directories synced (Unix)",
+        kv_backend: "kv-on-blob:opendal-fs",
+        facts: &[
+            ("atomic_write_dir", "set"),
+            ("put_mode", "atomic"),
+            ("sync_directories", "on"),
+        ],
+        blob: Some((
+            "opendal-fs",
+            &[("atomic_write_dir", "set"), ("sync_directories", "on")],
+        )),
+        rel: None,
+        endpoint: || EndpointSpec::Path,
+        notes: &[
+            "Same storage as `fs`, opened with `OpendalBlob::sync_directories`: before a change returns, the file and every directory from the key's up to the root are synced. Slower writes than `fs`. The root must already exist durably. Unix only: the id is not offered elsewhere.",
+            "Declares Machine for the blob kind, scoped to one power-cut result: `create_exclusive` of keys in new subdirectories survived 3 of 3 cuts of a Hyper-V guest on ext4 (`matrix/opendal-machine.tsv`, backend `opendal-fs-create`). `write`, `replace_atomic`, `append` and `delete` take the same syncs and have no power-cut row of their own.",
+            "UNVERIFIED: NTFS and every other filesystem, macOS, host power loss, the disk's own volatile cache, torn sector writes. The key-value store over it stays at Process (no power-cut run for it).",
+            "Its rows are recorded under `sync_directories=on`; rows recorded without that fact (the plain `fs` rows) also apply, since a row holds wherever every fact it names is present.",
+        ],
+    });
     #[cfg(feature = "registry-sqlite")]
     {
         v.push(Spec {
@@ -984,7 +1007,9 @@ fn weakest_declared(surfaces: &[(Kind, Surface)]) -> Option<Declared> {
         let server = surface.backend.replace("tokio-postgres", "postgres");
         let d = match kind {
             Kind::Kv => persistant_kv::choose::declared_durability(&server),
-            Kind::Blob => persistant_blob::choose::declared_durability(&server),
+            Kind::Blob => {
+                persistant_blob::choose::declared_durability_with(&server, &surface.config)
+            }
             Kind::Rel => persistant_relational::choose::declared_durability(&server),
         }?;
         weakest = match weakest {
@@ -1942,13 +1967,15 @@ pub async fn open_named_with(
     if wants_bound(needs) && options.call_bound.is_none() {
         return Err(OpenError::BoundRequired { id: spec.id });
     }
-    if options.call_bound.is_some() && matches!(spec.id, "memory" | "fs" | "redis" | "valkey") {
+    if options.call_bound.is_some()
+        && matches!(spec.id, "memory" | "fs" | "fs-durable" | "redis" | "valkey")
+    {
         return Err(OpenError::BoundUnsupported { id: spec.id });
     }
-    if options.owner_only && spec.id != "fs" {
+    if options.owner_only && !matches!(spec.id, "fs" | "fs-durable") {
         return Err(OpenError::OwnerOnlyUnsupported { id: spec.id });
     }
-    if options.executable && spec.id != "fs" {
+    if options.executable && !matches!(spec.id, "fs" | "fs-durable") {
         return Err(OpenError::ExecutableUnsupported { id: spec.id });
     }
     if options.live_check && spec.rel.is_none() {
@@ -2137,11 +2164,14 @@ fn open_blob(id: &str, endpoint: &Endpoint, options: &OpenOptions) -> Result<Any
     let open = |e: &dyn fmt::Display| OpenError::Open(e.to_string());
     let inner = match (id, endpoint) {
         ("memory", _) => OpendalBlob::memory().map_err(|e| open(&e))?,
-        ("fs", Endpoint::Path(root)) => {
+        ("fs" | "fs-durable", Endpoint::Path(root)) => {
             let mut scratch = root.clone().into_os_string();
             scratch.push(".persistant-atomic");
             let mut b =
                 OpendalBlob::fs(root, Some(&PathBuf::from(scratch))).map_err(|e| open(&e))?;
+            if id == "fs-durable" {
+                b = b.sync_directories();
+            }
             if options.owner_only {
                 b = b.owner_only();
             }
@@ -2274,7 +2304,7 @@ async fn open_kv(id: &str, endpoint: &Endpoint, options: &OpenOptions) -> Result
         ("memory", _) => Ok(AnyKv::Blob(KvOnBlob::new(
             OpendalBlob::memory().map_err(|e| open(&e))?,
         ))),
-        ("fs", Endpoint::Path(root)) => {
+        ("fs" | "fs-durable", Endpoint::Path(root)) => {
             let mut scratch = root.clone().into_os_string();
             scratch.push(".persistant-atomic");
             let scratch = PathBuf::from(scratch);
@@ -2290,6 +2320,9 @@ async fn open_kv(id: &str, endpoint: &Endpoint, options: &OpenOptions) -> Result
             let mut b = OpendalBlob::fs(root, Some(&scratch)).map_err(|e| open(&e))?;
             if options.owner_only {
                 b = b.owner_only();
+            }
+            if id == "fs-durable" {
+                b = b.sync_directories();
             }
             let kv = KvOnBlob::new(b);
             // A directory written by 0.9.41 or earlier holds raw `kv/<key>` files: move them to
