@@ -179,6 +179,9 @@ jobs:
       - name: cargo test --locked persistant registry (real PostgreSQL)
         run: cargo test --locked -p persistant --features registry-postgres --test registry_servers --test registry_password_leak --no-fail-fast
 
+      - name: cargo test --locked persistant registry, tokio-postgres id (real PostgreSQL)
+        run: cargo test --locked -p persistant --features registry-tokio-postgres --test registry_tokio_postgres -- --nocapture
+
       # ROADMAP row 18: the consumer-CI check on a real PostgreSQL. It must pass for leaves PostgreSQL has,
       # and the known-bad control (a leaf id that does not exist) must exit 2, or the pass proves nothing.
       - name: consumer_ci example (real PostgreSQL)
@@ -653,6 +656,8 @@ jobs:
           PERSISTANT_TEST_REDIS_TLS_CA: ${{ runner.temp }}/ca.pem
           PERSISTANT_TEST_REDIS_IMAGE: ${{ matrix.image }}
         run: cargo test -p persistant-redis
+      - name: Open through the registry
+        run: cargo test -p persistant --features registry-redis --test registry_redis -- --nocapture
       - name: Generate the matrix rows
         run: |
           mkdir -p generated

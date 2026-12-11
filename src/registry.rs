@@ -28,12 +28,13 @@
 //! and never change meaning**: a changed meaning is a new id (the list is pinned by a test). The
 //! version of the driver or server is not part of the id; the gate checks it ([`open_named`]
 //! re-reads the recorded matrix for the backend it actually opened and refuses if it is not on
-//! it). The ids today: `memory`, `fs`, `sqlite`, `sqlite-full`, `sqlite-secure`.
+//! it). The ids today: `memory`, `fs`, `sqlite`, `sqlite-full`, `sqlite-secure`, `postgres`, `mysql`,
+//! `mariadb`, `redis`, `valkey`, `tokio-postgres`.
 //!
 //! # What a build can offer, and when a rebuild is needed
 //! The table is **compiled in** from the enabled features (`registry` gives `memory` and `fs`;
 //! `registry-sqlite` adds `sqlite` and `sqlite-full`; `registry-postgres` adds `postgres`; `registry-mysql` adds `mysql`
-//! and `mariadb`; `all-backends` is every one). A new backend
+//! and `mariadb`; `registry-redis` adds `redis` and `valkey`; `registry-tokio-postgres` adds `tokio-postgres`; `all-backends` is every one). A new backend
 //! module reaches a program when it upgrades `persistant` and **rebuilds**; there are no dynamic
 //! plugins. A program that pins an old `persistant` never sees it. Which backends a binary can offer
 //! is a fact of that binary, not a runtime accident.
@@ -67,22 +68,26 @@ use persistant_kv::{
     ValuePage,
 };
 use persistant_opendal::OpendalBlob;
+#[cfg(feature = "registry-redis")]
+use persistant_redis::{RedisKv, RedisOptions};
 
 #[cfg(any(
     feature = "registry-sqlite",
     feature = "registry-postgres",
-    feature = "registry-mysql"
+    feature = "registry-mysql",
+    feature = "registry-tokio-postgres"
 ))]
 use persistant_kv::KvOnRelational;
-use persistant_relational::{
-    ConnectionSecret, Dialect, Isolation, RelError, RelationalBackend, RelationalTx, Row, Value,
-};
 #[cfg(any(
     feature = "registry-sqlite",
     feature = "registry-postgres",
-    feature = "registry-mysql"
+    feature = "registry-mysql",
+    feature = "registry-tokio-postgres"
 ))]
-use persistant_sqlx::{Bounded, BoundedTx};
+use persistant_relational::{Bounded, BoundedTx};
+use persistant_relational::{
+    ConnectionSecret, Dialect, Isolation, RelError, RelationalBackend, RelationalTx, Row, Value,
+};
 #[cfg(any(feature = "registry-postgres", feature = "registry-mysql"))]
 use persistant_sqlx::{ConnectOptions, TlsPolicy};
 #[cfg(feature = "registry-mysql")]
@@ -91,6 +96,8 @@ use persistant_sqlx::{MysqlBackend, MysqlTx};
 use persistant_sqlx::{PgBackend, PgTx};
 #[cfg(feature = "registry-sqlite")]
 use persistant_sqlx::{SqliteBackend, SqliteTx};
+#[cfg(feature = "registry-tokio-postgres")]
+use persistant_tokio_postgres::{ConnectOptions as TokioPgOptions, TokioPgBackend, TokioPgTx};
 
 /// Where a provider is opened: what [`EndpointSpec`] asks for.
 ///
@@ -295,7 +302,22 @@ pub enum OpenError {
         /// The id asked for.
         id: &'static str,
     },
-    /// A `call_bound` was given for a backend that cannot be bounded (`memory`, `fs`).
+    /// [`OpenOptions::redis`] was given for a provider other than `redis` and `valkey`. Nothing was
+    /// touched.
+    #[cfg(feature = "registry-redis")]
+    RedisOptionsUnsupported {
+        /// The id asked for.
+        id: &'static str,
+    },
+    /// [`OpenOptions::tokio_postgres`] was given for a provider other than `tokio-postgres`.
+    /// Nothing was touched.
+    #[cfg(feature = "registry-tokio-postgres")]
+    TokioPostgresOptionsUnsupported {
+        /// The id asked for.
+        id: &'static str,
+    },
+    /// A `call_bound` was given for a backend that cannot be bounded (`memory`, `fs`, `redis`,
+    /// `valkey`).
     BoundUnsupported {
         /// The id asked for.
         id: &'static str,
@@ -378,6 +400,16 @@ impl fmt::Display for OpenError {
                 f,
                 "backend `{id}` opens no network connection, so it takes no TLS policy (`postgres`, `mysql` and `mariadb` do)"
             ),
+            #[cfg(feature = "registry-redis")]
+            OpenError::RedisOptionsUnsupported { id } => write!(
+                f,
+                "backend `{id}` takes no Redis options (only `redis` and `valkey` do)"
+            ),
+            #[cfg(feature = "registry-tokio-postgres")]
+            OpenError::TokioPostgresOptionsUnsupported { id } => write!(
+                f,
+                "backend `{id}` takes no tokio-postgres options (only `tokio-postgres` does)"
+            ),
             OpenError::BoundUnsupported { id } => {
                 write!(f, "backend `{id}` cannot be opened with a call bound")
             }
@@ -453,6 +485,18 @@ pub struct OpenOptions {
     /// (`persistant_opendal::OpendalBlob::executable`; `0700` with `owner_only`). The key-value
     /// store's files are not. A no-op on Windows.
     pub executable: bool,
+    /// `redis` and `valkey` only (`OpenError::RedisOptionsUnsupported` otherwise): the key
+    /// namespace, a private CA, the reply timeout, or leave to connect without TLS. `None` (the
+    /// default) is `RedisOptions::default()`: only `rediss://` and Unix sockets open.
+    #[cfg(feature = "registry-redis")]
+    pub redis: Option<RedisOptions>,
+    /// `tokio-postgres` only (`OpenError::TokioPostgresOptionsUnsupported` otherwise): the TLS
+    /// policy and pool bounds (`persistant_tokio_postgres::ConnectOptions`). `Some` **overrides**
+    /// the URL's `sslmode`. `None` (the default) is what the URL says: TLS without a certificate
+    /// check, unless it says `sslmode=disable`. `OpenOptions::tls` is for the sqlx drivers and is
+    /// refused here.
+    #[cfg(feature = "registry-tokio-postgres")]
+    pub tokio_postgres: Option<TokioPgOptions>,
 }
 
 impl OpenOptions {
@@ -474,6 +518,22 @@ impl OpenOptions {
     #[must_use]
     pub fn with_tls(mut self, policy: TlsPolicy) -> Self {
         self.tls = Some(policy);
+        self
+    }
+
+    /// Open `redis` or `valkey` with `options` (see `OpenOptions::redis`).
+    #[cfg(feature = "registry-redis")]
+    #[must_use]
+    pub fn with_redis(mut self, options: RedisOptions) -> Self {
+        self.redis = Some(options);
+        self
+    }
+
+    /// Open `tokio-postgres` with `options` (see `OpenOptions::tokio_postgres`).
+    #[cfg(feature = "registry-tokio-postgres")]
+    #[must_use]
+    pub fn with_tokio_postgres(mut self, options: TokioPgOptions) -> Self {
+        self.tokio_postgres = Some(options);
         self
     }
 
@@ -570,7 +630,7 @@ type Layer = (&'static str, &'static [(&'static str, &'static str)]);
 fn specs() -> Vec<Spec> {
     #[allow(
         unused_mut,
-        reason = "v is pushed to only when a registry-sqlite, -postgres or -mysql feature is enabled"
+        reason = "v is pushed to only when a feature that adds a database or server backend is enabled"
     )]
     let mut v = vec![
         Spec {
@@ -699,6 +759,43 @@ fn specs() -> Vec<Spec> {
             ],
         });
     }
+    #[cfg(feature = "registry-tokio-postgres")]
+    v.push(Spec {
+        id: TOKIO_PG,
+        title: "PostgreSQL server (tokio-postgres driver)",
+        kv_backend: "kv-on-relational:tokio-postgres",
+        facts: &[("dialect", "postgres")],
+        blob: None,
+        rel: Some((TOKIO_PG, &[("dialect", "postgres")])),
+        endpoint: || EndpointSpec::Url {
+            schemes: vec!["postgres".to_string(), "postgresql".to_string()],
+        },
+        notes: &[
+            "The same server as `postgres`, through `tokio-postgres` instead of sqlx. Opens from a connection URL (`postgres://...`); pass it as a secret.",
+            "No `rel.bulk_copy`: pick `postgres` for it. TLS policy and pool bounds come from `OpenOptions::with_tokio_postgres`.",
+            "Offered on the server versions the recorded matrix covers, and on a newer patch of one (the series is `major`), which opens as `unverified patch of verified <version>` (`Handle::version_notes`).",
+        ],
+    });
+    #[cfg(feature = "registry-redis")]
+    for (id, title) in [("redis", "Redis server"), ("valkey", "Valkey server")] {
+        v.push(Spec {
+            id,
+            title,
+            kv_backend: id,
+            facts: &[],
+            blob: None,
+            rel: None,
+            endpoint: || EndpointSpec::Url {
+                schemes: vec!["rediss".to_string(), "redis".to_string(), "unix".to_string()],
+            },
+            notes: &[
+                "Opens from a connection URL (`rediss://...`); pass it as a secret. A connection without TLS is refused unless `OpenOptions::with_redis` allows it. A Valkey server behind the `redis` id is refused, and the reverse.",
+                "No durability class is declared: what survives a server crash is the server's own persistence setting, so a need above Volatile does not list it.",
+                "A server that may evict keys when memory is full is refused at open. One server or a primary with replicas, not Redis Cluster.",
+                "Offered on the server versions the recorded matrix covers, and on a newer patch of one (the series is `major.minor`), which opens as `unverified patch of verified <version>` (`Handle::version_notes`).",
+            ],
+        });
+    }
     v
 }
 
@@ -712,7 +809,7 @@ fn matrix() -> &'static Matrix {
     M.get_or_init(|| {
         #[allow(
             unused_mut,
-            reason = "m is merged into only when a registry-sqlite, -postgres or -mysql feature is enabled"
+            reason = "m is merged into only when a feature that adds a database or server backend is enabled"
         )]
         let mut m = Matrix::parse(include_str!("../matrix/opendal.tsv"))
             .expect("embedded matrix/opendal.tsv");
@@ -733,8 +830,45 @@ fn matrix() -> &'static Matrix {
         ] {
             m.merge(Matrix::parse(text).expect("embedded mysql/mariadb matrix"));
         }
+        #[cfg(feature = "registry-tokio-postgres")]
+        m.merge(tokio_pg_matrix());
+        #[cfg(feature = "registry-redis")]
+        for text in [
+            include_str!("../matrix/redis-redis.tsv"),
+            include_str!("../matrix/redis-valkey.tsv"),
+        ] {
+            m.merge(Matrix::parse(text).expect("embedded redis/valkey matrix"));
+        }
         m
     })
+}
+
+/// The `tokio-postgres` id, and the registry's name for what that driver opens. The driver itself
+/// reports `postgres`, as the sqlx one does, and the two do not offer the same leaves
+/// (`rel.bulk_copy`), so inside the registry its rows and surfaces carry this name and neither id
+/// can borrow the other's.
+#[cfg(feature = "registry-tokio-postgres")]
+const TOKIO_PG: &str = "tokio-postgres";
+
+/// `matrix/tokio-postgres.tsv` with its backend names rewritten (see [`TOKIO_PG`]).
+#[cfg(feature = "registry-tokio-postgres")]
+fn tokio_pg_matrix() -> Matrix {
+    let file = Matrix::parse(include_str!("../matrix/tokio-postgres.tsv"))
+        .expect("embedded matrix/tokio-postgres.tsv");
+    let mut rows = file.rows().to_vec();
+    for r in &mut rows {
+        r.backend = registry_backend(TOKIO_PG, &r.backend);
+    }
+    Matrix::from_rows(rows)
+}
+
+/// The backend name the registry matches rows on, for what provider `id` opened.
+fn registry_backend(id: &str, backend: &str) -> String {
+    if id == "tokio-postgres" {
+        backend.replace("postgres", "tokio-postgres")
+    } else {
+        backend.to_string()
+    }
 }
 
 /// `config` with the `call_bound` fact set to `set` or `unset` (the gate reads it at open).
@@ -846,10 +980,12 @@ fn surfaces_for(s: &Spec, matrix: &Matrix, bounded: bool, kinds: &[Kind]) -> Vec
 fn weakest_declared(surfaces: &[(Kind, Surface)]) -> Option<Declared> {
     let mut weakest: Option<Declared> = None;
     for (kind, surface) in surfaces {
+        // Durability is the server's, whichever driver reaches it.
+        let server = surface.backend.replace("tokio-postgres", "postgres");
         let d = match kind {
-            Kind::Kv => persistant_kv::choose::declared_durability(&surface.backend),
-            Kind::Blob => persistant_blob::choose::declared_durability(&surface.backend),
-            Kind::Rel => persistant_relational::choose::declared_durability(&surface.backend),
+            Kind::Kv => persistant_kv::choose::declared_durability(&server),
+            Kind::Blob => persistant_blob::choose::declared_durability(&server),
+            Kind::Rel => persistant_relational::choose::declared_durability(&server),
         }?;
         weakest = match weakest {
             Some(w) if w.class <= d.class => Some(w),
@@ -1036,6 +1172,15 @@ pub enum AnyKv {
     /// `mysql` and `mariadb`, opened with a call bound.
     #[cfg(feature = "registry-mysql")]
     MysqlBounded(KvOnRelational<Bounded<MysqlBackend>>),
+    /// `redis` and `valkey`.
+    #[cfg(feature = "registry-redis")]
+    Redis(RedisKv),
+    /// `tokio-postgres`.
+    #[cfg(feature = "registry-tokio-postgres")]
+    TokioPostgres(KvOnRelational<TokioPgBackend>),
+    /// `tokio-postgres`, opened with a call bound.
+    #[cfg(feature = "registry-tokio-postgres")]
+    TokioPostgresBounded(KvOnRelational<Bounded<TokioPgBackend>>),
 }
 
 macro_rules! each {
@@ -1054,6 +1199,12 @@ macro_rules! each {
             AnyKv::Mysql($k) => $e,
             #[cfg(feature = "registry-mysql")]
             AnyKv::MysqlBounded($k) => $e,
+            #[cfg(feature = "registry-redis")]
+            AnyKv::Redis($k) => $e,
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyKv::TokioPostgres($k) => $e,
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyKv::TokioPostgresBounded($k) => $e,
         }
     };
 }
@@ -1172,6 +1323,12 @@ pub enum AnyRel {
     /// `mysql` and `mariadb`, opened with a call bound.
     #[cfg(feature = "registry-mysql")]
     MysqlBounded(Bounded<MysqlBackend>),
+    /// `tokio-postgres`.
+    #[cfg(feature = "registry-tokio-postgres")]
+    TokioPostgres(TokioPgBackend),
+    /// `tokio-postgres`, opened with a call bound.
+    #[cfg(feature = "registry-tokio-postgres")]
+    TokioPostgresBounded(Bounded<TokioPgBackend>),
 }
 
 /// A transaction of an [`AnyRel`]. Dropping it without `commit` rolls it back.
@@ -1198,6 +1355,12 @@ pub enum AnyTx<'a> {
     /// A bounded `mysql` or `mariadb` transaction.
     #[cfg(feature = "registry-mysql")]
     MysqlBounded(BoundedTx<MysqlTx>),
+    /// A `tokio-postgres` transaction.
+    #[cfg(feature = "registry-tokio-postgres")]
+    TokioPostgres(TokioPgTx),
+    /// A bounded `tokio-postgres` transaction.
+    #[cfg(feature = "registry-tokio-postgres")]
+    TokioPostgresBounded(BoundedTx<TokioPgTx>),
 }
 
 macro_rules! each_rel {
@@ -1216,6 +1379,10 @@ macro_rules! each_rel {
             AnyRel::Mysql($r) => $e,
             #[cfg(feature = "registry-mysql")]
             AnyRel::MysqlBounded($r) => $e,
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyRel::TokioPostgres($r) => $e,
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyRel::TokioPostgresBounded($r) => $e,
         }
     };
 }
@@ -1238,6 +1405,10 @@ macro_rules! each_tx {
             AnyTx::Mysql($t) => $e,
             #[cfg(feature = "registry-mysql")]
             AnyTx::MysqlBounded($t) => $e,
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyTx::TokioPostgres($t) => $e,
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyTx::TokioPostgresBounded($t) => $e,
         }
     };
 }
@@ -1246,7 +1417,8 @@ macro_rules! each_tx {
     not(any(
         feature = "registry-sqlite",
         feature = "registry-postgres",
-        feature = "registry-mysql"
+        feature = "registry-mysql",
+        feature = "registry-tokio-postgres"
     )),
     allow(
         unused_variables,
@@ -1292,6 +1464,12 @@ impl RelationalBackend for AnyRel {
             AnyRel::Mysql(r) => Ok(AnyTx::Mysql(r.begin(isolation).await?)),
             #[cfg(feature = "registry-mysql")]
             AnyRel::MysqlBounded(r) => Ok(AnyTx::MysqlBounded(r.begin(isolation).await?)),
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyRel::TokioPostgres(r) => Ok(AnyTx::TokioPostgres(r.begin(isolation).await?)),
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyRel::TokioPostgresBounded(r) => {
+                Ok(AnyTx::TokioPostgresBounded(r.begin(isolation).await?))
+            }
         }
     }
     fn call_bound(&self) -> Option<Duration> {
@@ -1311,7 +1489,8 @@ impl RelationalBackend for AnyRel {
     not(any(
         feature = "registry-sqlite",
         feature = "registry-postgres",
-        feature = "registry-mysql"
+        feature = "registry-mysql",
+        feature = "registry-tokio-postgres"
     )),
     allow(
         unused_variables,
@@ -1381,6 +1560,10 @@ macro_rules! in_tx {
             (AnyKv::Mysql($k), AnyTx::Mysql($t)) => $e,
             #[cfg(feature = "registry-mysql")]
             (AnyKv::MysqlBounded($k), AnyTx::MysqlBounded($t)) => $e,
+            #[cfg(feature = "registry-tokio-postgres")]
+            (AnyKv::TokioPostgres($k), AnyTx::TokioPostgres($t)) => $e,
+            #[cfg(feature = "registry-tokio-postgres")]
+            (AnyKv::TokioPostgresBounded($k), AnyTx::TokioPostgresBounded($t)) => $e,
             // `transaction` pairs each store with its own transaction.
             _ => Err(KvTxError::Kv(KvError::Unsupported(
                 IN_TRANSACTION.to_string(),
@@ -1393,7 +1576,8 @@ macro_rules! in_tx {
     not(any(
         feature = "registry-sqlite",
         feature = "registry-postgres",
-        feature = "registry-mysql"
+        feature = "registry-mysql",
+        feature = "registry-tokio-postgres"
     )),
     allow(
         unused_variables,
@@ -1668,7 +1852,8 @@ impl Handle {
         not(any(
             feature = "registry-sqlite",
             feature = "registry-postgres",
-            feature = "registry-mysql"
+            feature = "registry-mysql",
+            feature = "registry-tokio-postgres"
         )),
         allow(
             unused_variables,
@@ -1683,6 +1868,8 @@ impl Handle {
         }
         let tx = match &self.kv {
             AnyKv::Blob(_) => return Err(unsupported()),
+            #[cfg(feature = "registry-redis")]
+            AnyKv::Redis(_) => return Err(unsupported()),
             #[cfg(feature = "registry-sqlite")]
             AnyKv::Sqlite(k) => AnyTx::Sqlite(k.backend_handle().begin(isolation).await?),
             #[cfg(feature = "registry-sqlite")]
@@ -1700,6 +1887,14 @@ impl Handle {
             #[cfg(feature = "registry-mysql")]
             AnyKv::MysqlBounded(k) => {
                 AnyTx::MysqlBounded(k.backend_handle().begin(isolation).await?)
+            }
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyKv::TokioPostgres(k) => {
+                AnyTx::TokioPostgres(k.backend_handle().begin(isolation).await?)
+            }
+            #[cfg(feature = "registry-tokio-postgres")]
+            AnyKv::TokioPostgresBounded(k) => {
+                AnyTx::TokioPostgresBounded(k.backend_handle().begin(isolation).await?)
             }
         };
         Ok(HandleTx { kv: &self.kv, tx })
@@ -1747,7 +1942,7 @@ pub async fn open_named_with(
     if wants_bound(needs) && options.call_bound.is_none() {
         return Err(OpenError::BoundRequired { id: spec.id });
     }
-    if options.call_bound.is_some() && matches!(spec.id, "memory" | "fs") {
+    if options.call_bound.is_some() && matches!(spec.id, "memory" | "fs" | "redis" | "valkey") {
         return Err(OpenError::BoundUnsupported { id: spec.id });
     }
     if options.owner_only && spec.id != "fs" {
@@ -1762,6 +1957,14 @@ pub async fn open_named_with(
     #[cfg(any(feature = "registry-postgres", feature = "registry-mysql"))]
     if options.tls.is_some() && !matches!(spec.id, "postgres" | "mysql" | "mariadb") {
         return Err(OpenError::TlsUnsupported { id: spec.id });
+    }
+    #[cfg(feature = "registry-redis")]
+    if options.redis.is_some() && !matches!(spec.id, "redis" | "valkey") {
+        return Err(OpenError::RedisOptionsUnsupported { id: spec.id });
+    }
+    #[cfg(feature = "registry-tokio-postgres")]
+    if options.tokio_postgres.is_some() && spec.id != TOKIO_PG {
+        return Err(OpenError::TokioPostgresOptionsUnsupported { id: spec.id });
     }
     let want = (spec.endpoint)();
     if !endpoint.fits(&want)? {
@@ -1782,11 +1985,9 @@ pub async fn open_named_with(
     let p = provider_of(spec, planned);
     provider::providers(std::slice::from_ref(&p), needs, m).map_err(OpenError::Unmet)?;
     let kv = open_kv(spec.id, endpoint, options).await?;
-    if kv.backend() != spec.kv_backend {
-        return Err(OpenError::ServerMismatch {
-            id: spec.id,
-            found: kv.backend().to_string(),
-        });
+    let found = registry_backend(spec.id, kv.backend());
+    if found != spec.kv_backend {
+        return Err(OpenError::ServerMismatch { id: spec.id, found });
     }
     let blob = if kinds.contains(&Kind::Blob) {
         Some(open_blob(spec.id, endpoint, options)?)
@@ -1819,7 +2020,7 @@ pub async fn open_named_with(
     // Again, for what was actually opened: one surface per kind the needs name, from the real
     // `backend()` / `version()` / config of that object.
     let kv_surface = Surface::new(
-        kv.backend(),
+        registry_backend(spec.id, kv.backend()),
         kv.version(),
         with_bound(
             &surface_for(spec, m, kv.call_bound().is_some()).config,
@@ -1844,7 +2045,7 @@ pub async fn open_named_with(
         opened.push((
             Kind::Rel,
             Surface::new(
-                r.backend(),
+                registry_backend(spec.id, r.backend()),
                 r.version(),
                 Config::new().with("dialect", dialect),
             ),
@@ -1898,7 +2099,7 @@ pub async fn open_named_with(
 ///
 /// What a patch is depends on the server family, by the number of leading components that name the
 /// release series: **PostgreSQL** (10 and later) numbers `major.patch`, so `16.16` is a patch of
-/// `16.15` (series `16`); **MySQL and MariaDB** number `major.minor.patch`, so `8.4.12` is a patch
+/// `16.15` (series `16`); **MySQL, MariaDB, Redis and Valkey** number `major.minor.patch`, so `8.4.12` is a patch
 /// of `8.4.11` (series `8.4`). The driver prefix before a `+` (`0.18+16.15`) must be identical.
 /// Accepted: same series, a patch **higher** than a recorded one (the newest such recorded version
 /// is the base). Refused: a new series (minor or major up), a patch lower than every recorded one
@@ -1907,8 +2108,8 @@ pub async fn open_named_with(
 fn accepted_patch_of(backend: &str, opened: &str, recorded: &[&str]) -> Option<String> {
     let family = backend.rsplit(':').next().unwrap_or(backend);
     let series = match family {
-        "postgres" => 1,
-        "mysql" | "mariadb" => 2,
+        "postgres" | "tokio-postgres" => 1,
+        "mysql" | "mariadb" | "redis" | "valkey" => 2,
         _ => return None,
     };
     let split = |v: &str| -> Option<(String, Vec<u64>)> {
@@ -1978,6 +2179,15 @@ async fn connect_mysql(url: &str, options: &OpenOptions) -> Result<MysqlBackend,
     }
 }
 
+/// Connect with `options.tokio_postgres` if it is given, else as the URL says.
+#[cfg(feature = "registry-tokio-postgres")]
+async fn connect_tokio_pg(url: &str, options: &OpenOptions) -> Result<TokioPgBackend, RelError> {
+    match &options.tokio_postgres {
+        None => TokioPgBackend::connect(url).await,
+        Some(with) => TokioPgBackend::connect_with(&ConnectionSecret::literal(url), with).await,
+    }
+}
+
 /// Open the relational database of provider `id`, plain or through `Bounded`. The tables of the
 /// key-value store were created first (by [`open_kv`]), so a bound never covers setup.
 #[allow(
@@ -1993,7 +2203,8 @@ async fn open_rel(
     #[cfg(any(
         feature = "registry-sqlite",
         feature = "registry-postgres",
-        feature = "registry-mysql"
+        feature = "registry-mysql",
+        feature = "registry-tokio-postgres"
     ))]
     let open = |e: &dyn fmt::Display| OpenError::Open(e.to_string());
     match (id, endpoint) {
@@ -2028,6 +2239,17 @@ async fn open_rel(
             Ok(match bound {
                 None => AnyRel::Mysql(db),
                 Some(b) => AnyRel::MysqlBounded(Bounded::new(db, b)),
+            })
+        }
+        #[cfg(feature = "registry-tokio-postgres")]
+        (TOKIO_PG, Endpoint::Url(_) | Endpoint::Secret(_)) => {
+            let url = endpoint.url()?.unwrap_or_default();
+            let db = connect_tokio_pg(&url, options)
+                .await
+                .map_err(|e| open(&e))?;
+            Ok(match bound {
+                None => AnyRel::TokioPostgres(db),
+                Some(b) => AnyRel::TokioPostgresBounded(Bounded::new(db, b)),
             })
         }
         _ => {
@@ -2137,6 +2359,38 @@ async fn open_kv(id: &str, endpoint: &Endpoint, options: &OpenOptions) -> Result
                     ))
                 }
             }
+        }
+        #[cfg(feature = "registry-tokio-postgres")]
+        (TOKIO_PG, Endpoint::Url(_) | Endpoint::Secret(_)) => {
+            let url = endpoint.url()?.unwrap_or_default();
+            let db = connect_tokio_pg(&url, options)
+                .await
+                .map_err(|e| open(&e))?;
+            let kv = KvOnRelational::open(db).await.map_err(|e| open(&e))?;
+            match bound {
+                None => Ok(AnyKv::TokioPostgres(kv)),
+                Some(b) => {
+                    drop(kv);
+                    let db = connect_tokio_pg(&url, options)
+                        .await
+                        .map_err(|e| open(&e))?;
+                    Ok(AnyKv::TokioPostgresBounded(
+                        KvOnRelational::open(Bounded::new(db, b))
+                            .await
+                            .map_err(|e| open(&e))?,
+                    ))
+                }
+            }
+        }
+        #[cfg(feature = "registry-redis")]
+        ("redis" | "valkey", Endpoint::Url(_) | Endpoint::Secret(_)) => {
+            let url = endpoint.url()?.unwrap_or_default();
+            let redis = options.redis.clone().unwrap_or_default();
+            Ok(AnyKv::Redis(
+                RedisKv::open_with(&url, redis)
+                    .await
+                    .map_err(|e| open(&e))?,
+            ))
         }
         _ => {
             let _ = bound;
@@ -2393,6 +2647,16 @@ mod server_patch_tests {
         assert_eq!(f("0.18+8.4.12").as_deref(), Some("0.18+8.4.11"));
         assert_eq!(f("0.18+8.4.8"), None);
         assert_eq!(f("0.18+8.0.41").as_deref(), Some("0.18+8.0.40"));
+    }
+
+    #[test]
+    fn redis_and_valkey_take_a_newer_patch_and_no_newer_minor() {
+        for b in ["redis", "valkey"] {
+            let f = |o| accepted_patch_of(b, o, &["8.1.13"]);
+            assert_eq!(f("8.1.14").as_deref(), Some("8.1.13"), "{b}");
+            assert_eq!(f("8.1.12"), None, "{b} patch down");
+            assert_eq!(f("8.2.0"), None, "{b} minor up");
+        }
     }
 
     #[test]

@@ -45,7 +45,7 @@ use redis::{ConnectionAddr, IntoConnectionInfo, Script, ScriptInvocation};
 use std::time::Duration;
 
 /// How to open a [`RedisKv`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RedisOptions {
     namespace: String,

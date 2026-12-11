@@ -48,6 +48,14 @@ pub use persistant_opendal as opendal_driver;
 #[cfg(feature = "sqlx-driver")]
 pub use persistant_sqlx as sqlx_driver;
 
+/// The Redis and Valkey key-value backend (`persistant-redis`).
+#[cfg(feature = "registry-redis")]
+pub use persistant_redis as redis;
+
+/// PostgreSQL over `tokio-postgres` (`persistant-tokio-postgres`).
+#[cfg(feature = "registry-tokio-postgres")]
+pub use persistant_tokio_postgres as tokio_postgres_driver;
+
 #[cfg(feature = "registry")]
 pub mod registry;
 
