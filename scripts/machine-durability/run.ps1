@@ -21,7 +21,7 @@
                                                                    `blob.durable` is recorded only for one
                                                                    that HELD in every cycle, with both
                                                                    controls passing in the same run
-    opendal-fs-create  atomic_write_dir + sync_directories(),      MEASURED, the same way; no matrix row
+    opendal-fs-create  atomic_write_dir + sync_directories(),      MEASURED, the same way
                        create_exclusive in new subdirectories
 
   Each cycle uses a fresh database, so keys from an earlier cycle cannot satisfy a later check. The
@@ -30,7 +30,8 @@
 
   Needs the "Hyper-V Administrators" group, the image from build-image.ps1, and the Linux
   machine_vm binary (cargo build --release --example machine_vm --features sqlite,mysql on a glibc
-  no newer than the guest's, i.e. Ubuntu 24.04). It only ever stops or deletes the VM it created.
+  no newer than the guest's, i.e. Ubuntu 24.04). It only ever stops or deletes the VM it created, and
+  `pa-durability-run-<PID>` VMs left by a run that is no longer alive.
 
   What a pass does NOT show (stated in docs/DESIGN-DURABILITY-MACHINE.md section 4): the physical
   disk's own cache and host power loss, NTFS and Windows flush behaviour, torn sector writes, and
@@ -60,6 +61,10 @@ Set-StrictMode -Version Latest
 $StateKey = Join-Path $StateDir 'id_pa'
 $Base = Join-Path $StateDir 'base.vhdx'
 foreach ($p in $Binary, $StateKey, $Base) { if (-not (Test-Path $p)) { throw "missing $p" } }
+. (Join-Path $PSScriptRoot 'Remove-OrphanVm.ps1')
+# Before Get-VM: an orphan with a wiped configuration makes every Get-VM throw. A failure here is only
+# a warning, so the Get-VM check below still gives the permissions message.
+try { Remove-OrphanVm } catch { Write-Warning "orphaned VM cleanup failed: $($_.Exception.Message)" }
 try { $null = Get-VM -ErrorAction Stop } catch {
     throw "Hyper-V is not usable by $(whoami): add the account to 'Hyper-V Administrators' and start a new session. ($($_.Exception.Message))"
 }
@@ -379,7 +384,7 @@ try {
         }
         $header = $null
         $lines = New-Object System.Collections.Generic.List[string]
-        foreach ($b in 'opendal-fs', 'opendal-fs-atomic') {
+        foreach ($b in 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create') {
             if ($b -notin $BlobBackends) { continue }
             $rowArgs = "backend=$b cycles=$(Get-BlobCount $b '*') held=$(Get-BlobCount $b 'HELD') errors=$(Get-BlobCount $b 'ERROR') acked=$AckTarget " +
                 "synced_cycles=$(Get-BlobCount 'std-synced' '*') synced_held=$(Get-BlobCount 'std-synced' 'HELD') " +

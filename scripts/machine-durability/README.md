@@ -7,13 +7,14 @@ CireSnave 2026-10-18, board 229: A).
 | File | What it is |
 |---|---|
 | `crates/persistant-sqlx/examples/machine_vm.rs` | runs **in the guest**: `write` (prints `acked N` after each put returns), `check` (keys 0..N present), `enospc` (write until a put fails) |
-| `crates/persistant-opendal/examples/machine_vm_blob.rs` | runs **in the guest**: `write` / `check` for `blob.durable` on files: `std-synced` (must HOLD), `std-unsynced` (known-bad control, must LOSE), and the things measured: `opendal-fs` and `opendal-fs-atomic` (HELD or LOST is the finding; a matrix row only for one that HELD in every cycle, with both controls passing in the same run) and `opendal-fs-create` (`create_exclusive` with `sync_directories()`, keys in new subdirectories; HELD or LOST is reported, no matrix row yet). `run.ps1 -BlobBinary` cuts power on them; the first run is the nightly after this lands |
+| `crates/persistant-opendal/examples/machine_vm_blob.rs` | runs **in the guest**: `write` / `check` for `blob.durable` on files: `std-synced` (must HOLD), `std-unsynced` (known-bad control, must LOSE), and the things measured: `opendal-fs` and `opendal-fs-atomic` (HELD or LOST is the finding; a matrix row only for one that HELD in every cycle, with both controls passing in the same run) and `opendal-fs-create` (`create_exclusive` with `sync_directories()`, keys in new subdirectories; HELD or LOST is reported, with a matrix row like the others). `run.ps1 -BlobBinary` cuts power on them; the first run is the nightly after this lands |
 | `compare-matrix.ps1` | compares the rows a run generated (`-MatrixFile`, artifact `machine-durability-matrix`) with `matrix/opendal-machine.tsv`: a notice when a version has no recorded row, red when recorded rows differ |
 | `pa-small-db.sh` | runs **in the guest**: a small volume over the PostgreSQL or MySQL data directory for the disk-full check (`on`, `free`, `off`) |
 | `guest-user-data.yaml` | cloud-init for the guest: PostgreSQL, MySQL, a test user, sysctls that keep unflushed data in cache, a fillable 8 MB ext4 volume |
 | `New-SeedIso.ps1` | writes the cloud-init ISO with the IMAPI2 COM API (nothing to install) |
 | `build-image.ps1` | **once, by a person**: pinned Ubuntu 24.04 cloud image (SHA-256 checked) -> VHDX (qemu-img in Docker) -> provisioned and powered off |
 | `run.ps1` | the test: copy the base disk, boot a Gen2 VM, per cycle write over SSH, `Stop-VM -TurnOff` the moment N acknowledgements have been seen, boot, check |
+| `Remove-OrphanVm.ps1` | `run.ps1`'s first step: removes (through WMI) any `pa-durability-run-<PID>` VM whose run is no longer alive, which a reboot mid-run leaves behind |
 | `.github/workflows/synapse-power-cut.yml` | the same `run.ps1` driven with Synapse's `mailbox_vm` (dispatch only, a Synapse commit that is on its main) |
 | `.github/workflows/machine-durability.yml` | builds the guest binary on a hosted runner, runs `run.ps1` on the self-hosted runner (push to main, nightly, dispatch; never on a pull request) |
 
