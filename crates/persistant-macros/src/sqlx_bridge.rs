@@ -353,7 +353,7 @@ fn build(
     // A statement we cannot read the description of still gets sqlx's own check, so its (usually
     // more telling) error comes with ours.
     assemble(form, &call, manifest_dir, offline_env).or_else(|errors| {
-        let check = check_tokens(form, &call);
+        let check = check_tokens(form, &call, None);
         if check.is_empty() {
             return Err(errors);
         }
@@ -368,23 +368,41 @@ fn build(
 
 /// sqlx's own macro on the same literal and arguments, in a closure that is never called (so it
 /// runs at build time and costs nothing at run time). Empty without feature `sqlx-check`.
-fn check_tokens(form: Form, call: &Call) -> TokenStream {
+///
+/// The bridge's date and time types are `jiff`'s, which sqlx's macros do not know, so with a
+/// description: a date or time argument is replaced here by a stand-in written `as _` (sqlx skips
+/// that parameter's type), and a statement with a date or time column is checked by
+/// `query_as_unchecked!` into a stand-in struct (SQL, parameter count and column names; no types).
+/// Without a description the unchecked macro is used, so that sqlx can still record one.
+fn check_tokens(form: Form, call: &Call, described: Option<&Described>) -> TokenStream {
     #[cfg(feature = "sqlx-check")]
     {
+        let Some(sqlx) = &call.sqlx else {
+            return TokenStream::new();
+        };
+        let stand_in = described.and_then(check_struct);
+        let name = match (&stand_in, described) {
+            (Some(_), _) => "query_as_unchecked".to_string(),
+            (None, Some(_)) => form.sqlx_macro().to_string(),
+            (None, None) => format!("{}_unchecked", form.sqlx_macro()),
+        };
         let mut inner = TokenStream::new();
-        if let Some((ty, _)) = &call.ty {
+        if stand_in.is_some() {
+            inner.extend(tokens("PersistantCheck,"));
+        } else if let Some((ty, _)) = &call.ty {
             inner.extend(ty.clone());
             inner.extend(tokens(","));
         }
         inner.extend([TokenTree::Literal(call.lit.clone())]);
-        for a in &call.args {
+        for (i, a) in call.args.iter().enumerate() {
             inner.extend(tokens(","));
-            inner.extend(a.clone());
+            let temporal = described
+                .and_then(|d| d.params.get(i))
+                .is_some_and(|t| is_temporal_param(t));
+            inner.extend(if temporal { skipped(a) } else { a.clone() });
         }
-        let Some(sqlx) = &call.sqlx else {
-            return TokenStream::new();
-        };
-        let mut closure = tokens(&format!("{sqlx}::{}!", form.sqlx_macro()));
+        let mut closure = stand_in.map(|s| tokens(&s)).unwrap_or_default();
+        closure.extend(tokens(&format!("{sqlx}::{name}!")));
         closure.extend([paren(inner)]);
         closure.extend(tokens(";"));
         let mut out = tokens("#[allow(unused)] let _ = ||");
@@ -394,9 +412,49 @@ fn check_tokens(form: Form, call: &Call) -> TokenStream {
     }
     #[cfg(not(feature = "sqlx-check"))]
     {
-        let _ = (form, call);
+        let _ = (form, call, described);
         TokenStream::new()
     }
+}
+
+#[cfg(feature = "sqlx-check")]
+fn is_temporal_param(sqlx_type: &str) -> bool {
+    matches!(sqlx_type, "Timestamptz" | "Timestamp" | "Date" | "Time")
+}
+
+/// `({ let _ = &(arg); 0_i32 }) as _`: the argument still counts as used, and sqlx binds a type it
+/// knows without comparing it to the parameter's.
+#[cfg(feature = "sqlx-check")]
+fn skipped(arg: &TokenStream) -> TokenStream {
+    let mut body = tokens("let _ = &");
+    body.extend([paren(arg.clone())]);
+    body.extend(tokens("; 0_i32"));
+    let block = TokenStream::from(TokenTree::Group(Group::new(Delimiter::Brace, body)));
+    let mut out = TokenStream::from(paren(block));
+    out.extend(tokens("as _"));
+    out
+}
+
+/// The struct `query_as_unchecked!` fills when a column is a date or time, one field per column.
+/// `None` when no column is, or a name cannot be a field (sqlx then reports it itself).
+#[cfg(feature = "sqlx-check")]
+fn check_struct(d: &Described) -> Option<String> {
+    if !d.columns.iter().any(|c| c.rust_type.contains("jiff::")) {
+        return None;
+    }
+    let mut s = String::from("#[allow(dead_code, non_snake_case)] struct PersistantCheck { ");
+    for c in &d.columns {
+        let n = c.name.as_str();
+        let field = n.starts_with(|f: char| f.is_alphabetic() || f == '_')
+            && n.chars().all(|f| f.is_alphanumeric() || f == '_')
+            && !matches!(n, "_" | "self" | "Self" | "super" | "crate");
+        if !field {
+            return None;
+        }
+        s.push_str(&format!("r#{n}: i32, "));
+    }
+    s.push('}');
+    Some(s)
 }
 
 fn assemble(
@@ -412,7 +470,7 @@ fn assemble(
             "no CARGO_MANIFEST_DIR: cannot find `.sqlx`",
         )]);
     };
-    let Some(dir) = sqlx_offline::offline_dir(offline_env, manifest) else {
+    let Some(dir) = sqlx_offline::dir_for(offline_env, manifest, &call.sql) else {
         return Err(vec![err(
             span,
             format!(
@@ -443,7 +501,7 @@ fn assemble(
     )));
 
     // 1. sqlx's own check, never run.
-    out.extend(check_tokens(form, call));
+    out.extend(check_tokens(form, call, Some(&described)));
 
     // The decoder, and for the record form its struct.
     let decode: String = match form {
@@ -665,6 +723,91 @@ mod tests {
         assert!(flat.contains("check::fields_are::<Row>(2)"), "{out}");
         assert!(flat.contains("check::named::<Row>(1,\"name\")"), "{out}");
         assert!(flat.contains("check::null_fits::<Row>(1,true)"), "{out}");
+    }
+
+    #[cfg(feature = "sqlx-check")]
+    #[test]
+    fn a_date_argument_is_not_type_checked_by_sqlx_and_the_others_are() {
+        let dir = offline(SQL, TWO, r#""Timestamptz","Int8""#, "false,false");
+        let out = run(Form::Record, &format!("{SQL:?}, at, n"), &dir).unwrap();
+        let flat: String = out.split_whitespace().collect();
+        assert!(
+            flat.contains(
+                &format!("::sqlx::query!({SQL:?},({{let_=&(at);0_i32}})as_,n)").replace(' ', "")
+            ),
+            "{out}"
+        );
+    }
+
+    #[cfg(feature = "sqlx-check")]
+    #[test]
+    fn a_date_column_is_checked_by_the_unchecked_macro_in_every_form() {
+        let columns = r#"{"ordinal":0,"name":"id","type_info":"Int8"},{"ordinal":1,"name":"at","type_info":"Date"}"#;
+        let one = r#"{"ordinal":0,"name":"at!","type_info":"Timestamp"}"#;
+        for (form, call, columns, nullable, fields) in [
+            (
+                Form::Record,
+                format!("{SQL:?}, 1_i64"),
+                columns,
+                "false,false",
+                "r#id:i32,r#at:i32,",
+            ),
+            (
+                Form::As,
+                format!("Row, {SQL:?}, 1_i64"),
+                columns,
+                "false,false",
+                "r#id:i32,r#at:i32,",
+            ),
+            (
+                Form::Scalar,
+                format!("{SQL:?}, 1_i64"),
+                one,
+                "false",
+                "r#at:i32,",
+            ),
+        ] {
+            let dir = offline(SQL, columns, r#""Int8""#, nullable);
+            let out = run(form, &call, &dir).unwrap();
+            let flat: String = out.split_whitespace().collect();
+            assert!(
+                flat.contains(&format!("structPersistantCheck{{{fields}}}")),
+                "{out}"
+            );
+            assert!(
+                flat.contains("::sqlx::query_as_unchecked!(PersistantCheck,"),
+                "{out}"
+            );
+        }
+    }
+
+    #[cfg(feature = "sqlx-check")]
+    #[test]
+    fn a_statement_with_no_description_is_given_to_the_unchecked_macro() {
+        let dir = offline(SQL, TWO, r#""Int8""#, "false,false");
+        let e = run(Form::Record, "\"SELECT 2\"", &dir).unwrap_err();
+        let flat: String = e.split_whitespace().collect();
+        assert!(flat.contains("::sqlx::query_unchecked!("), "{e}");
+    }
+
+    #[test]
+    fn a_description_missing_from_sqlx_offline_dir_is_read_from_the_crates_own() {
+        let empty = tempfile::tempdir().unwrap();
+        let krate = tempfile::tempdir().unwrap();
+        let own = krate.path().join(".sqlx");
+        std::fs::create_dir(&own).unwrap();
+        let from = offline(SQL, TWO, r#""Int8""#, "false,false");
+        let file = sqlx_offline::file_name(SQL);
+        std::fs::copy(from.path().join(&file), own.join(&file)).unwrap();
+        let input: TokenStream = format!("{SQL:?}, 1_i64").parse().unwrap();
+        let out = expand_in(
+            Form::Record,
+            input,
+            Some(krate.path()),
+            empty.path().to_str(),
+        )
+        .to_string();
+        assert!(!out.contains("compile_error"), "{out}");
     }
 
     #[test]
