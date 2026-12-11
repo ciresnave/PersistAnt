@@ -40,14 +40,15 @@ pub fn declared_durability(backend: &str) -> Option<Declared> {
 }
 
 /// As [`declared_durability`], for a backend opened with these facts (the `config` of its matrix
-/// row). `opendal-fs` with `sync_directories=on` declares `Machine`, **scoped to what one power-cut
-/// row proves**, and not marked verified: the row (`matrix/opendal-machine.tsv`, backend
-/// `opendal-fs-create`) cut `create_exclusive` of keys in new subdirectories on ext4 under Hyper-V.
+/// row). `opendal-fs` with `sync_directories=on` declares `Machine`, **scoped to what the power-cut
+/// rows prove**, and not marked verified: the rows (`matrix/opendal-machine.tsv`, backends
+/// `opendal-fs-create`, `-sync-write`, `-sync-replace`, `-sync-delete`) cut `create_exclusive`, `write`, `replace_atomic` and
+/// `delete` of keys in new subdirectories on ext4 under Hyper-V.
 pub fn declared_durability_with(backend: &str, config: &Config) -> Option<Declared> {
     if backend == "opendal-fs" && config.get("sync_directories") == Some("on") {
         return Some(Declared {
             class: Durability::Machine,
-            basis: "files written through a scratch directory with every directory from the key's up to the root synced before a change returns (OpendalBlob::sync_directories, Unix only); power-cut tested only for create_exclusive of keys in new subdirectories (3 cycles of 300 on ext4 under Hyper-V, matrix/opendal-machine.tsv, backend opendal-fs-create); write, replace_atomic, append and delete take the same syncs and have no power-cut row of their own; UNVERIFIED: NTFS and other filesystems, macOS, host power loss, the disk's volatile cache, torn sector writes",
+            basis: "files written through a scratch directory with every directory from the key's up to the root synced before a change returns (OpendalBlob::sync_directories, Unix only); power-cut tested for create_exclusive, write, replace_atomic and delete of keys in new subdirectories, each 3 cycles of 300 on ext4 under Hyper-V (matrix/opendal-machine.tsv, backends opendal-fs-create, opendal-fs-sync-write, opendal-fs-sync-replace, opendal-fs-sync-delete); append takes the same syncs and has no power-cut row of its own; UNVERIFIED: NTFS and other filesystems, macOS, host power loss, the disk's volatile cache, torn sector writes",
             verified: None,
         });
     }

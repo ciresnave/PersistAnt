@@ -18,6 +18,11 @@
 //!   `replace_atomic`: the target's other write path.
 //! - `opendal-fs-create`: `OpendalBlob::fs` with `atomic_write_dir` and `sync_directories()`,
 //!   `create_exclusive` of keys in new subdirectories (ROADMAP row 33). Measured.
+//! - `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`: the same store as
+//!   `opendal-fs-create` (`atomic_write_dir` and `sync_directories()`, keys in new subdirectories) cut
+//!   during `write`, `replace_atomic` and `delete`. For `delete` each file is first written (not
+//!   counted), then deleted, and the acknowledgement is the delete's: `check` wants the file ABSENT.
+//!   Measured, as `opendal-fs-create` is.
 //! - `std-synced`: **the positive control**: write a temp file, `fsync` it, rename it, `fsync` the
 //!   parent directory. It must HOLD every acknowledged file, or the harness cannot show a pass.
 //! - `std-unsynced`: **the known-bad control**: a plain `std::fs::write`, no sync of any kind, with the
@@ -47,10 +52,19 @@ fn nested(n: u32) -> String {
     format!("d{d:05}/e/{}", name(n))
 }
 
+/// What `Store::Sync` does for each number.
+#[derive(Clone, Copy)]
+enum Op {
+    Write,
+    Replace,
+    Delete,
+}
+
 /// The store the commands run on.
 enum Store {
     Opendal(OpendalBlob, bool),
     Create(OpendalBlob),
+    Sync(OpendalBlob, Op),
     Std(PathBuf, bool),
 }
 
@@ -70,6 +84,15 @@ impl Store {
                 .map_err(|e| format!("{e:?}")),
             "opendal-fs-atomic" => with_scratch(dir).map(|b| Store::Opendal(b, true)),
             "opendal-fs-create" => with_scratch(dir).map(|b| Store::Create(b.sync_directories())),
+            "opendal-fs-sync-write" => {
+                with_scratch(dir).map(|b| Store::Sync(b.sync_directories(), Op::Write))
+            }
+            "opendal-fs-sync-replace" => {
+                with_scratch(dir).map(|b| Store::Sync(b.sync_directories(), Op::Replace))
+            }
+            "opendal-fs-sync-delete" => {
+                with_scratch(dir).map(|b| Store::Sync(b.sync_directories(), Op::Delete))
+            }
             "std-synced" => Ok(Store::Std(dir.to_path_buf(), true)),
             "std-unsynced" => Ok(Store::Std(dir.to_path_buf(), false)),
             other => Err(format!("unknown backend {other}")),
@@ -91,6 +114,21 @@ impl Store {
                 Ok(false) => Err(format!("{} was already there", nested(n))),
                 Err(e) => Err(format!("{e:?}")),
             },
+            Store::Sync(b, op) => {
+                let key = nested(n);
+                let r = match op {
+                    Op::Write => b.write(&key, value(n)).await,
+                    Op::Replace => b.replace_atomic(&key, value(n)).await,
+                    Op::Delete => {
+                        // The file the delete will remove: written first, and not what is measured.
+                        b.write(&key, value(n))
+                            .await
+                            .map_err(|e| format!("{e:?}"))?;
+                        b.delete(&key).await
+                    }
+                };
+                r.map_err(|e| format!("{e:?}"))
+            }
             Store::Std(dir, synced) => {
                 let path = dir.join(name(n));
                 if !synced {
@@ -113,7 +151,9 @@ impl Store {
     async fn get(&self, n: u32) -> Result<Option<Vec<u8>>, String> {
         match self {
             Store::Opendal(b, _) => b.read(&name(n)).await.map_err(|e| format!("{e:?}")),
-            Store::Create(b) => b.read(&nested(n)).await.map_err(|e| format!("{e:?}")),
+            Store::Create(b) | Store::Sync(b, _) => {
+                b.read(&nested(n)).await.map_err(|e| format!("{e:?}"))
+            }
             Store::Std(dir, _) => match std::fs::read(dir.join(name(n))) {
                 Ok(v) => Ok(Some(v)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -143,8 +183,11 @@ async fn check(store: &Store, count: u32) -> ExitCode {
     let mut unreadable: Vec<(u32, String)> = Vec::new();
     let mut held = 0_u32;
     for n in 0..count {
+        let deleted = matches!(store, Store::Sync(_, Op::Delete));
         match store.get(n).await {
-            Ok(Some(v)) if v == value(n) => held += 1,
+            // An acknowledged delete must stay done: the file must still be absent.
+            Ok(None) if deleted => held += 1,
+            Ok(Some(v)) if !deleted && v == value(n) => held += 1,
             Ok(_) => lost.push(n),
             Err(e) => unreadable.push((n, e)),
         }

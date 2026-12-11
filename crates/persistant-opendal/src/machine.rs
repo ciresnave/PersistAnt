@@ -20,7 +20,9 @@ use persistant_core::{CapabilityId, Config, Controls, Reason, Row, Verdict};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Measured {
     /// `opendal-fs` (no scratch directory), `opendal-fs-atomic` (`atomic_write_dir` set) or
-    /// `opendal-fs-create` (also `sync_directories()`, measured with `create_exclusive`).
+    /// `opendal-fs-create` (also `sync_directories()`, measured with `create_exclusive`), and
+    /// `opendal-fs-sync-write`, `opendal-fs-sync-replace` and `opendal-fs-sync-delete` (the same,
+    /// measured with `write`, `replace_atomic` and `delete`).
     pub backend: String,
     /// Power-cut cycles run on this backend.
     pub cycles: u32,
@@ -53,9 +55,12 @@ pub fn blob_durable_row(m: &Measured, version: &str) -> Option<Row> {
         return None;
     }
     let (atomic, sync_directories) = match m.backend.as_str() {
-        "opendal-fs" => ("unset", false),
-        "opendal-fs-atomic" => ("set", false),
-        "opendal-fs-create" => ("set", true),
+        "opendal-fs" => ("unset", None),
+        "opendal-fs-atomic" => ("set", None),
+        "opendal-fs-create" => ("set", Some("create_exclusive")),
+        "opendal-fs-sync-write" => ("set", Some("write")),
+        "opendal-fs-sync-replace" => ("set", Some("replace_atomic")),
+        "opendal-fs-sync-delete" => ("set", Some("delete")),
         _ => return None,
     };
     let controls = Controls {
@@ -79,11 +84,9 @@ pub fn blob_durable_row(m: &Measured, version: &str) -> Option<Row> {
         .with("acked", m.acked.to_string());
     let id = CapabilityId::new("blob.durable").expect("valid id");
     let mut config = Config::new().with("atomic_write_dir", atomic);
-    if sync_directories {
-        // What was cut: `create_exclusive` of keys in new subdirectories, not `write`.
-        config = config
-            .with("sync_directories", "on")
-            .with("op", "create_exclusive");
+    if let Some(op) = sync_directories {
+        // What was cut: one operation, on keys in new subdirectories.
+        config = config.with("sync_directories", "on").with("op", op);
     }
     let mut row = match verdict.into_row(
         id.clone(),
@@ -152,6 +155,29 @@ mod tests {
         let r = blob_durable_row(&good("opendal-fs-atomic"), "0.59.5").unwrap();
         assert_eq!(r.config.get("sync_directories"), None);
         assert_eq!(r.config.get("op"), None);
+    }
+
+    #[test]
+    fn each_synced_operation_has_its_own_row() {
+        for (backend, op) in [
+            ("opendal-fs-sync-write", "write"),
+            ("opendal-fs-sync-replace", "replace_atomic"),
+            ("opendal-fs-sync-delete", "delete"),
+        ] {
+            let r = blob_durable_row(&good(backend), "0.59.5").unwrap();
+            assert!(r.enabled, "{backend}");
+            assert_eq!(r.backend, backend);
+            assert_eq!(r.config.get("sync_directories"), Some("on"));
+            assert_eq!(r.config.get("op"), Some(op), "{backend}");
+        }
+        // Control: a lost cycle on one operation is off as wrong, whatever the others did.
+        let m = Measured {
+            held: 2,
+            ..good("opendal-fs-sync-delete")
+        };
+        let r = blob_durable_row(&m, "0.59.5").unwrap();
+        assert!(!r.enabled);
+        assert_eq!(r.reason, Some(Reason::Wrong));
     }
 
     #[test]
