@@ -9,3 +9,5 @@ was not reproduced.
 `persistant_opendal::machine::blob_durable_row` now also gives a row for `opendal-fs-create` (`atomic_write_dir` and
 `sync_directories()`, measured with `create_exclusive` of keys in new subdirectories), and `run.ps1` writes it to the
 generated matrix.
+Power-cut in run 48724425638 it held 3 of 3 cycles with both controls as required, and the row is in
+`matrix/opendal-machine.tsv`.
