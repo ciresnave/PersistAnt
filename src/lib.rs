@@ -48,6 +48,10 @@ pub use persistant_opendal as opendal_driver;
 #[cfg(feature = "sqlx-driver")]
 pub use persistant_sqlx as sqlx_driver;
 
+/// The Redis and Valkey key-value backend (`persistant-redis`).
+#[cfg(feature = "registry-redis")]
+pub use persistant_redis as redis;
+
 #[cfg(feature = "registry")]
 pub mod registry;
 

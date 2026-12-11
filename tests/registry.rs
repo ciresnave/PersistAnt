@@ -35,6 +35,10 @@ fn the_ids_a_program_stores_in_its_config_are_pinned() {
         "mysql",
         #[cfg(feature = "registry-mysql")]
         "mariadb",
+        #[cfg(feature = "registry-redis")]
+        "redis",
+        #[cfg(feature = "registry-redis")]
+        "valkey",
     ];
     assert_eq!(registry::known_ids(), want);
 }

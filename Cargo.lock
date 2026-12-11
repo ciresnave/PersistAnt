@@ -1763,6 +1763,7 @@ dependencies = [
  "persistant-kv",
  "persistant-macros",
  "persistant-opendal",
+ "persistant-redis",
  "persistant-relational",
  "persistant-sqlx",
  "schemars",

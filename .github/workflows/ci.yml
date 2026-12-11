@@ -653,6 +653,8 @@ jobs:
           PERSISTANT_TEST_REDIS_TLS_CA: ${{ runner.temp }}/ca.pem
           PERSISTANT_TEST_REDIS_IMAGE: ${{ matrix.image }}
         run: cargo test -p persistant-redis
+      - name: Open through the registry
+        run: cargo test -p persistant --features registry-redis --test registry_redis -- --nocapture
       - name: Generate the matrix rows
         run: |
           mkdir -p generated
