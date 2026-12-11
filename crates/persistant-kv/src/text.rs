@@ -9,6 +9,8 @@
 //! [`TextIndex::doc_len`], [`TextIndex::stats`] (documents and total length) and
 //! [`TextIndex::docs`] (every document id). [`TextIndex::search`] is a convenience: any or all of
 //! some terms, ordered by the sum of term frequencies, ties by `doc_id` ascending. No BM25.
+//! [`TextIndex::postings_with_prefix`] reads the postings of every term that starts with a prefix,
+//! and [`TextIndex::search_patterns`] searches for any mix of whole terms and prefixes.
 //!
 //! [`TextIndex::remove_many_erased`] removes documents with their postings erased in the same batch
 //! (`BatchOp::DeleteErased`; SQLite).
@@ -94,6 +96,46 @@ pub struct Hit {
     pub doc_id: String,
     /// The sum of its term frequencies over the matched terms.
     pub score: u64,
+}
+
+/// One word of a [`TextIndex::search_patterns`] query.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum Pattern {
+    /// Exactly this term.
+    Term(String),
+    /// Every term that starts with these bytes, the prefix itself included.
+    Prefix(String),
+}
+
+/// One posting of [`TextIndex::postings_with_prefix`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TermPosting {
+    /// The term, which starts with the prefix asked for.
+    pub term: String,
+    /// The document that holds it.
+    pub doc_id: String,
+    /// The term frequency.
+    pub tf: u32,
+}
+
+/// One page of the postings under a term prefix.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PrefixPage {
+    /// Ordered by term (as bytes), then by `doc_id`.
+    pub entries: Vec<TermPosting>,
+    /// `Some((term, doc_id))`: pass it as `after` for the next page. `None`: the postings are
+    /// complete.
+    pub next: Option<(String, String)>,
+}
+
+/// The `limit` best hits: by score descending, ties by `doc_id` ascending.
+fn best(mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
+    hits.sort_by(|a, b| (Reverse(a.score), &a.doc_id).cmp(&(Reverse(b.score), &b.doc_id)));
+    hits.truncate(limit);
+    hits
 }
 
 /// A text index on a borrowed [`KvBackend`].
@@ -453,6 +495,47 @@ impl<'a, K: KvBackend> TextIndex<'a, K> {
         Ok(PostingPage { entries, next })
     }
 
+    /// Up to `limit` postings of **every term that starts with `term_prefix`**, ordered by term
+    /// then `doc_id`, strictly after `after` (a `(term, doc_id)` from an earlier page, whose term
+    /// must start with the prefix), from one snapshot. One range scan: a document that holds three
+    /// matching terms appears three times. The prefix is compared byte for byte (no case folding)
+    /// and an empty one is refused.
+    pub async fn postings_with_prefix(
+        &self,
+        index: &str,
+        term_prefix: &str,
+        after: Option<(&str, &str)>,
+        limit: usize,
+    ) -> Result<PrefixPage, KvError> {
+        check_name("the index name", index)?;
+        check_term(term_prefix)?;
+        let base = format!("tx{SEP}{index}{SEP}");
+        let prefix = format!("{base}{term_prefix}");
+        let after_key = after.map(|(term, doc)| posting_key(index, term, doc));
+        let page = self
+            .kv
+            .ordered_scan_values(&prefix, after_key.as_deref(), limit)
+            .await?;
+        let split = |k: &str| -> Result<(String, String), KvError> {
+            k.strip_prefix(&base)
+                .and_then(|rest| rest.split_once(SEP))
+                .map(|(t, d)| (t.to_string(), d.to_string()))
+                .ok_or_else(|| corrupt("a posting key outside its prefix"))
+        };
+        let mut entries = Vec::with_capacity(page.entries.len());
+        for (k, v) in &page.entries {
+            let tf: [u8; 4] = v.as_slice().try_into().map_err(|_| corrupt("a posting"))?;
+            let (term, doc_id) = split(k)?;
+            entries.push(TermPosting {
+                term,
+                doc_id,
+                tf: u32::from_be_bytes(tf),
+            });
+        }
+        let next = page.next.as_deref().map(split).transpose()?;
+        Ok(PrefixPage { entries, next })
+    }
+
     /// The length (sum of term frequencies) of `doc_id`, or `None` if it is not in the index.
     pub async fn doc_len(&self, index: &str, doc_id: &str) -> Result<Option<u32>, KvError> {
         check_name("the index name", index)?;
@@ -602,13 +685,87 @@ impl<'a, K: KvBackend> TextIndex<'a, K> {
                 }
             }
         }
-        let mut hits: Vec<Hit> = scores
+        let hits = scores
             .into_iter()
             .filter(|(_, (n, _))| mode == Match::Any || *n == wanted.len())
             .map(|(doc_id, (_, score))| Hit { doc_id, score })
             .collect();
-        hits.sort_by(|a, b| (Reverse(a.score), &a.doc_id).cmp(&(Reverse(b.score), &b.doc_id)));
-        hits.truncate(limit);
-        Ok(hits)
+        Ok(best(hits, limit))
+    }
+
+    /// As [`search`](Self::search), where each word of the query is a whole term or a prefix
+    /// ([`Pattern`]). A document matches a prefix if it holds **any** term starting with it, so
+    /// [`Match::All`] asks for every pattern to be matched by some term. The score is the sum of
+    /// the frequencies of the **distinct** terms matched: a term that two patterns match counts
+    /// once.
+    ///
+    /// It reads every posting under every pattern before it sorts, so a short prefix over a large
+    /// index reads much of the index; require a minimum length where users type the query.
+    pub async fn search_patterns(
+        &self,
+        index: &str,
+        patterns: &[Pattern],
+        mode: Match,
+        limit: usize,
+    ) -> Result<Vec<Hit>, KvError> {
+        check_name("the index name", index)?;
+        let wanted: BTreeSet<&Pattern> = patterns.iter().collect();
+        for p in &wanted {
+            match p {
+                Pattern::Term(t) | Pattern::Prefix(t) => check_term(t)?,
+            }
+        }
+        if wanted.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        // Per document: which patterns matched, and the frequency of each term that matched.
+        type Found = (BTreeSet<usize>, BTreeMap<String, u32>);
+        let mut found: BTreeMap<String, Found> = BTreeMap::new();
+        for (n, pattern) in wanted.iter().enumerate() {
+            match pattern {
+                Pattern::Term(term) => {
+                    let mut after: Option<String> = None;
+                    loop {
+                        let page = self.postings(index, term, after.as_deref(), PAGE).await?;
+                        for (doc, tf) in page.entries {
+                            let e = found.entry(doc).or_default();
+                            e.0.insert(n);
+                            e.1.insert(term.clone(), tf);
+                        }
+                        match page.next {
+                            Some(c) => after = Some(c),
+                            None => break,
+                        }
+                    }
+                }
+                Pattern::Prefix(prefix) => {
+                    let mut after: Option<(String, String)> = None;
+                    loop {
+                        let cursor = after.as_ref().map(|(t, d)| (t.as_str(), d.as_str()));
+                        let page = self
+                            .postings_with_prefix(index, prefix, cursor, PAGE)
+                            .await?;
+                        for p in page.entries {
+                            let e = found.entry(p.doc_id).or_default();
+                            e.0.insert(n);
+                            e.1.insert(p.term, p.tf);
+                        }
+                        match page.next {
+                            Some(c) => after = Some(c),
+                            None => break,
+                        }
+                    }
+                }
+            }
+        }
+        let hits = found
+            .into_iter()
+            .filter(|(_, (matched, _))| mode == Match::Any || matched.len() == wanted.len())
+            .map(|(doc_id, (_, terms))| Hit {
+                doc_id,
+                score: terms.values().map(|tf| u64::from(*tf)).sum(),
+            })
+            .collect();
+        Ok(best(hits, limit))
     }
 }

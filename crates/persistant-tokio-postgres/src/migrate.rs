@@ -70,13 +70,14 @@ async fn apply(client: &Object, m: &Migration, checksum: &[u8]) -> Result<(), Mi
     // A deferred constraint fails here, and it is the migration that failed.
     client.batch_execute("COMMIT").await.map_err(failed)?;
     let nanos = i64::try_from(started.elapsed().as_nanos()).unwrap_or(i64::MAX);
-    client
+    // The migration is committed and recorded by now, so failing to write how long it took is not a
+    // failure to migrate: the row keeps -1.
+    let _ = client
         .execute(
             "UPDATE _sqlx_migrations SET execution_time = $1 WHERE version = $2",
             &[&nanos, &m.version],
         )
-        .await
-        .map_err(backend_error)?;
+        .await;
     Ok(())
 }
 

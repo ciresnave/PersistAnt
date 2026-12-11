@@ -109,3 +109,14 @@ async fn concurrent_writers_on_sqlite_keep_the_totals_exact() {
     drop(kv);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[tokio::test]
+async fn the_whole_conformance_run_passes_on_sqlite() {
+    let d = dir("conformance");
+    let kv = KvOnRelational::open(SqliteBackend::open(d.join("k.db")).await.unwrap())
+        .await
+        .unwrap();
+    persistant::kv::text_conformance::run(&kv, "run/")
+        .await
+        .unwrap();
+}

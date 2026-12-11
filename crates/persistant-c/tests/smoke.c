@@ -68,6 +68,12 @@ int main(int argc, char **argv) {
     refused(persistant_kv_put(kv, "k", NULL, 3, -1, &error), PERSISTANT_INVALID_ARGUMENT, "invalidArgument");
     refused(persistant_kv_put(kv, "\xff", bytes, 3, -1, &error), PERSISTANT_INVALID_ARGUMENT, "UTF-8");
     CHECK(persistant_kv_delete(NULL, "k", NULL) == PERSISTANT_INVALID_ARGUMENT);
+    persistant_buf value;
+    bool found;
+    refused(persistant_kv_get(kv, "k", NULL, &found, &error), PERSISTANT_INVALID_ARGUMENT, "invalidArgument");
+    refused(persistant_kv_get(kv, "k", &value, NULL, &error), PERSISTANT_INVALID_ARGUMENT, "invalidArgument");
+    refused(persistant_kv_open(NULL, &(persistant_kv *){NULL}, &error), PERSISTANT_INVALID_ARGUMENT, "options");
+    refused(persistant_kv_open(MEMORY, NULL, &error), PERSISTANT_INVALID_ARGUMENT, "out is NULL");
     persistant_kv_close(kv);
 
     /* The open refuses what the backend cannot give, and says what. */

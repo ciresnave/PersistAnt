@@ -68,7 +68,8 @@ persistant_status persistant_kv_put(const persistant_kv *kv, const char *key, co
 
 persistant_status persistant_kv_delete(const persistant_kv *kv, const char *key, char **error);
 
-/* Each accepts NULL (or an empty buffer) and does nothing. */
+/* Each accepts NULL (or an empty buffer) and does nothing. Free each buffer and string once: a
+ * buffer is passed by value, so your copy still points at the freed bytes afterwards. */
 void persistant_kv_close(persistant_kv *kv);
 void persistant_buf_free(persistant_buf buf);
 void persistant_string_free(char *s);

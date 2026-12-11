@@ -32,6 +32,13 @@ impl fmt::Display for KvError {
 
 impl std::error::Error for KvError {}
 
+/// A secret that could not be resolved is [`KvError::Backend`].
+impl From<persistant_core::SecretError> for KvError {
+    fn from(e: persistant_core::SecretError) -> Self {
+        KvError::Backend(e.to_string())
+    }
+}
+
 impl From<persistant_blob::BlobError> for KvError {
     fn from(e: persistant_blob::BlobError) -> Self {
         match e {

@@ -38,6 +38,7 @@
 
 #![warn(missing_docs)]
 
+pub use persistant_core::{Redacted, Secret, SecretError, SecretSource};
 use persistant_kv::{BatchOp, KeyPage, KvBackend, KvError, ValuePage};
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::{ConnectionAddr, IntoConnectionInfo, Script, ScriptInvocation};
@@ -332,6 +333,17 @@ impl RedisKv {
     /// Connect to `url` (`rediss://[user:password@]host:port[/db]`) with the default options.
     pub async fn open(url: &str) -> Result<Self, KvError> {
         Self::open_with(url, RedisOptions::default()).await
+    }
+
+    /// As [`RedisKv::open`], with the URL held as a [`Secret`]: resolved here, never printed.
+    pub async fn open_secret(url: &Secret) -> Result<Self, KvError> {
+        Self::open_secret_with(url, RedisOptions::default()).await
+    }
+
+    /// As [`RedisKv::open_with`], with the URL held as a [`Secret`]. A secret that cannot be
+    /// resolved is [`KvError::Backend`], naming the variable or file.
+    pub async fn open_secret_with(url: &Secret, options: RedisOptions) -> Result<Self, KvError> {
+        Self::open_with(url.resolve()?.expose(), options).await
     }
 
     /// Connect to `url` with `options`.

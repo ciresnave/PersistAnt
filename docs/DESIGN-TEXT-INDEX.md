@@ -133,7 +133,8 @@ skip the totals Require: the tests fail).
 
 ## 6. What it does not do (v1)
 
-BM25; stemming and synonyms; phrase, prefix and fuzzy queries (prefix is the first addition, one more scan range);
+BM25; stemming and synonyms; phrase and fuzzy queries (prefix queries came after v1: `postings_with_prefix`, one more scan
+range, and `search_patterns`);
 snippets; multi-language analysis; an index over a blob store (refused, as `Indexed` is); search across indexes in
 one call; a per-collection partition; a bound on corpus size beyond "personal stores" (unmeasured above ~100k documents).
 
@@ -167,7 +168,8 @@ PM prefers one feature, `text-index` pulls both.
    earlier by a plain batch" gap for every table, not only this index), declared as a capability a consumer can
    list as a preference (the registry's `preferred` list, `Listing::preferred`), tested by the same raw-file read-back
    with a plain `delete` and `put` overwrite as controls. SageAnt's request, 2026-11-15.
-5. Only if measured and asked: prefix queries; BM25 with sharded statistics; a native `text.native` per engine.
+5. Prefix queries: **built** (`postings_with_prefix`, `search_patterns`; a term two patterns match counts once in the
+   score). Only if measured and asked: BM25 with sharded statistics; a native `text.native` per engine.
 
 ## 9. Questions still open
 
