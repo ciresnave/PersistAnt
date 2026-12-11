@@ -661,6 +661,9 @@ jobs:
         with:
           name: redis-matrix-${{ matrix.server }}
           path: generated/redis-${{ matrix.server }}.tsv
+      # `matrix/redis-<server>.tsv` is this artifact, unedited.
+      - name: Compare with the checked-in file
+        run: diff -u matrix/redis-${{ matrix.server }}.tsv generated/redis-${{ matrix.server }}.tsv
 
   deny:
     name: cargo deny (advisories, licences, bans, sources)
