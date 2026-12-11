@@ -18,6 +18,7 @@ fn endpoint_for(id: &str, dir: &std::path::Path) -> Endpoint {
     match id {
         "memory" => Endpoint::None,
         "fs" => Endpoint::path(dir.join("fs")),
+        "fs-durable" => Endpoint::path(dir.join("fs-durable")),
         "sqlite" | "sqlite-full" | "sqlite-secure" => Endpoint::path(dir.join(format!("{id}.db"))),
         other => panic!("an id this test does not know how to open: {other}"),
     }

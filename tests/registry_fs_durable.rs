@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The `fs-durable` registry id (ROADMAP row 33): offered at Machine for the blob leaves, with the
+//! claim scoped to what the power-cut row proves, and not offered where nothing backs it.
+#![cfg(all(feature = "registry", unix))]
+
+use persistant::blob::BlobBackend;
+use persistant::capability::choose::Durability;
+use persistant::capability::provider::ProviderNeeds;
+use persistant::capability::{CapabilityId, Matrix};
+use persistant::registry::{self, Endpoint, OpenOptions};
+
+fn needs(ids: &[&str], min: Durability) -> ProviderNeeds {
+    ProviderNeeds::new(
+        ids.iter().map(|s| CapabilityId::new(*s).unwrap()).collect(),
+        min,
+    )
+}
+
+const BLOB: &[&str] = &[
+    "blob.read",
+    "blob.write",
+    "blob.list",
+    "blob.create_exclusive",
+    "blob.delete",
+];
+
+fn ids(n: &ProviderNeeds) -> Vec<&'static str> {
+    registry::providers(n)
+        .map(|l| l.iter().map(|l| l.id).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn only_fs_durable_is_offered_for_the_blob_leaves_at_machine() {
+    let machine = ids(&needs(BLOB, Durability::Machine));
+    assert_eq!(machine, ["fs-durable"], "{machine:?}");
+    // Controls: at Process `fs` is offered too, and the key-value store over fs-durable is not
+    // Machine (no power-cut run for it).
+    let process = ids(&needs(BLOB, Durability::Process));
+    assert!(
+        process.contains(&"fs") && process.contains(&"fs-durable"),
+        "{process:?}"
+    );
+    let kv = ids(&needs(
+        &["kv.get", "kv.put", "kv.delete"],
+        Durability::Machine,
+    ));
+    assert!(!kv.contains(&"fs-durable") && !kv.contains(&"fs"), "{kv:?}");
+}
+
+#[test]
+fn the_listing_states_the_scope_of_the_claim() {
+    let list = registry::providers(&needs(BLOB, Durability::Machine)).unwrap();
+    let text = list[0].why().join("\n");
+    assert!(text.contains("durability: machine"), "{text}");
+    assert!(text.contains("create_exclusive"), "{text}");
+    assert!(text.contains("ext4"), "{text}");
+    assert!(text.contains("UNVERIFIED"), "{text}");
+    assert!(text.contains("NTFS"), "{text}");
+}
+
+/// The claim rests on a recorded power-cut row for the same configuration, which held every cycle.
+#[test]
+fn the_claim_is_backed_by_the_recorded_power_cut_row() {
+    let m = Matrix::parse(include_str!("../matrix/opendal-machine.tsv")).unwrap();
+    let row = m
+        .rows()
+        .iter()
+        .find(|r| r.backend == "opendal-fs-create")
+        .expect("the create_exclusive power-cut row");
+    assert!(row.enabled);
+    assert_eq!(row.config.get("sync_directories"), Some("on"));
+    assert_eq!(row.config.get("op"), Some("create_exclusive"));
+    assert_eq!(row.metadata.get("cycles"), row.metadata.get("held"));
+}
+
+#[tokio::test]
+async fn it_opens_and_keeps_what_it_is_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("store");
+    let n = needs(BLOB, Durability::Machine);
+    let h = registry::open_named("fs-durable", &Endpoint::path(&root), &n)
+        .await
+        .unwrap();
+    let blob = h.blob().expect("a blob handle");
+    assert!(blob.create_exclusive("a/b/c", b"v".to_vec()).await.unwrap());
+    assert!(!blob.create_exclusive("a/b/c", b"w".to_vec()).await.unwrap());
+    assert_eq!(blob.read("a/b/c").await.unwrap(), Some(b"v".to_vec()));
+    // The handle reports the facts its rows are recorded under.
+    assert_eq!(blob.config().get("sync_directories"), Some("on"));
+    // Control: plain `fs` does not.
+    let plain = registry::open_named("fs", &Endpoint::path(dir.path().join("plain")), &n).await;
+    assert!(plain.is_err(), "fs is not offered at Machine");
+    let plain = registry::open_named(
+        "fs",
+        &Endpoint::path(dir.path().join("plain")),
+        &needs(BLOB, Durability::Process),
+    )
+    .await
+    .unwrap();
+    assert_eq!(plain.blob().unwrap().config().get("sync_directories"), None);
+    // The owner-only option applies to it as to `fs`.
+    registry::open_named_with(
+        "fs-durable",
+        &Endpoint::path(dir.path().join("private")),
+        &n,
+        &OpenOptions::new().with_owner_only(),
+    )
+    .await
+    .unwrap();
+}

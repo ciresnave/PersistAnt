@@ -39,6 +39,21 @@ pub fn declared_durability(backend: &str) -> Option<Declared> {
     }
 }
 
+/// As [`declared_durability`], for a backend opened with these facts (the `config` of its matrix
+/// row). `opendal-fs` with `sync_directories=on` declares `Machine`, **scoped to what one power-cut
+/// row proves**, and not marked verified: the row (`matrix/opendal-machine.tsv`, backend
+/// `opendal-fs-create`) cut `create_exclusive` of keys in new subdirectories on ext4 under Hyper-V.
+pub fn declared_durability_with(backend: &str, config: &Config) -> Option<Declared> {
+    if backend == "opendal-fs" && config.get("sync_directories") == Some("on") {
+        return Some(Declared {
+            class: Durability::Machine,
+            basis: "files written through a scratch directory with every directory from the key's up to the root synced before a change returns (OpendalBlob::sync_directories, Unix only); power-cut tested only for create_exclusive of keys in new subdirectories (3 cycles of 300 on ext4 under Hyper-V, matrix/opendal-machine.tsv, backend opendal-fs-create); write, replace_atomic, append and delete take the same syncs and have no power-cut row of their own; UNVERIFIED: NTFS and other filesystems, macOS, host power loss, the disk's volatile cache, torn sector writes",
+            verified: None,
+        });
+    }
+    declared_durability(backend)
+}
+
 /// Name a need in blob terms: the leaves relied on, the lowest acceptable durability class, the
 /// workload to rank by, and the environment the ranking is for
 /// ([`Environment::comparable_key`](crate::speed::Environment::comparable_key)).

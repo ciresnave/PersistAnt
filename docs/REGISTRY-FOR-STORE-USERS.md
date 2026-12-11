@@ -73,6 +73,15 @@ And three things a program may use *beside* the `Store` API (the old `Store` has
 `sqlite-full` (run on 0.9.28) with their recorded basis (`Listing::why()` prints it); `fs` is not listed there because no fsync is
 asserted for it.
 
+**Files that survive a power cut: `fs-durable` (Unix only).** For the **blob** leaves (`blob.read`, `.write`, `.list`,
+`.create_exclusive`, `.delete`), `fs-durable` is listed at `Machine`. It opens `fs` with `OpendalBlob::sync_directories`, which
+syncs the file and every directory from the key's up to the root before a change returns; the root must already exist durably.
+Read the claim at its scope: the one power-cut result is `create_exclusive` of keys in new subdirectories, 3 of 3 cuts of a
+Hyper-V guest on ext4 (`matrix/opendal-machine.tsv`, backend `opendal-fs-create`). `write`, `replace_atomic`, `append` and
+`delete` take the same syncs and have no power-cut row of their own. **Unverified:** NTFS and every other filesystem, macOS,
+host power loss, the disk's own volatile cache, torn sector writes. The key-value store over it stays at `Process`. `fs` itself
+keeps its meaning. The id is not offered off Unix.
+
 ## Server backends: bound every call
 
 A server can stall rather than fail. The registry says so for MySQL on a full disk: the call gets no answer and no error. A
