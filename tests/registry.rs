@@ -35,6 +35,8 @@ fn the_ids_a_program_stores_in_its_config_are_pinned() {
         "mysql",
         #[cfg(feature = "registry-mysql")]
         "mariadb",
+        #[cfg(feature = "registry-tokio-postgres")]
+        "tokio-postgres",
         #[cfg(feature = "registry-redis")]
         "redis",
         #[cfg(feature = "registry-redis")]

@@ -52,7 +52,10 @@ async fn every_listed_provider_passes_the_open_gate_for_the_same_needs() {
                 continue;
             };
             for l in listed {
-                if matches!(l.id, "postgres" | "mysql" | "mariadb" | "redis" | "valkey") {
+                if matches!(
+                    l.id,
+                    "postgres" | "tokio-postgres" | "mysql" | "mariadb" | "redis" | "valkey"
+                ) {
                     continue;
                 }
                 checked += 1;

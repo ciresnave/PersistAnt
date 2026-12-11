@@ -1766,6 +1766,7 @@ dependencies = [
  "persistant-redis",
  "persistant-relational",
  "persistant-sqlx",
+ "persistant-tokio-postgres",
  "schemars",
  "serde",
  "serde_json",

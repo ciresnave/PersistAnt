@@ -52,6 +52,10 @@ pub use persistant_sqlx as sqlx_driver;
 #[cfg(feature = "registry-redis")]
 pub use persistant_redis as redis;
 
+/// PostgreSQL over `tokio-postgres` (`persistant-tokio-postgres`).
+#[cfg(feature = "registry-tokio-postgres")]
+pub use persistant_tokio_postgres as tokio_postgres_driver;
+
 #[cfg(feature = "registry")]
 pub mod registry;
 

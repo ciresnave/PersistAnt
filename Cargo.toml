@@ -14,6 +14,7 @@ persistant-sqlx = { version = "0.28.6", path = "crates/persistant-sqlx" }
 persistant-migrate = { version = "0.28.6", path = "crates/persistant-migrate" }
 persistant-macros = { version = "0.28.6", path = "crates/persistant-macros" }
 persistant-redis = { version = "0.28.6", path = "crates/persistant-redis" }
+persistant-tokio-postgres = { version = "0.28.6", path = "crates/persistant-tokio-postgres" }
 
 [package]
 name = "persistant"
@@ -60,6 +61,8 @@ persistant-opendal = { workspace = true, optional = true }
 persistant-sqlx = { workspace = true, optional = true }
 # The Redis and Valkey key-value backend: opt in with `registry-redis`.
 persistant-redis = { workspace = true, optional = true }
+# PostgreSQL over tokio-postgres: opt in with `registry-tokio-postgres`.
+persistant-tokio-postgres = { workspace = true, optional = true }
 # The compile-time SQL macro (a proc-macro crate): opt in with `sql-macros`.
 persistant-macros = { workspace = true, optional = true }
 schemars = { version = "1.2.3", optional = true }
@@ -82,13 +85,14 @@ text-index-tokenizer = ["text-index", "persistant-kv/text-index-tokenizer"]
 opendal-driver = ["dep:persistant-opendal", "blob"]
 sqlx-driver = ["dep:persistant-sqlx", "relational"]
 # `persistant::registry`: needs in, sorted backends out, `open_named` by the id kept in config. `registry`
-# offers `memory` and `fs`; `registry-sqlite` adds `sqlite` and `sqlite-full`; `registry-postgres`, `registry-mysql`, `registry-redis` add the servers; `all-backends` is every one.
+# offers `memory` and `fs`; `registry-sqlite` adds `sqlite` and `sqlite-full`; `registry-postgres`, `registry-mysql`, `registry-redis`, `registry-tokio-postgres` add the servers; `all-backends` is every one.
 registry = ["kv", "core", "opendal-driver"]
 registry-sqlite = ["registry", "sqlx-driver", "persistant-sqlx/sqlite"]
 registry-postgres = ["registry", "sqlx-driver"]
 registry-mysql = ["registry", "sqlx-driver", "persistant-sqlx/mysql"]
 registry-redis = ["registry", "dep:persistant-redis"]
-all-backends = ["registry", "registry-sqlite", "registry-postgres", "registry-mysql", "registry-redis"]
+registry-tokio-postgres = ["registry", "relational", "dep:persistant-tokio-postgres"]
+all-backends = ["registry", "registry-sqlite", "registry-postgres", "registry-mysql", "registry-redis", "registry-tokio-postgres"]
 # `persistant::sql!`: build-time checked and translated SQL, run with `execute_sql` / `query_sql`.
 sql-macros = ["dep:persistant-macros", "relational", "persistant-relational/sql"]
 # `FromValue` / `ToValue` for `uuid::Uuid`, `jiff` and `serde_json::Value` (canonical text; see docs/DECODER-AUDIT.md).
@@ -150,6 +154,10 @@ required-features = ["text-index-tokenizer"]
 [[test]]
 name = "registry_redis"
 required-features = ["registry-redis"]
+
+[[test]]
+name = "registry_tokio_postgres"
+required-features = ["registry-tokio-postgres"]
 
 [[test]]
 name = "registry_file_mode"
