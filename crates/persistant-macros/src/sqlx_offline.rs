@@ -54,6 +54,19 @@ pub(crate) fn offline_dir(env_dir: Option<&str>, manifest_dir: &Path) -> Option<
         .find(|d| d.is_dir())
 }
 
+/// The directory holding `sql`'s data, looked for where sqlx looks: `SQLX_OFFLINE_DIR`, then the
+/// crate's `.sqlx` and its ancestors'. `cargo sqlx prepare` sets the variable to a directory that
+/// does not hold the data yet. If none has it, [`offline_dir`], for the error message.
+pub(crate) fn dir_for(env_dir: Option<&str>, manifest_dir: &Path, sql: &str) -> Option<PathBuf> {
+    let file = file_name(sql);
+    env_dir
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(manifest_dir.ancestors().map(|a| a.join(".sqlx")))
+        .find(|d| d.join(&file).is_file())
+        .or_else(|| offline_dir(env_dir, manifest_dir))
+}
+
 /// The Rust type sqlx gives a PostgreSQL type (its `uuid` and `json` features on; `jiff` for dates and times); `None`
 /// for a type it has no default for, which the caller reports as needing a `: Type` override.
 pub(crate) fn rust_type(pg: &str) -> Option<&'static str> {

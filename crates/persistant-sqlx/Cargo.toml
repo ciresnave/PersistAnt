@@ -128,6 +128,11 @@ required-features = ["bridge"]
 name = "bridge_gaps"
 required-features = ["bridge"]
 
+# sqlx's own check of each statement is on; CI names these features in one step.
+[[test]]
+name = "sqlx_checked_dates"
+required-features = ["bridge", "sqlx/macros", "sqlx/uuid", "persistant-macros/sqlx-check"]
+
 [[test]]
 name = "array_params"
 required-features = ["bridge"]

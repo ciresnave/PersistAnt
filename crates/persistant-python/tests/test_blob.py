@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+import tempfile
+import unittest
+from pathlib import Path
+
+from persistant import PersistAntError, open_blob
+
+NEEDS = [
+    "blob.read",
+    "blob.write",
+    "blob.delete",
+    "blob.stat",
+    "blob.list",
+    "blob.create_exclusive",
+    "blob.replace_atomic",
+    "blob.append",
+]
+
+
+class BlobTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(directory.cleanup)
+        self.blob = open_blob("fs", needs=NEEDS, durability="process", path=Path(directory.name) / "files")
+
+    def refused(self, kind, work):
+        with self.assertRaises(PersistAntError) as caught:
+            work()
+        self.assertEqual(caught.exception.kind, kind)
+
+    def test_write_read_stat_and_delete(self):
+        self.assertIsNone(self.blob.read("a"))
+        self.assertIsNone(self.blob.stat("a"))
+        self.blob.write("a", bytes([0, 255, 1]))
+        self.assertEqual(self.blob.read("a"), bytes([0, 255, 1]))
+        entry = self.blob.stat("a")
+        self.assertEqual((entry["key"], entry["len"]), ("a", 3))
+        self.blob.delete("a")
+        self.assertIsNone(self.blob.read("a"))
+
+    def test_an_exclusive_create_happens_once(self):
+        self.assertIs(self.blob.create_exclusive("k", b"first"), True)
+        self.assertIs(self.blob.create_exclusive("k", b"second"), False)
+        self.assertEqual(self.blob.read("k"), b"first")
+
+    def test_replace_and_append(self):
+        self.blob.append("log", b"a")
+        self.blob.append("log", b"b")
+        self.assertEqual(self.blob.read("log"), b"ab")
+        self.blob.replace_atomic("log", b"c")
+        self.assertEqual(self.blob.read("log"), b"c")
+
+    def test_a_listing_pages_in_key_order(self):
+        for key in ["p/2", "p/1", "p/3", "q/1"]:
+            self.blob.write(key, b"x")
+        first = self.blob.list("p/", limit=2)
+        self.assertEqual([e["key"] for e in first["entries"]], ["p/1", "p/2"])
+        self.assertIsNotNone(first["next"])
+        rest = self.blob.list("p/", after=first["next"], limit=2)
+        self.assertEqual([e["key"] for e in rest["entries"]], ["p/3"])
+        self.assertIsNone(rest["next"])
+
+    def test_refusals_cross_as_kinds(self):
+        self.refused("unmet", lambda: open_blob("memory", needs=["blob.read"], durability="process"))
+        self.refused("invalidArgument", lambda: open_blob("memory", needs=["kv.get"], durability="volatile"))
+        self.refused("backend", lambda: self.blob.write("kvx/a", b"x"))
+
+
+if __name__ == "__main__":
+    unittest.main()

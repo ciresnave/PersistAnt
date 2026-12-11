@@ -163,6 +163,12 @@ jobs:
           PERSISTANT_REQUIRE_TLS_DATABASE: "1"
         run: cargo test --locked -p persistant-sqlx --features bridge,dump --no-fail-fast
 
+      # ROADMAP row 66: date and time statements with sqlx's own check on. Offline, from `.sqlx`.
+      - name: sqlx bridge with the sqlx check on (date and time statements)
+        env:
+          SQLX_OFFLINE: "true"
+        run: cargo test --locked -p persistant-sqlx --test sqlx_checked_dates --features bridge,sqlx/macros,sqlx/uuid,persistant-macros/sqlx-check
+
       - name: cargo test --locked persistant-tokio-postgres (real PostgreSQL, plain and TLS)
         env:
           PERSISTANT_TEST_TLS_DATABASE_URL: postgres://postgres:persistant-test@localhost:5433/persistant

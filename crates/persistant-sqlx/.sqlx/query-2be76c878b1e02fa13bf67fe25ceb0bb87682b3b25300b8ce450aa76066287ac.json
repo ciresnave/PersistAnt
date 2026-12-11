@@ -1,0 +1,1 @@
+{"db_name":"PostgreSQL","query":"SELECT label FROM persistant_sqlxb WHERE at = $1","describe":{"columns":[{"ordinal":0,"name":"label","type_info":"Text","origin":"Expression"}],"parameters":{"Left":["Timestamptz"]},"nullable":[true]},"hash":"2be76c878b1e02fa13bf67fe25ceb0bb87682b3b25300b8ce450aa76066287ac"}
