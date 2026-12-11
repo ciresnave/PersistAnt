@@ -19,7 +19,8 @@ use persistant_core::{CapabilityId, Config, Controls, Reason, Row, Verdict};
 /// What one run measured for one OpenDAL `fs` configuration, and for the two controls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Measured {
-    /// `opendal-fs` (no scratch directory) or `opendal-fs-atomic` (`atomic_write_dir` set).
+    /// `opendal-fs` (no scratch directory), `opendal-fs-atomic` (`atomic_write_dir` set) or
+    /// `opendal-fs-create` (also `sync_directories()`, measured with `create_exclusive`).
     pub backend: String,
     /// Power-cut cycles run on this backend.
     pub cycles: u32,
@@ -51,9 +52,10 @@ pub fn blob_durable_row(m: &Measured, version: &str) -> Option<Row> {
     if m.cycles == 0 || m.errors > 0 {
         return None;
     }
-    let atomic = match m.backend.as_str() {
-        "opendal-fs" => "unset",
-        "opendal-fs-atomic" => "set",
+    let (atomic, sync_directories) = match m.backend.as_str() {
+        "opendal-fs" => ("unset", false),
+        "opendal-fs-atomic" => ("set", false),
+        "opendal-fs-create" => ("set", true),
         _ => return None,
     };
     let controls = Controls {
@@ -76,7 +78,13 @@ pub fn blob_durable_row(m: &Measured, version: &str) -> Option<Row> {
         .with("held", m.held.to_string())
         .with("acked", m.acked.to_string());
     let id = CapabilityId::new("blob.durable").expect("valid id");
-    let config = Config::new().with("atomic_write_dir", atomic);
+    let mut config = Config::new().with("atomic_write_dir", atomic);
+    if sync_directories {
+        // What was cut: `create_exclusive` of keys in new subdirectories, not `write`.
+        config = config
+            .with("sync_directories", "on")
+            .with("op", "create_exclusive");
+    }
     let mut row = match verdict.into_row(
         id.clone(),
         &m.backend,
@@ -131,6 +139,19 @@ mod tests {
         assert!(r.note.contains("UNVERIFIED"));
         let r = blob_durable_row(&good("opendal-fs-atomic"), "0.59.5").unwrap();
         assert_eq!(r.config.get("atomic_write_dir"), Some("set"));
+    }
+
+    #[test]
+    fn the_create_row_names_the_option_and_the_operation_it_measured() {
+        let r = blob_durable_row(&good("opendal-fs-create"), "0.59.5").unwrap();
+        assert!(r.enabled);
+        assert_eq!(r.config.get("atomic_write_dir"), Some("set"));
+        assert_eq!(r.config.get("sync_directories"), Some("on"));
+        assert_eq!(r.config.get("op"), Some("create_exclusive"));
+        // The `write` rows keep the config they already have in the checked-in matrix.
+        let r = blob_durable_row(&good("opendal-fs-atomic"), "0.59.5").unwrap();
+        assert_eq!(r.config.get("sync_directories"), None);
+        assert_eq!(r.config.get("op"), None);
     }
 
     #[test]

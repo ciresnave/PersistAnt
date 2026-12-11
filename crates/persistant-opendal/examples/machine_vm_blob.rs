@@ -17,7 +17,7 @@
 //! - `opendal-fs-atomic`: `OpendalBlob::fs` with `atomic_write_dir` (a directory next to `<dir>`),
 //!   `replace_atomic`: the target's other write path.
 //! - `opendal-fs-create`: `OpendalBlob::fs` with `atomic_write_dir` and `sync_directories()`,
-//!   `create_exclusive` of keys in new subdirectories (ROADMAP row 33). Measured; no matrix row yet.
+//!   `create_exclusive` of keys in new subdirectories (ROADMAP row 33). Measured.
 //! - `std-synced`: **the positive control**: write a temp file, `fsync` it, rename it, `fsync` the
 //!   parent directory. It must HOLD every acknowledged file, or the harness cannot show a pass.
 //! - `std-unsynced`: **the known-bad control**: a plain `std::fs::write`, no sync of any kind, with the

@@ -21,7 +21,7 @@
                                                                    `blob.durable` is recorded only for one
                                                                    that HELD in every cycle, with both
                                                                    controls passing in the same run
-    opendal-fs-create  atomic_write_dir + sync_directories(),      MEASURED, the same way; no matrix row
+    opendal-fs-create  atomic_write_dir + sync_directories(),      MEASURED, the same way
                        create_exclusive in new subdirectories
 
   Each cycle uses a fresh database, so keys from an earlier cycle cannot satisfy a later check. The
@@ -384,7 +384,7 @@ try {
         }
         $header = $null
         $lines = New-Object System.Collections.Generic.List[string]
-        foreach ($b in 'opendal-fs', 'opendal-fs-atomic') {
+        foreach ($b in 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create') {
             if ($b -notin $BlobBackends) { continue }
             $rowArgs = "backend=$b cycles=$(Get-BlobCount $b '*') held=$(Get-BlobCount $b 'HELD') errors=$(Get-BlobCount $b 'ERROR') acked=$AckTarget " +
                 "synced_cycles=$(Get-BlobCount 'std-synced' '*') synced_held=$(Get-BlobCount 'std-synced' 'HELD') " +
