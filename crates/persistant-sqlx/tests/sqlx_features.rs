@@ -17,7 +17,9 @@ fn sqlx_features(extra: &[&str]) -> Vec<String> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = Command::new(cargo)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["tree", "--locked", "--offline", "-p", "persistant-sqlx"])
+        // Not `--offline`: `--all-features` reaches crates that a build without those features never
+        // downloaded. `--locked` still refuses any change of version.
+        .args(["tree", "--locked", "-p", "persistant-sqlx"])
         .args(extra)
         .args(["-e", "normal,build", "-i", "sqlx", "--format", "{p} [{f}]"])
         .output()
