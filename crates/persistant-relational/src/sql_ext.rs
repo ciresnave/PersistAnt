@@ -7,7 +7,7 @@
 //! placeholders). Nothing is parsed or translated at run time. The core traits do not change.
 
 use crate::row::{FromRow, TypedSql};
-use crate::{Dialect, RelError, RelationalBackend, RelationalTx, Row, Value};
+use crate::{ArrayElem, Dialect, RelError, RelationalBackend, RelationalTx, Row, Value};
 use std::future::Future;
 use unisql_embed::{Binding, Query, Target};
 
@@ -30,6 +30,18 @@ pub fn prepare(
     sql: &Sql,
     dialect: &Dialect,
     params: &[Value],
+) -> Result<(&'static str, Vec<Value>), RelError> {
+    prepare_hinted(sql, dialect, params, &[])
+}
+
+/// As [`prepare`], knowing which parameters the statement's description says are arrays
+/// (`hints[n]` is `Some` for an array `$n+1`). On PostgreSQL such a parameter may stand where a
+/// single value would, as in `SET tags = $1`, which the translation alone cannot tell from a scalar.
+pub fn prepare_hinted(
+    sql: &Sql,
+    dialect: &Dialect,
+    params: &[Value],
+    hints: &[Option<ArrayElem>],
 ) -> Result<(&'static str, Vec<Value>), RelError> {
     let rendered = target_of(dialect)
         .and_then(|t| sql.for_target(t))
@@ -62,7 +74,11 @@ pub fn prepare(
         .param_bindings
         .iter()
         .enumerate()
-        .position(|(i, b)| *b == Binding::Scalar && matches!(params.get(i), Some(Value::Array(_))))
+        .position(|(i, b)| {
+            *b == Binding::Scalar
+                && matches!(params.get(i), Some(Value::Array(_)))
+                && !(matches!(dialect, Dialect::Postgres) && matches!(hints.get(i), Some(Some(_))))
+        })
     {
         return Err(RelError::Unsupported(format!(
             "parameter ${} is an array, but the statement uses it as a single value",

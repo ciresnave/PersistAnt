@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The native half of the Node.js binding (`docs/DESIGN-BINDINGS.md`): the registry's key-value
-//! surface and nothing else. It calls the Rust code; refusal and the capability matrix are the
+//! and whole-value blob surfaces and nothing else. It calls the Rust code; refusal and the capability matrix are the
 //! registry's own. An error crosses as a JSON object with a `kind`, which `index.mjs` turns into a
 //! `PersistAntError`; a panic is caught and crosses the same way.
 
 use futures_util::FutureExt;
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
+use persistant::blob::{BlobBackend, BlobError, Entry};
 use persistant::capability::choose::Durability;
 use persistant::capability::provider::{DurabilityShortfall, ProviderNeeds, Unmet};
 use persistant::capability::{CapabilityId, Lookup};
@@ -48,6 +49,16 @@ fn kv_error(e: KvError) -> napi::Error {
         }
         _ => json!({"kind": "unknown", "message": message}),
     })
+}
+
+fn blob_error(e: BlobError) -> napi::Error {
+    let message = e.to_string();
+    let kind = match e {
+        BlobError::Backend(_) | BlobError::Io { .. } => "backend",
+        BlobError::Unsupported(_) => "unsupported",
+        _ => "unknown",
+    };
+    fail(json!({"kind": kind, "message": message}))
 }
 
 fn unmet(u: &Unmet) -> Value {
@@ -145,30 +156,156 @@ pub async fn open_kv(
     url_env: Option<String>,
 ) -> napi::Result<Kv> {
     guard(async move {
-        let ids = needs
-            .into_iter()
-            .map(|s| CapabilityId::new(s).map_err(|e| invalid(format!("capability id: {e}"))))
-            .collect::<napi::Result<Vec<_>>>()?;
-        let durability = match durability.as_str() {
-            "volatile" => Durability::Volatile,
-            "process" => Durability::Process,
-            "machine" => Durability::Machine,
-            _ => return Err(invalid("durability is `volatile`, `process` or `machine`")),
-        };
-        let endpoint = match (path, url, url_env) {
-            (None, None, None) => Endpoint::None,
-            (Some(p), None, None) => Endpoint::path(p),
-            (None, Some(u), None) => Endpoint::Secret(ConnectionSecret::literal(u)),
-            (None, None, Some(name)) => Endpoint::url_env(name),
-            _ => return Err(invalid("give one of `path`, `url` and `urlEnv`")),
-        };
-        let needs = ProviderNeeds::new(ids, durability);
-        let handle = registry::open_named(&backend, &endpoint, &needs)
-            .await
-            .map_err(open_error)?;
+        let handle = open(backend, needs, durability, path, url, url_env).await?;
         Ok(Kv {
             inner: handle.into_kv(),
         })
+    })
+    .await
+}
+
+async fn open(
+    backend: String,
+    needs: Vec<String>,
+    durability: String,
+    path: Option<String>,
+    url: Option<String>,
+    url_env: Option<String>,
+) -> napi::Result<registry::Handle> {
+    let ids = needs
+        .into_iter()
+        .map(|s| CapabilityId::new(s).map_err(|e| invalid(format!("capability id: {e}"))))
+        .collect::<napi::Result<Vec<_>>>()?;
+    let durability = match durability.as_str() {
+        "volatile" => Durability::Volatile,
+        "process" => Durability::Process,
+        "machine" => Durability::Machine,
+        _ => return Err(invalid("durability is `volatile`, `process` or `machine`")),
+    };
+    let endpoint = match (path, url, url_env) {
+        (None, None, None) => Endpoint::None,
+        (Some(p), None, None) => Endpoint::path(p),
+        (None, Some(u), None) => Endpoint::Secret(ConnectionSecret::literal(u)),
+        (None, None, Some(name)) => Endpoint::url_env(name),
+        _ => return Err(invalid("give one of `path`, `url` and `urlEnv`")),
+    };
+    let needs = ProviderNeeds::new(ids, durability);
+    registry::open_named(&backend, &endpoint, &needs)
+        .await
+        .map_err(open_error)
+}
+
+/// An open blob store.
+#[napi]
+pub struct Blob {
+    handle: registry::Handle,
+}
+
+fn store(blob: &Blob) -> napi::Result<&registry::AnyBlob> {
+    blob.handle
+        .blob()
+        .ok_or_else(|| invalid("`needs` names no `blob.*` capability"))
+}
+
+/// `open_named` for the blob kind. As for [`open_kv`], and `needs` must name a `blob.*` id.
+#[napi]
+pub async fn open_blob(
+    backend: String,
+    needs: Vec<String>,
+    durability: String,
+    path: Option<String>,
+    url: Option<String>,
+    url_env: Option<String>,
+) -> napi::Result<Blob> {
+    guard(async move {
+        let blob = Blob {
+            handle: open(backend, needs, durability, path, url, url_env).await?,
+        };
+        store(&blob)?;
+        Ok(blob)
+    })
+    .await
+}
+
+#[napi]
+pub async fn blob_read(blob: &Blob, key: String) -> napi::Result<Option<Buffer>> {
+    guard(async {
+        let value = store(blob)?.read(&key).await.map_err(blob_error)?;
+        Ok(value.map(Buffer::from))
+    })
+    .await
+}
+
+#[napi]
+pub async fn blob_write(blob: &Blob, key: String, value: Buffer) -> napi::Result<()> {
+    let value = value.to_vec();
+    guard(async { store(blob)?.write(&key, value).await.map_err(blob_error) }).await
+}
+
+#[napi]
+pub async fn blob_delete(blob: &Blob, key: String) -> napi::Result<()> {
+    guard(async { store(blob)?.delete(&key).await.map_err(blob_error) }).await
+}
+
+#[napi]
+pub async fn blob_create_exclusive(blob: &Blob, key: String, value: Buffer) -> napi::Result<bool> {
+    let value = value.to_vec();
+    guard(async {
+        store(blob)?
+            .create_exclusive(&key, value)
+            .await
+            .map_err(blob_error)
+    })
+    .await
+}
+
+#[napi]
+pub async fn blob_replace_atomic(blob: &Blob, key: String, value: Buffer) -> napi::Result<()> {
+    let value = value.to_vec();
+    guard(async {
+        store(blob)?
+            .replace_atomic(&key, value)
+            .await
+            .map_err(blob_error)
+    })
+    .await
+}
+
+#[napi]
+pub async fn blob_append(blob: &Blob, key: String, value: Buffer) -> napi::Result<()> {
+    let value = value.to_vec();
+    guard(async { store(blob)?.append(&key, value).await.map_err(blob_error) }).await
+}
+
+fn entry(e: &Entry) -> Value {
+    json!({"key": e.key, "len": e.len, "tag": e.tag})
+}
+
+/// The entry as JSON text, or `None` if the key is absent.
+#[napi]
+pub async fn blob_stat(blob: &Blob, key: String) -> napi::Result<Option<String>> {
+    guard(async {
+        let found = store(blob)?.stat(&key).await.map_err(blob_error)?;
+        Ok(found.map(|e| entry(&e).to_string()))
+    })
+    .await
+}
+
+/// One page as JSON text: `entries`, and `next` (`null` when the listing is complete).
+#[napi]
+pub async fn blob_list(
+    blob: &Blob,
+    prefix: String,
+    after: Option<String>,
+    limit: u32,
+) -> napi::Result<String> {
+    guard(async {
+        let page = store(blob)?
+            .list(&prefix, after.as_deref(), limit as usize)
+            .await
+            .map_err(blob_error)?;
+        let entries: Vec<Value> = page.entries.iter().map(entry).collect();
+        Ok(json!({"entries": entries, "next": page.next}).to_string())
     })
     .await
 }

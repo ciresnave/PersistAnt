@@ -36,6 +36,24 @@ export async function openKv(backend, { needs, durability, path, url, urlEnv }) 
   };
 }
 
+export async function openBlob(backend, { needs, durability, path, url, urlEnv }) {
+  const blob = await call(() => native.openBlob(backend, needs, durability, path, url, urlEnv));
+  return {
+    read: (key) => call(() => native.blobRead(blob, key)),
+    write: (key, value) => call(() => native.blobWrite(blob, key, value)),
+    delete: (key) => call(() => native.blobDelete(blob, key)),
+    createExclusive: (key, value) => call(() => native.blobCreateExclusive(blob, key, value)),
+    replaceAtomic: (key, value) => call(() => native.blobReplaceAtomic(blob, key, value)),
+    append: (key, value) => call(() => native.blobAppend(blob, key, value)),
+    stat: async (key) => {
+      const entry = await call(() => native.blobStat(blob, key));
+      return entry === null ? null : JSON.parse(entry);
+    },
+    list: async (prefix, { after, limit = 1000 } = {}) =>
+      JSON.parse(await call(() => native.blobList(blob, prefix, after, limit))),
+  };
+}
+
 /** JSON bytes to a value. An integer a number cannot hold exactly becomes a `bigint`. */
 export function parseJson(bytes) {
   return JSON.parse(Buffer.from(bytes).toString("utf8"), (_key, value, context) =>

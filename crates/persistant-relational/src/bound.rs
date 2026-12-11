@@ -3,7 +3,7 @@
 //! translated at build time, its bound arguments and the decoder for its rows (`Bound`), and the
 //! `Runner`s that execute one (`docs/DESIGN-SQLX-BRIDGE.md` sections 2 and 6). Feature `sql`.
 
-use crate::sql_ext::{RelationalSqlExt, RelationalTxSqlExt, Sql};
+use crate::sql_ext::{RelationalSqlExt, RelationalTxSqlExt, Sql, prepare_hinted};
 use crate::{ArrayElem, Dialect, RelError, RelationalBackend, RelationalTx, Row, Value};
 use std::future::Future;
 
@@ -65,6 +65,34 @@ impl<B: RelationalBackend + ?Sized> Runner for &B {
         let backend: &'a B = self;
         backend.execute_sql(sql, params)
     }
+
+    fn run_query_hinted<'a>(
+        &'a mut self,
+        sql: &'a Sql,
+        params: &'a [Value],
+        hints: &'a [Option<ArrayElem>],
+    ) -> impl Future<Output = Result<Vec<Row>, RelError>> + Send + 'a {
+        let backend: &'a B = self;
+        let prepared = prepare_hinted(sql, &backend.dialect(), params, hints);
+        async move {
+            let (text, ordered) = prepared?;
+            backend.query(text, &ordered).await
+        }
+    }
+
+    fn run_execute_hinted<'a>(
+        &'a mut self,
+        sql: &'a Sql,
+        params: &'a [Value],
+        hints: &'a [Option<ArrayElem>],
+    ) -> impl Future<Output = Result<u64, RelError>> + Send + 'a {
+        let backend: &'a B = self;
+        let prepared = prepare_hinted(sql, &backend.dialect(), params, hints);
+        async move {
+            let (text, ordered) = prepared?;
+            backend.execute(text, &ordered).await
+        }
+    }
 }
 
 /// A transaction as a [`Runner`]. A transaction does not know its dialect, so it is passed in
@@ -98,6 +126,34 @@ impl<T: RelationalTx + ?Sized> Runner for InTx<'_, T> {
     ) -> impl Future<Output = Result<u64, RelError>> + Send + 'a {
         let Self { tx, dialect } = self;
         tx.execute_sql(dialect, sql, params)
+    }
+
+    fn run_query_hinted<'a>(
+        &'a mut self,
+        sql: &'a Sql,
+        params: &'a [Value],
+        hints: &'a [Option<ArrayElem>],
+    ) -> impl Future<Output = Result<Vec<Row>, RelError>> + Send + 'a {
+        let Self { tx, dialect } = self;
+        let prepared = prepare_hinted(sql, dialect, params, hints);
+        async move {
+            let (text, ordered) = prepared?;
+            tx.query(text, &ordered).await
+        }
+    }
+
+    fn run_execute_hinted<'a>(
+        &'a mut self,
+        sql: &'a Sql,
+        params: &'a [Value],
+        hints: &'a [Option<ArrayElem>],
+    ) -> impl Future<Output = Result<u64, RelError>> + Send + 'a {
+        let Self { tx, dialect } = self;
+        let prepared = prepare_hinted(sql, dialect, params, hints);
+        async move {
+            let (text, ordered) = prepared?;
+            tx.execute(text, &ordered).await
+        }
     }
 }
 

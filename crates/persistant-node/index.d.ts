@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 export type Durability = "volatile" | "process" | "machine";
 
-export interface OpenKvOptions {
+export interface OpenOptions {
   /** Capability ids that must be on. */
   needs: string[];
   /** The least durability accepted. There is no default. */
@@ -9,6 +9,35 @@ export interface OpenKvOptions {
   path?: string;
   url?: string;
   urlEnv?: string;
+}
+
+export type OpenKvOptions = OpenOptions;
+
+export interface Entry {
+  key: string;
+  /** Size of the value in bytes. */
+  len: number;
+  /** The backend's token for this version of the value, if it has one. */
+  tag: string | null;
+}
+
+export interface Page {
+  entries: Entry[];
+  /** Pass as `after` for the next page; `null` when the listing is complete. */
+  next: string | null;
+}
+
+export interface Blob {
+  read(key: string): Promise<Buffer | null>;
+  write(key: string, value: Buffer): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** `true` if this call created the key; `false` if it was there and nothing changed. */
+  createExclusive(key: string, value: Buffer): Promise<boolean>;
+  replaceAtomic(key: string, value: Buffer): Promise<void>;
+  append(key: string, value: Buffer): Promise<void>;
+  stat(key: string): Promise<Entry | null>;
+  /** Keys starting with `prefix`, in bytewise order. `limit` defaults to 1000. */
+  list(prefix: string, options?: { after?: string; limit?: number }): Promise<Page>;
 }
 
 export interface Kv {
@@ -49,6 +78,8 @@ export class PersistAntError extends Error {
 }
 
 export function openKv(backend: string, options: OpenKvOptions): Promise<Kv>;
+/** `needs` must name at least one `blob.*` capability. */
+export function openBlob(backend: string, options: OpenOptions): Promise<Blob>;
 export function parseJson(bytes: Uint8Array): unknown;
 export function stringifyJson(value: unknown): Buffer;
 /** A checked-in schema file, parsed (`persistant::record_schema` writes it). */

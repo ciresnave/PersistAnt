@@ -8,7 +8,9 @@
 //! to its call site beyond the argument of `fetch_*`. No raw connection is exposed.
 
 use crate::{bind, bind_hinted, classify, decode};
-use persistant_relational::{ArrayElem, Dialect, RelError, Row, Runner, Sql, Value, prepare};
+use persistant_relational::{
+    ArrayElem, Dialect, RelError, Row, Runner, Sql, Value, prepare_hinted,
+};
 
 /// An sqlx pool as a [`Runner`]: `query.fetch_all(OnPool(&pool))`.
 pub struct OnPool<'p>(pub &'p sqlx::PgPool);
@@ -32,7 +34,7 @@ impl Runner for OnPool<'_> {
         params: &[Value],
         hints: &[Option<ArrayElem>],
     ) -> Result<Vec<Row>, RelError> {
-        let (text, ordered) = prepare(sql, &Dialect::Postgres, params)?;
+        let (text, ordered) = prepare_hinted(sql, &Dialect::Postgres, params, hints)?;
         let q = bind_hinted(
             sqlx::query(sqlx::AssertSqlSafe(text.to_string())),
             &ordered,
@@ -48,7 +50,7 @@ impl Runner for OnPool<'_> {
         params: &[Value],
         hints: &[Option<ArrayElem>],
     ) -> Result<u64, RelError> {
-        let (text, ordered) = prepare(sql, &Dialect::Postgres, params)?;
+        let (text, ordered) = prepare_hinted(sql, &Dialect::Postgres, params, hints)?;
         let q = bind_hinted(
             sqlx::query(sqlx::AssertSqlSafe(text.to_string())),
             &ordered,
@@ -76,7 +78,7 @@ impl Runner for OnConn<'_> {
         params: &[Value],
         hints: &[Option<ArrayElem>],
     ) -> Result<Vec<Row>, RelError> {
-        let (text, ordered) = prepare(sql, &Dialect::Postgres, params)?;
+        let (text, ordered) = prepare_hinted(sql, &Dialect::Postgres, params, hints)?;
         let q = bind_hinted(
             sqlx::query(sqlx::AssertSqlSafe(text.to_string())),
             &ordered,
@@ -92,7 +94,7 @@ impl Runner for OnConn<'_> {
         params: &[Value],
         hints: &[Option<ArrayElem>],
     ) -> Result<u64, RelError> {
-        let (text, ordered) = prepare(sql, &Dialect::Postgres, params)?;
+        let (text, ordered) = prepare_hinted(sql, &Dialect::Postgres, params, hints)?;
         let q = bind_hinted(
             sqlx::query(sqlx::AssertSqlSafe(text.to_string())),
             &ordered,

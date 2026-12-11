@@ -64,6 +64,7 @@ pub use row::{Field, FieldKind, FromRow, FromValue, ToValue, TypedSql};
 #[cfg(feature = "sql")]
 pub use sql_ext::{
     RelationalRowsExt, RelationalSqlExt, RelationalTxRowsExt, RelationalTxSqlExt, Sql, prepare,
+    prepare_hinted,
 };
 /// `Query`, `Rendered`, `Target` and `Binding`: what `persistant::sql!` expands to (UniSQL's
 /// `unisql-embed`, re-exported so a consumer depends on neither).

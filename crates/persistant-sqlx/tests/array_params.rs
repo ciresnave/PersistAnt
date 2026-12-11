@@ -231,3 +231,64 @@ async fn misuse_is_a_typed_error_never_a_panic_or_a_cast() {
         .unwrap_err();
     assert!(matches!(e, RelError::Unsupported(_)), "{e:?}");
 }
+
+/// `SET tags = $1`: UniSQL sees a plain placeholder, so only sqlx's description of the parameter
+/// (the hint) says it is an array (ROADMAP row 65).
+#[tokio::test]
+async fn a_described_array_parameter_can_be_assigned_to_a_column() {
+    let Some(url) = url() else { return };
+    let db = PgBackend::connect(&url).await.unwrap();
+    db.execute("DROP TABLE IF EXISTS arr_s", &[]).await.unwrap();
+    db.execute("CREATE TABLE arr_s (id bigint, tags text[])", &[])
+        .await
+        .unwrap();
+    db.execute("INSERT INTO arr_s VALUES (1, NULL)", &[])
+        .await
+        .unwrap();
+    const SET_TAGS: Sql = Query {
+        params: 1,
+        constructs: &[],
+        rendered: &[Rendered {
+            target: Target::Postgres,
+            sql: "UPDATE arr_s SET tags = $1 WHERE id = 1",
+            param_order: &[1],
+            param_bindings: &[Binding::Scalar],
+            epoch_columns: &[],
+            json_columns: &[],
+        }],
+    };
+    let set = |v: Value| {
+        Bound::new(SET_TAGS, vec![v], first_int).with_array_hints(vec![Some(ArrayElem::Text)])
+    };
+    let two = ["a", "b c"][..].to_value();
+    // on a pool the program holds, and on the backend itself
+    assert_eq!(
+        set(two.clone()).execute(OnPool(db.pool())).await.unwrap(),
+        1
+    );
+    assert_eq!(set(two).execute(&db).await.unwrap(), 1);
+    let rows = db
+        .query(
+            "SELECT count(*) FROM arr_s WHERE tags = ARRAY['a', 'b c']",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows[0].values[0], Value::Int(1));
+    // the empty array has no elements to show its type: the hint gives it
+    assert_eq!(
+        set(Value::Array(vec![]))
+            .execute(OnPool(db.pool()))
+            .await
+            .unwrap(),
+        1
+    );
+    let rows = db
+        .query(
+            "SELECT count(*) FROM arr_s WHERE cardinality(tags) = 0",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows[0].values[0], Value::Int(1));
+}
