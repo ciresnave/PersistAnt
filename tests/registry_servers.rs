@@ -237,6 +237,73 @@ async fn the_rel_handle_works_on_each_server_in_reach() {
     }
 }
 
+/// `Handle::transaction` on each server in reach: a row and a key commit, or not, together.
+#[tokio::test]
+async fn a_row_and_a_key_share_a_transaction_on_each_server_in_reach() {
+    use persistant::kv::KvTransaction;
+    use persistant::relational::{Isolation, RelationalBackend, RelationalTx};
+
+    let id = |s| CapabilityId::new(s).unwrap();
+    let needs = ProviderNeeds::new(
+        vec![id("kv.in_relational_transaction"), id("rel.transaction")],
+        Durability::Volatile,
+    );
+    let mut cases: Vec<(&str, String)> = Vec::new();
+    #[cfg(feature = "registry-postgres")]
+    if let Some(v) = url_var(
+        "PERSISTANT_TEST_DATABASE_URL",
+        "PERSISTANT_REQUIRE_DATABASE",
+    ) {
+        cases.push(("postgres", v));
+    }
+    #[cfg(feature = "registry-mysql")]
+    if let Some(v) = url_var("PERSISTANT_TEST_MYSQL_URL", "PERSISTANT_REQUIRE_MYSQL") {
+        let maria = std::env::var("PERSISTANT_TEST_MYSQL_FLAVOR").as_deref() == Ok("mariadb");
+        cases.push((if maria { "mariadb" } else { "mysql" }, v));
+    }
+    for (name, var) in cases {
+        let h = registry::open_named(name, &Endpoint::url_env(&var), &needs)
+            .await
+            .unwrap();
+        let rel = h.rel().unwrap();
+        let table = format!("regtx_{}", std::process::id());
+        let key = format!("registry-tx/{}", std::process::id());
+        rel.execute(
+            &format!("CREATE TABLE {table} (id INTEGER PRIMARY KEY)"),
+            &[],
+        )
+        .await
+        .unwrap();
+        for commit in [false, true] {
+            let mut tx = h.transaction(Isolation::ReadCommitted).await.unwrap();
+            tx.execute(&format!("INSERT INTO {table} VALUES (1)"), &[])
+                .await
+                .unwrap();
+            tx.put(&key, vec![7], None).await.unwrap();
+            assert_eq!(
+                h.kv().get(&key).await.unwrap(),
+                None,
+                "{name}: from outside"
+            );
+            if commit {
+                tx.commit().await.unwrap();
+            } else {
+                tx.rollback().await.unwrap();
+            }
+            let rows = rel
+                .query(&format!("SELECT id FROM {table}"), &[])
+                .await
+                .unwrap();
+            assert_eq!(rows.len(), usize::from(commit), "{name}");
+            assert_eq!(h.kv().get(&key).await.unwrap().is_some(), commit, "{name}");
+        }
+        h.kv().delete(&key).await.unwrap();
+        rel.execute(&format!("DROP TABLE {table}"), &[])
+            .await
+            .unwrap();
+    }
+}
+
 /// `providers` and `open_named` agree on each server in reach: every capability the registry lists
 /// the server for opens it (the gate, twice), alone and beside `kv.get`. The local twin is
 /// `registry_listed_opens.rs`; 0.18.12's `sqlite-full` was listed for `rel.*` and refused at open.

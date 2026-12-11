@@ -2,17 +2,17 @@
 members = [".", "crates/persistant-core", "crates/persistant-blob", "crates/persistant-opendal", "crates/persistant-kv", "crates/persistant-relational", "crates/persistant-sqlx", "crates/persistant-migrate", "crates/persistant-macros", "crates/persistant-node", "crates/persistant-python", "crates/persistant-c", "crates/persistant-redis", "crates/persistant-tokio-postgres"]
 
 [workspace.package]
-version = "0.28.0"
+version = "0.28.1"
 
 [workspace.dependencies]
-persistant-core = { version = "0.28.0", path = "crates/persistant-core" }
-persistant-blob = { version = "0.28.0", path = "crates/persistant-blob" }
-persistant-kv = { version = "0.28.0", path = "crates/persistant-kv" }
-persistant-opendal = { version = "0.28.0", path = "crates/persistant-opendal" }
-persistant-relational = { version = "0.28.0", path = "crates/persistant-relational" }
-persistant-sqlx = { version = "0.28.0", path = "crates/persistant-sqlx" }
-persistant-migrate = { version = "0.28.0", path = "crates/persistant-migrate" }
-persistant-macros = { version = "0.28.0", path = "crates/persistant-macros" }
+persistant-core = { version = "0.28.1", path = "crates/persistant-core" }
+persistant-blob = { version = "0.28.1", path = "crates/persistant-blob" }
+persistant-kv = { version = "0.28.1", path = "crates/persistant-kv" }
+persistant-opendal = { version = "0.28.1", path = "crates/persistant-opendal" }
+persistant-relational = { version = "0.28.1", path = "crates/persistant-relational" }
+persistant-sqlx = { version = "0.28.1", path = "crates/persistant-sqlx" }
+persistant-migrate = { version = "0.28.1", path = "crates/persistant-migrate" }
+persistant-macros = { version = "0.28.1", path = "crates/persistant-macros" }
 
 [package]
 name = "persistant"
@@ -98,6 +98,10 @@ sqlx-query-checked = ["sqlx-query", "persistant-macros/sqlx-check"]
 [[test]]
 name = "record_schema"
 required-features = ["record-schema"]
+
+[[test]]
+name = "registry_transaction"
+required-features = ["registry-sqlite"]
 
 [[test]]
 name = "registry_erased"

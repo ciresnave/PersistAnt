@@ -19,6 +19,8 @@ sqlite = ["sqlx/sqlite"]
 mysql = ["sqlx/mysql"]
 # `OnPool` and `OnConn`: run `persistant::sqlx_query!` statements on an sqlx pool or connection (docs/DESIGN-SQLX-BRIDGE.md section 6).
 bridge = ["persistant-relational/sql"]
+# `persistant_sqlx::dump`: encrypted dump of a PostgreSQL database, per-table digests, checked restore (docs/DESIGN-DUMP.md).
+dump = ["dep:age", "dep:sha2", "dep:serde", "dep:serde_json", "dep:futures-util"]
 
 [dependencies]
 persistant-core = { workspace = true }
@@ -30,6 +32,12 @@ jiff = { version = "1", default-features = false, features = ["std"] }
 bytes = "1"
 futures-core = "0.3"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate"] }
+# `dump` only.
+age = { version = "0.13.0", default-features = false, optional = true }
+sha2 = { version = "0.11", optional = true }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "1.0.151", optional = true }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
 sha2 = "0.11"
@@ -65,6 +73,10 @@ required-features = ["sqlite"]
 [[example]]
 name = "machine_vm"
 required-features = ["sqlite", "mysql"]
+
+[[test]]
+name = "dump"
+required-features = ["dump"]
 
 [[test]]
 name = "sqlite_file_mode"
