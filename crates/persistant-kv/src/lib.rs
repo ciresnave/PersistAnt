@@ -43,6 +43,7 @@ pub mod copy;
 pub mod durability;
 mod fault;
 pub mod index;
+mod kv_tx;
 mod lease;
 mod memory;
 mod on_blob;
@@ -65,6 +66,7 @@ pub use backend::{
     BatchOp, BoundedProbe, KeyPage, KvBackend, KvError, ValuePage, count_prefix_paged,
 };
 pub use fault::Faulty;
+pub use kv_tx::{KvTransaction, KvTx, KvTxError, WrappedTx};
 pub use lease::{Holder, Lease};
 pub use memory::{Defect, MemoryKv};
 pub use on_blob::KvOnBlob;

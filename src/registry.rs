@@ -62,7 +62,10 @@ use persistant_core::provider::{
     self, EndpointSpec, Provider, ProviderNeeds, Sorted, Surface, Unmet,
 };
 use persistant_core::{CapabilityId, Config, Matrix};
-use persistant_kv::{BatchOp, BoundedProbe, KeyPage, KvBackend, KvError, KvOnBlob, ValuePage};
+use persistant_kv::{
+    BatchOp, BoundedProbe, KeyPage, KvBackend, KvError, KvOnBlob, KvTransaction, KvTxError,
+    ValuePage,
+};
 use persistant_opendal::OpendalBlob;
 
 #[cfg(any(
@@ -1341,6 +1344,137 @@ pub struct Handle {
     blob: Option<AnyBlob>,
     rel: Option<AnyRel>,
     version_notes: Vec<String>,
+    /// The needs named `kv.in_relational_transaction`.
+    transactions: bool,
+}
+
+/// The capability a program names to be given [`Handle::transaction`].
+const IN_TRANSACTION: &str = "kv.in_relational_transaction";
+
+/// One transaction over a provider's database, for the program's own SQL and its keys together:
+/// the key-value operations are [`KvTransaction`], the statements and `commit` / `rollback` are
+/// [`RelationalTx`]. Made by [`Handle::transaction`]. Dropping it without `commit` rolls it back.
+pub struct HandleTx<'a> {
+    kv: &'a AnyKv,
+    tx: AnyTx<'a>,
+}
+
+impl fmt::Debug for HandleTx<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HandleTx").finish_non_exhaustive()
+    }
+}
+
+/// Run `$e` with `$k` the relational key-value store and `$t` its own kind of transaction.
+macro_rules! in_tx {
+    ($self:ident, $k:ident, $t:ident => $e:expr) => {
+        match ($self.kv, &mut $self.tx) {
+            #[cfg(feature = "registry-sqlite")]
+            (AnyKv::Sqlite($k), AnyTx::Sqlite($t)) => $e,
+            #[cfg(feature = "registry-sqlite")]
+            (AnyKv::SqliteBounded($k), AnyTx::SqliteBounded($t)) => $e,
+            #[cfg(feature = "registry-postgres")]
+            (AnyKv::Postgres($k), AnyTx::Postgres($t)) => $e,
+            #[cfg(feature = "registry-postgres")]
+            (AnyKv::PostgresBounded($k), AnyTx::PostgresBounded($t)) => $e,
+            #[cfg(feature = "registry-mysql")]
+            (AnyKv::Mysql($k), AnyTx::Mysql($t)) => $e,
+            #[cfg(feature = "registry-mysql")]
+            (AnyKv::MysqlBounded($k), AnyTx::MysqlBounded($t)) => $e,
+            // `transaction` pairs each store with its own transaction.
+            _ => Err(KvTxError::Kv(KvError::Unsupported(
+                IN_TRANSACTION.to_string(),
+            ))),
+        }
+    };
+}
+
+#[cfg_attr(
+    not(any(
+        feature = "registry-sqlite",
+        feature = "registry-postgres",
+        feature = "registry-mysql"
+    )),
+    allow(
+        unused_variables,
+        reason = "with no relational driver built in, every arm but the last is compiled out"
+    )
+)]
+impl KvTransaction for HandleTx<'_> {
+    fn backend(&self) -> &str {
+        self.kv.backend()
+    }
+    async fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, KvTxError> {
+        in_tx!(self, k, t => k.within(t).get(key).await)
+    }
+    async fn put(
+        &mut self,
+        key: &str,
+        value: Vec<u8>,
+        ttl: Option<Duration>,
+    ) -> Result<(), KvTxError> {
+        in_tx!(self, k, t => k.within(t).put(key, value, ttl).await)
+    }
+    async fn delete(&mut self, key: &str) -> Result<(), KvTxError> {
+        in_tx!(self, k, t => k.within(t).delete(key).await)
+    }
+    async fn put_if_absent(
+        &mut self,
+        key: &str,
+        value: Vec<u8>,
+        ttl: Option<Duration>,
+    ) -> Result<bool, KvTxError> {
+        in_tx!(self, k, t => k.within(t).put_if_absent(key, value, ttl).await)
+    }
+    async fn compare_and_swap(
+        &mut self,
+        key: &str,
+        expected: &[u8],
+        new: Vec<u8>,
+        ttl: Option<Duration>,
+    ) -> Result<bool, KvTxError> {
+        in_tx!(self, k, t => k.within(t).compare_and_swap(key, expected, new, ttl).await)
+    }
+    async fn compare_and_delete(&mut self, key: &str, expected: &[u8]) -> Result<bool, KvTxError> {
+        in_tx!(self, k, t => k.within(t).compare_and_delete(key, expected).await)
+    }
+    async fn batch(&mut self, ops: &[BatchOp]) -> Result<bool, KvTxError> {
+        in_tx!(self, k, t => k.within(t).batch(ops).await)
+    }
+    async fn ordered_scan(
+        &mut self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<KeyPage, KvTxError> {
+        in_tx!(self, k, t => k.within(t).ordered_scan(prefix, after, limit).await)
+    }
+    async fn ordered_scan_values(
+        &mut self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<ValuePage, KvTxError> {
+        in_tx!(self, k, t => k.within(t).ordered_scan_values(prefix, after, limit).await)
+    }
+}
+
+impl RelationalTx for HandleTx<'_> {
+    async fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, RelError> {
+        self.tx.execute(sql, params).await
+    }
+    async fn query(&mut self, sql: &str, params: &[Value]) -> Result<Vec<Row>, RelError> {
+        self.tx.query(sql, params).await
+    }
+    async fn erase_on_commit(&mut self) -> Result<(), RelError> {
+        self.tx.erase_on_commit().await
+    }
+    async fn commit(self) -> Result<(), RelError> {
+        self.tx.commit().await
+    }
+    async fn rollback(self) -> Result<(), RelError> {
+        self.tx.rollback().await
+    }
 }
 
 /// The key prefixes the key-value store keeps its own files under on the `fs` provider (`kvx/` the
@@ -1508,6 +1642,67 @@ impl Handle {
     /// are written in the dialect it reports.
     pub fn rel(&self) -> Option<&AnyRel> {
         self.rel.as_ref()
+    }
+
+    /// Begin one transaction that holds the program's own SQL and its keys: both land on
+    /// `commit`, or neither does. It runs on the connection pool of the key-value store, so the two
+    /// are the same database by construction.
+    ///
+    /// Only a handle opened with `kv.in_relational_transaction` among its needs has it, which only
+    /// the SQL providers can meet; any other returns [`RelError::Unsupported`]. Nothing retries: on
+    /// a deadlock or serialisation error run the whole transaction again.
+    ///
+    /// ```no_run
+    /// use persistant::kv::KvTransaction;
+    /// use persistant::relational::{Isolation, RelationalTx, Value};
+    /// # async fn f(handle: persistant::registry::Handle) -> Result<(), Box<dyn std::error::Error>> {
+    /// let mut tx = handle.transaction(Isolation::ReadCommitted).await?;
+    /// tx.execute("INSERT INTO users (name) VALUES ($1)", &[Value::Text("ada".into())])
+    ///     .await?;
+    /// tx.put("session/ada", b"open".to_vec(), None).await?;
+    /// tx.commit().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg_attr(
+        not(any(
+            feature = "registry-sqlite",
+            feature = "registry-postgres",
+            feature = "registry-mysql"
+        )),
+        allow(
+            unused_variables,
+            unreachable_code,
+            reason = "with no relational driver built in, only the refusing arm is compiled"
+        )
+    )]
+    pub async fn transaction(&self, isolation: Isolation) -> Result<HandleTx<'_>, RelError> {
+        let unsupported = || RelError::Unsupported(IN_TRANSACTION.to_string());
+        if !self.transactions {
+            return Err(unsupported());
+        }
+        let tx = match &self.kv {
+            AnyKv::Blob(_) => return Err(unsupported()),
+            #[cfg(feature = "registry-sqlite")]
+            AnyKv::Sqlite(k) => AnyTx::Sqlite(k.backend_handle().begin(isolation).await?),
+            #[cfg(feature = "registry-sqlite")]
+            AnyKv::SqliteBounded(k) => {
+                AnyTx::SqliteBounded(k.backend_handle().begin(isolation).await?)
+            }
+            #[cfg(feature = "registry-postgres")]
+            AnyKv::Postgres(k) => AnyTx::Postgres(k.backend_handle().begin(isolation).await?),
+            #[cfg(feature = "registry-postgres")]
+            AnyKv::PostgresBounded(k) => {
+                AnyTx::PostgresBounded(k.backend_handle().begin(isolation).await?)
+            }
+            #[cfg(feature = "registry-mysql")]
+            AnyKv::Mysql(k) => AnyTx::Mysql(k.backend_handle().begin(isolation).await?),
+            #[cfg(feature = "registry-mysql")]
+            AnyKv::MysqlBounded(k) => {
+                AnyTx::MysqlBounded(k.backend_handle().begin(isolation).await?)
+            }
+        };
+        Ok(HandleTx { kv: &self.kv, tx })
     }
 
     /// The key-value store, owned: for a consumer that is generic over `K: KvBackend` and keeps the
@@ -1695,6 +1890,7 @@ pub async fn open_named_with(
         blob,
         rel,
         version_notes,
+        transactions: needs.ids().iter().any(|i| i.as_str() == IN_TRANSACTION),
     })
 }
 

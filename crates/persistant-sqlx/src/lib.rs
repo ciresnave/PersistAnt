@@ -14,6 +14,8 @@ mod array;
 #[cfg(feature = "bridge")]
 mod bridge;
 mod decode;
+#[cfg(feature = "dump")]
+pub mod dump;
 mod migrate;
 #[cfg(feature = "mysql")]
 mod mysql;
