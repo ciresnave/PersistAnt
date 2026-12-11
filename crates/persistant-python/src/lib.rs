@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The native half of the Python binding (`docs/DESIGN-BINDINGS.md`): the registry's key-value
-//! surface and nothing else, as blocking calls. It calls the Rust code; refusal and the capability
+//! and whole-value blob surfaces and nothing else, as blocking calls. It calls the Rust code; refusal and the capability
 //! matrix are the registry's own. An error crosses as a JSON object with a `kind`, which
 //! `persistant/__init__.py` turns into a `PersistAntError`; a panic is caught and crosses the same way.
 
 use futures_util::FutureExt;
+use persistant::blob::{BlobBackend, BlobError, Entry};
 use persistant::capability::choose::Durability;
 use persistant::capability::provider::{DurabilityShortfall, ProviderNeeds, Unmet};
 use persistant::capability::{CapabilityId, Lookup};
@@ -59,6 +60,16 @@ fn kv_error(e: KvError) -> PyErr {
         }
         _ => json!({"kind": "unknown", "message": message}),
     })
+}
+
+fn blob_error(e: BlobError) -> PyErr {
+    let message = e.to_string();
+    let kind = match e {
+        BlobError::Backend(_) | BlobError::Io { .. } => "backend",
+        BlobError::Unsupported(_) => "unsupported",
+        _ => "unknown",
+    };
+    fail(json!({"kind": kind, "message": message}))
 }
 
 fn unmet(u: &Unmet) -> Value {
@@ -150,6 +161,21 @@ fn open_kv(
     url: Option<String>,
     url_env: Option<String>,
 ) -> PyResult<Kv> {
+    let handle = open(py, backend, needs, durability, path, url, url_env)?;
+    Ok(Kv {
+        inner: handle.into_kv(),
+    })
+}
+
+fn open(
+    py: Python<'_>,
+    backend: String,
+    needs: Vec<String>,
+    durability: &str,
+    path: Option<String>,
+    url: Option<String>,
+    url_env: Option<String>,
+) -> PyResult<registry::Handle> {
     let ids = needs
         .into_iter()
         .map(|s| CapabilityId::new(s).map_err(|e| invalid(format!("capability id: {e}"))))
@@ -169,18 +195,122 @@ fn open_kv(
     };
     let needs = ProviderNeeds::new(ids, durability);
     block(py, async move {
-        let handle = registry::open_named(&backend, &endpoint, &needs)
+        registry::open_named(&backend, &endpoint, &needs)
             .await
-            .map_err(open_error)?;
-        Ok(Kv {
-            inner: handle.into_kv(),
-        })
+            .map_err(open_error)
     })
+}
+
+/// An open blob store.
+#[pyclass(frozen)]
+struct Blob {
+    handle: registry::Handle,
+}
+
+impl Blob {
+    fn store(&self) -> PyResult<&registry::AnyBlob> {
+        self.handle
+            .blob()
+            .ok_or_else(|| invalid("`needs` names no `blob.*` capability"))
+    }
+}
+
+fn entry(e: &Entry) -> Value {
+    json!({"key": e.key, "len": e.len, "tag": e.tag})
+}
+
+#[pymethods]
+impl Blob {
+    fn read<'py>(&self, py: Python<'py>, key: &str) -> PyResult<Option<Bound<'py, PyBytes>>> {
+        let store = self.store()?;
+        let value = block(py, async { store.read(key).await.map_err(blob_error) })?;
+        Ok(value.map(|v| PyBytes::new(py, &v)))
+    }
+
+    fn write(&self, py: Python<'_>, key: &str, value: Vec<u8>) -> PyResult<()> {
+        let store = self.store()?;
+        block(py, async {
+            store.write(key, value).await.map_err(blob_error)
+        })
+    }
+
+    fn delete(&self, py: Python<'_>, key: &str) -> PyResult<()> {
+        let store = self.store()?;
+        block(py, async { store.delete(key).await.map_err(blob_error) })
+    }
+
+    fn create_exclusive(&self, py: Python<'_>, key: &str, value: Vec<u8>) -> PyResult<bool> {
+        let store = self.store()?;
+        block(py, async {
+            store.create_exclusive(key, value).await.map_err(blob_error)
+        })
+    }
+
+    fn replace_atomic(&self, py: Python<'_>, key: &str, value: Vec<u8>) -> PyResult<()> {
+        let store = self.store()?;
+        block(py, async {
+            store.replace_atomic(key, value).await.map_err(blob_error)
+        })
+    }
+
+    fn append(&self, py: Python<'_>, key: &str, value: Vec<u8>) -> PyResult<()> {
+        let store = self.store()?;
+        block(py, async {
+            store.append(key, value).await.map_err(blob_error)
+        })
+    }
+
+    /// The entry as JSON text, or `None` if the key is absent.
+    fn stat(&self, py: Python<'_>, key: &str) -> PyResult<Option<String>> {
+        let store = self.store()?;
+        let found = block(py, async { store.stat(key).await.map_err(blob_error) })?;
+        Ok(found.map(|e| entry(&e).to_string()))
+    }
+
+    /// One page as JSON text: `entries`, and `next` (`null` when the listing is complete).
+    #[pyo3(signature = (prefix, after, limit))]
+    fn list(
+        &self,
+        py: Python<'_>,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> PyResult<String> {
+        let store = self.store()?;
+        let page = block(py, async {
+            store
+                .list(prefix, after, limit as usize)
+                .await
+                .map_err(blob_error)
+        })?;
+        let entries: Vec<Value> = page.entries.iter().map(entry).collect();
+        Ok(json!({"entries": entries, "next": page.next}).to_string())
+    }
+}
+
+/// `open_named` for the blob kind. As for [`open_kv`], and `needs` must name a `blob.*` id.
+#[pyfunction]
+fn open_blob(
+    py: Python<'_>,
+    backend: String,
+    needs: Vec<String>,
+    durability: &str,
+    path: Option<String>,
+    url: Option<String>,
+    url_env: Option<String>,
+) -> PyResult<Blob> {
+    let blob = Blob {
+        handle: open(py, backend, needs, durability, path, url, url_env)?,
+    };
+    blob.store()?;
+    Ok(blob)
 }
 
 #[pymodule]
 fn _persistant(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NativeError", m.py().get_type::<NativeError>())?;
     m.add_class::<Kv>()?;
-    m.add_function(wrap_pyfunction!(open_kv, m)?)
+    m.add_class::<Blob>()?;
+    m.add_function(wrap_pyfunction!(open_kv, m)?)?;
+    m.add_function(wrap_pyfunction!(open_blob, m)?)
 }
