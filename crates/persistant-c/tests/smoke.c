@@ -47,6 +47,98 @@ static void expect_absent(const persistant_kv *kv, const char *key) {
 
 #define MEMORY "{\"backend\":\"memory\",\"needs\":[\"kv.get\",\"kv.put\",\"kv.delete\"],\"durability\":\"volatile\"}"
 
+#define BLOB_NEEDS                                                                      \
+    "\"needs\":[\"blob.read\",\"blob.write\",\"blob.delete\",\"blob.stat\",\"blob.list\","  \
+    "\"blob.create_exclusive\",\"blob.replace_atomic\",\"blob.append\"]"
+
+static void expect_blob(const persistant_blob *blob, const char *key, const char *want) {
+    persistant_buf value;
+    bool found = false;
+    CHECK(persistant_blob_read(blob, key, &value, &found, &error) == PERSISTANT_OK);
+    CHECK(found);
+    CHECK(value.len == strlen(want));
+    CHECK(value.len == 0 || memcmp(value.data, want, value.len) == 0);
+    persistant_buf_free(value);
+}
+
+/* The call must succeed and its JSON must contain `want`. */
+static void json_has(char *json, const char *want) {
+    CHECK(json != NULL);
+    CHECK(strstr(json, want) != NULL);
+}
+
+static void blob_calls(const char *directory) {
+    char options[1200];
+    snprintf(options, sizeof options,
+             "{\"backend\":\"fs\"," BLOB_NEEDS ",\"durability\":\"process\",\"path\":\"%s\"}", directory);
+    persistant_blob *blob = NULL;
+    CHECK(persistant_blob_open(options, &blob, &error) == PERSISTANT_OK);
+    CHECK(blob != NULL && error == NULL);
+
+    persistant_buf value;
+    bool found = true;
+    CHECK(persistant_blob_read(blob, "a", &value, &found, &error) == PERSISTANT_OK);
+    CHECK(!found && value.data == NULL && value.len == 0);
+    char *json = (char *)1;
+    CHECK(persistant_blob_stat(blob, "a", &json, &error) == PERSISTANT_OK);
+    CHECK(json == NULL);
+
+    CHECK(persistant_blob_write(blob, "a", (const uint8_t *)"abc", 3, &error) == PERSISTANT_OK);
+    expect_blob(blob, "a", "abc");
+    CHECK(persistant_blob_stat(blob, "a", &json, &error) == PERSISTANT_OK);
+    json_has(json, "\"len\":3");
+    persistant_string_free(json);
+    CHECK(persistant_blob_delete(blob, "a", &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_read(blob, "a", &value, &found, &error) == PERSISTANT_OK);
+    CHECK(!found);
+
+    bool created = false;
+    CHECK(persistant_blob_create_exclusive(blob, "k", (const uint8_t *)"first", 5, &created, &error) == PERSISTANT_OK);
+    CHECK(created);
+    CHECK(persistant_blob_create_exclusive(blob, "k", (const uint8_t *)"second", 6, &created, &error) == PERSISTANT_OK);
+    CHECK(!created);
+    expect_blob(blob, "k", "first");
+
+    CHECK(persistant_blob_append(blob, "log", (const uint8_t *)"a", 1, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_append(blob, "log", (const uint8_t *)"b", 1, &error) == PERSISTANT_OK);
+    expect_blob(blob, "log", "ab");
+    CHECK(persistant_blob_replace_atomic(blob, "log", (const uint8_t *)"c", 1, &error) == PERSISTANT_OK);
+    expect_blob(blob, "log", "c");
+    CHECK(persistant_blob_write(blob, "empty", NULL, 0, &error) == PERSISTANT_OK);
+    expect_blob(blob, "empty", "");
+
+    /* A listing pages in key order: two of three, then the rest. */
+    CHECK(persistant_blob_write(blob, "p/2", NULL, 0, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_write(blob, "p/1", NULL, 0, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_write(blob, "p/3", NULL, 0, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_list(blob, "p/", NULL, 2, &json, &error) == PERSISTANT_OK);
+    json_has(json, "p/1");
+    json_has(json, "p/2");
+    json_has(json, "\"next\":\"p/2\"");
+    CHECK(strstr(json, "p/3") == NULL);
+    persistant_string_free(json);
+    CHECK(persistant_blob_list(blob, "p/", "p/2", 2, &json, &error) == PERSISTANT_OK);
+    json_has(json, "p/3");
+    json_has(json, "\"next\":null");
+    persistant_string_free(json);
+
+    refused(persistant_blob_read(NULL, "k", &value, &found, &error), PERSISTANT_INVALID_ARGUMENT, "blob is NULL");
+    refused(persistant_blob_write(blob, "k", NULL, 3, &error), PERSISTANT_INVALID_ARGUMENT, "invalidArgument");
+    refused(persistant_blob_create_exclusive(blob, "k", NULL, 0, NULL, &error), PERSISTANT_INVALID_ARGUMENT, "created");
+    refused(persistant_blob_stat(blob, "k", NULL, &error), PERSISTANT_INVALID_ARGUMENT, "invalidArgument");
+    refused(persistant_blob_list(blob, "", NULL, 1, NULL, &error), PERSISTANT_INVALID_ARGUMENT, "invalidArgument");
+    persistant_blob_close(blob);
+
+    /* A blob store is only opened for needs that name the blob kind, and refuses unmet ones. */
+    blob = (persistant_blob *)1;
+    refused(persistant_blob_open("{\"backend\":\"memory\",\"needs\":[\"kv.get\"],\"durability\":\"volatile\"}", &blob, &error),
+            PERSISTANT_INVALID_ARGUMENT, "blob.*");
+    CHECK(blob == NULL);
+    refused(persistant_blob_open("{\"backend\":\"memory\",\"needs\":[\"blob.no_such_thing\"],\"durability\":\"volatile\"}", &blob, &error),
+            PERSISTANT_UNMET, "blob.no_such_thing");
+    persistant_blob_close(NULL);
+}
+
 int main(int argc, char **argv) {
     const uint8_t bytes[] = {0, 255, 1};
     persistant_kv *kv = NULL;
@@ -110,6 +202,10 @@ int main(int argc, char **argv) {
 
     persistant_kv_close(NULL);
     persistant_string_free(NULL);
+
+    char directory[1024];
+    snprintf(directory, sizeof directory, "%s.files", argv[1]);
+    blob_calls(directory);
     puts("smoke: ok");
     return 0;
 }

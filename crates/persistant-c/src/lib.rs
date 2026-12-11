@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The C ABI (`include/persistant.h`, `docs/DESIGN-BINDINGS.md`): the registry's key-value surface
-//! and nothing else, as blocking calls. It calls the Rust code; refusal and the capability matrix
+//! The C ABI (`include/persistant.h`, `docs/DESIGN-BINDINGS.md`): the registry's key-value
+//! and whole-value blob surfaces and nothing else, as blocking calls. It calls the Rust code; refusal and the capability matrix
 //! are the registry's own. An error crosses as a status plus a JSON object; a panic is caught.
 //!
 //! # Safety
@@ -9,6 +9,7 @@
 //! the function does with it, strings are NUL-terminated, a handle or buffer came from this library
 //! and has not been freed. Null where a pointer is required is refused, not dereferenced.
 
+use persistant::blob::{BlobBackend, BlobError, Entry};
 use persistant::capability::choose::Durability;
 use persistant::capability::provider::{DurabilityShortfall, ProviderNeeds, Unmet};
 use persistant::capability::{CapabilityId, Lookup};
@@ -46,6 +47,11 @@ pub enum Status {
 /// An open key-value store (`persistant_kv`).
 pub struct Kv {
     inner: AnyKv,
+}
+
+/// An open blob store (`persistant_blob`).
+pub struct Blob {
+    handle: registry::Handle,
 }
 
 /// `persistant_buf`.
@@ -89,6 +95,16 @@ fn kv_error(e: KvError) -> Failure {
         _ => (Status::Unknown, "unknown", json!({})),
     };
     failure(status, kind, message, fields)
+}
+
+fn blob_error(e: BlobError) -> Failure {
+    let message = e.to_string();
+    let (status, kind) = match e {
+        BlobError::Backend(_) | BlobError::Io { .. } => (Status::Backend, "backend"),
+        BlobError::Unsupported(_) => (Status::Unsupported, "unsupported"),
+        _ => (Status::Unknown, "unknown"),
+    };
+    failure(status, kind, message, json!({}))
 }
 
 fn unmet(u: &Unmet) -> Value {
@@ -197,7 +213,25 @@ unsafe fn handle<'a>(kv: *const Kv) -> Result<&'a Kv, Failure> {
     unsafe { kv.as_ref() }.ok_or_else(|| invalid("kv is NULL"))
 }
 
-/// The `options` JSON of `persistant_kv_open`.
+/// A value passed in as pointer and length, copied.
+unsafe fn bytes(value: *const u8, len: usize) -> Result<Vec<u8>, Failure> {
+    if len == 0 {
+        Ok(Vec::new())
+    } else if value.is_null() {
+        Err(invalid("value is NULL and len is not 0"))
+    } else {
+        Ok(unsafe { std::slice::from_raw_parts(value, len) }.to_vec())
+    }
+}
+
+/// `v` as a buffer the caller frees with `persistant_buf_free`.
+fn buf(v: Vec<u8>) -> Buf {
+    let len = v.len();
+    let data = Box::into_raw(v.into_boxed_slice()).cast::<u8>();
+    Buf { data, len }
+}
+
+/// The `options` JSON of `persistant_kv_open` and `persistant_blob_open`.
 fn parse_options(options: &str) -> Result<(String, Endpoint, ProviderNeeds), Failure> {
     let value: Value =
         serde_json::from_str(options).map_err(|e| invalid(format!("options is not JSON: {e}")))?;
@@ -297,9 +331,7 @@ pub unsafe extern "C" fn persistant_kv_get(
             let kv = handle(kv)?;
             let key = text(key, "key")?;
             if let Some(v) = block(async { kv.inner.get(key).await.map_err(kv_error) })? {
-                let len = v.len();
-                let data = Box::into_raw(v.into_boxed_slice()).cast::<u8>();
-                value.write(Buf { data, len });
+                value.write(buf(v));
                 *found = true;
             }
             Ok(())
@@ -322,13 +354,7 @@ pub unsafe extern "C" fn persistant_kv_put(
         guard(error, || {
             let kv = handle(kv)?;
             let key = text(key, "key")?;
-            let value = if len == 0 {
-                Vec::new()
-            } else if value.is_null() {
-                return Err(invalid("value is NULL and len is not 0"));
-            } else {
-                std::slice::from_raw_parts(value, len).to_vec()
-            };
+            let value = bytes(value, len)?;
             let ttl = u64::try_from(ttl_ms).ok().map(Duration::from_millis);
             block(async { kv.inner.put(key, value, ttl).await.map_err(kv_error) })
         })
@@ -359,6 +385,262 @@ pub unsafe extern "C" fn persistant_kv_close(kv: *mut Kv) {
     if !kv.is_null() {
         // A panic in a destructor must not cross the boundary.
         let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(kv) })));
+    }
+}
+
+unsafe fn blob_store<'a>(blob: *const Blob) -> Result<&'a registry::AnyBlob, Failure> {
+    unsafe { blob.as_ref() }
+        .ok_or_else(|| invalid("blob is NULL"))?
+        .handle
+        .blob()
+        .ok_or_else(|| invalid("`needs` names no `blob.*` capability"))
+}
+
+fn entry(e: &Entry) -> Value {
+    json!({"key": e.key, "len": e.len, "tag": e.tag})
+}
+
+/// JSON text as a string the caller frees with `persistant_string_free`.
+fn json_string(value: &Value) -> *mut c_char {
+    // JSON text escapes NUL, so this cannot fail.
+    CString::new(value.to_string())
+        .unwrap_or_default()
+        .into_raw()
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_open(
+    options: *const c_char,
+    out: *mut *mut Blob,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            *out = std::ptr::null_mut();
+            let (backend, endpoint, needs) = parse_options(text(options, "options")?)?;
+            let handle = block(async {
+                registry::open_named(&backend, &endpoint, &needs)
+                    .await
+                    .map_err(open_error)
+            })?;
+            if handle.blob().is_none() {
+                return Err(invalid("`needs` names no `blob.*` capability"));
+            }
+            *out = Box::into_raw(Box::new(Blob { handle }));
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_read(
+    blob: *const Blob,
+    key: *const c_char,
+    value: *mut Buf,
+    found: *mut bool,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if value.is_null() || found.is_null() {
+                return Err(invalid("value or found is NULL"));
+            }
+            value.write(Buf {
+                data: std::ptr::null_mut(),
+                len: 0,
+            });
+            *found = false;
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            if let Some(v) = block(async { store.read(key).await.map_err(blob_error) })? {
+                value.write(buf(v));
+                *found = true;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_write(
+    blob: *const Blob,
+    key: *const c_char,
+    value: *const u8,
+    len: usize,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            let value = bytes(value, len)?;
+            block(async { store.write(key, value).await.map_err(blob_error) })
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_delete(
+    blob: *const Blob,
+    key: *const c_char,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            block(async { store.delete(key).await.map_err(blob_error) })
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_create_exclusive(
+    blob: *const Blob,
+    key: *const c_char,
+    value: *const u8,
+    len: usize,
+    created: *mut bool,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if created.is_null() {
+                return Err(invalid("created is NULL"));
+            }
+            *created = false;
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            let value = bytes(value, len)?;
+            *created =
+                block(async { store.create_exclusive(key, value).await.map_err(blob_error) })?;
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_replace_atomic(
+    blob: *const Blob,
+    key: *const c_char,
+    value: *const u8,
+    len: usize,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            let value = bytes(value, len)?;
+            block(async { store.replace_atomic(key, value).await.map_err(blob_error) })
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_append(
+    blob: *const Blob,
+    key: *const c_char,
+    value: *const u8,
+    len: usize,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            let value = bytes(value, len)?;
+            block(async { store.append(key, value).await.map_err(blob_error) })
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_stat(
+    blob: *const Blob,
+    key: *const c_char,
+    out: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if out.is_null() {
+                return Err(invalid("entry is NULL"));
+            }
+            *out = std::ptr::null_mut();
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            if let Some(e) = block(async { store.stat(key).await.map_err(blob_error) })? {
+                *out = json_string(&entry(&e));
+            }
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_list(
+    blob: *const Blob,
+    prefix: *const c_char,
+    after: *const c_char,
+    limit: u32,
+    out: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if out.is_null() {
+                return Err(invalid("page is NULL"));
+            }
+            *out = std::ptr::null_mut();
+            let store = blob_store(blob)?;
+            let prefix = text(prefix, "prefix")?;
+            let after = if after.is_null() {
+                None
+            } else {
+                Some(text(after, "after")?)
+            };
+            let page = block(async {
+                store
+                    .list(prefix, after, limit as usize)
+                    .await
+                    .map_err(blob_error)
+            })?;
+            let entries: Vec<Value> = page.entries.iter().map(entry).collect();
+            *out = json_string(&json!({"entries": entries, "next": page.next}));
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_close(blob: *mut Blob) {
+    if !blob.is_null() {
+        // A panic in a destructor must not cross the boundary.
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(blob) })));
     }
 }
 

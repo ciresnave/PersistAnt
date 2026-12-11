@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0
  *
- * C ABI for PersistAnt's key-value kind (docs/DESIGN-BINDINGS.md). Hand-written: keep it in step
+ * C ABI for PersistAnt's key-value and whole-value blob kinds (docs/DESIGN-BINDINGS.md). Hand-written: keep it in step
  * with src/lib.rs. Not a published or stable interface yet.
  *
  * Rules:
@@ -8,8 +8,8 @@
  *  - A function that can fail returns a persistant_status. When it is not PERSISTANT_OK and `error`
  *    is not NULL, *error is a JSON object with at least "kind" and "message" (an unmet open also has
  *    "providers"); free it with persistant_string_free. On PERSISTANT_OK *error is NULL.
- *  - What the library allocates, the library frees: persistant_kv_close, persistant_buf_free,
- *    persistant_string_free. Never free() any of it.
+ *  - What the library allocates, the library frees: persistant_kv_close, persistant_blob_close,
+ *    persistant_buf_free, persistant_string_free. Never free() any of it.
  *  - A handle may be used from several threads at once. Close it once, after the last call on it.
  *  - Calls block. Do not call from inside an async runtime of the same process's Rust code.
  */
@@ -46,6 +46,8 @@ typedef enum persistant_status {
 
 typedef struct persistant_kv persistant_kv;
 
+typedef struct persistant_blob persistant_blob;
+
 typedef struct persistant_buf {
     uint8_t *data;
     size_t len;
@@ -68,9 +70,46 @@ persistant_status persistant_kv_put(const persistant_kv *kv, const char *key, co
 
 persistant_status persistant_kv_delete(const persistant_kv *kv, const char *key, char **error);
 
+/* A blob store. `options` as for persistant_kv_open, and "needs" must name a "blob.*" capability.
+ * Whole values only: ranged reads and streamed writes are not bound. In every write, `value` may be
+ * NULL when `len` is 0. */
+persistant_status persistant_blob_open(const char *options, persistant_blob **out, char **error);
+
+/* A key that is not there is PERSISTANT_OK with *found false and an empty `value`. */
+persistant_status persistant_blob_read(const persistant_blob *blob, const char *key, persistant_buf *value,
+                                       bool *found, char **error);
+
+persistant_status persistant_blob_write(const persistant_blob *blob, const char *key, const uint8_t *value,
+                                        size_t len, char **error);
+
+persistant_status persistant_blob_delete(const persistant_blob *blob, const char *key, char **error);
+
+/* *created is true if this call created the key, false if it was there and nothing changed. */
+persistant_status persistant_blob_create_exclusive(const persistant_blob *blob, const char *key,
+                                                   const uint8_t *value, size_t len, bool *created,
+                                                   char **error);
+
+persistant_status persistant_blob_replace_atomic(const persistant_blob *blob, const char *key,
+                                                 const uint8_t *value, size_t len, char **error);
+
+persistant_status persistant_blob_append(const persistant_blob *blob, const char *key, const uint8_t *value,
+                                         size_t len, char **error);
+
+/* *entry is JSON {"key", "len", "tag"}, or NULL if the key is not there. Free it with
+ * persistant_string_free. */
+persistant_status persistant_blob_stat(const persistant_blob *blob, const char *key, char **entry,
+                                       char **error);
+
+/* One page of the keys under `prefix`, in key order. *page is JSON {"entries": [...], "next"}; pass
+ * "next" as `after` for the following page. "next" is null when the listing is complete. `after` is
+ * NULL for the first page. Free *page with persistant_string_free. */
+persistant_status persistant_blob_list(const persistant_blob *blob, const char *prefix, const char *after,
+                                       uint32_t limit, char **page, char **error);
+
 /* Each accepts NULL (or an empty buffer) and does nothing. Free each buffer and string once: a
  * buffer is passed by value, so your copy still points at the freed bytes afterwards. */
 void persistant_kv_close(persistant_kv *kv);
+void persistant_blob_close(persistant_blob *blob);
 void persistant_buf_free(persistant_buf buf);
 void persistant_string_free(char *s);
 
