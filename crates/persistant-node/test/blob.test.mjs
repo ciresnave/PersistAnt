@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { openBlob, PersistAntError } from "../index.mjs";
+
+const dirs = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+const needs = [
+  "blob.read",
+  "blob.write",
+  "blob.delete",
+  "blob.stat",
+  "blob.list",
+  "blob.create_exclusive",
+  "blob.replace_atomic",
+  "blob.append",
+];
+
+const fs = () => {
+  const dir = mkdtempSync(join(tmpdir(), "persistant-node-"));
+  dirs.push(dir);
+  return openBlob("fs", { needs, durability: "process", path: join(dir, "files") });
+};
+
+const refused = (kind) => (e) => e instanceof PersistAntError && e.kind === kind;
+
+test("write, read, stat and delete", async () => {
+  const blob = await fs();
+  assert.equal(await blob.read("a"), null);
+  assert.equal(await blob.stat("a"), null);
+  await blob.write("a", Buffer.from([0, 255, 1]));
+  assert.deepEqual(await blob.read("a"), Buffer.from([0, 255, 1]));
+  const entry = await blob.stat("a");
+  assert.equal(entry.key, "a");
+  assert.equal(entry.len, 3);
+  await blob.delete("a");
+  assert.equal(await blob.read("a"), null);
+});
+
+test("an exclusive create happens once", async () => {
+  const blob = await fs();
+  assert.equal(await blob.createExclusive("k", Buffer.from("first")), true);
+  assert.equal(await blob.createExclusive("k", Buffer.from("second")), false);
+  assert.deepEqual(await blob.read("k"), Buffer.from("first"));
+});
+
+test("replace and append", async () => {
+  const blob = await fs();
+  await blob.append("log", Buffer.from("a"));
+  await blob.append("log", Buffer.from("b"));
+  assert.deepEqual(await blob.read("log"), Buffer.from("ab"));
+  await blob.replaceAtomic("log", Buffer.from("c"));
+  assert.deepEqual(await blob.read("log"), Buffer.from("c"));
+});
+
+test("a listing pages in key order", async () => {
+  const blob = await fs();
+  for (const key of ["p/2", "p/1", "p/3", "q/1"]) await blob.write(key, Buffer.from("x"));
+  const first = await blob.list("p/", { limit: 2 });
+  assert.deepEqual(first.entries.map((e) => e.key), ["p/1", "p/2"]);
+  assert.notEqual(first.next, null);
+  const rest = await blob.list("p/", { after: first.next, limit: 2 });
+  assert.deepEqual(rest.entries.map((e) => e.key), ["p/3"]);
+  assert.equal(rest.next, null);
+});
+
+test("refusals cross as kinds", async () => {
+  await assert.rejects(openBlob("memory", { needs: ["blob.read"], durability: "process" }), refused("unmet"));
+  await assert.rejects(openBlob("memory", { needs: ["kv.get"], durability: "volatile" }), refused("invalidArgument"));
+  const blob = await fs();
+  await assert.rejects(blob.write("kvx/a", Buffer.from("x")), refused("backend"));
+});

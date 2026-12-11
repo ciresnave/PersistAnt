@@ -24,7 +24,8 @@ The registry only: `open_named` with a backend id, an endpoint (a URL or path) a
 (`kv`, `blob`, `rel`). These already take ids and strings rather than generic types. Traits, wrappers
 (`Faulty`, `Traced`), the `sql!` macro and `TestDb` are not bound.
 
-Order: key-value first, then blob. Relational last, because its value types need their own mapping.
+Order: key-value first, then blob. Relational last, because its value types need their own mapping. Whole-value
+blob calls are bound in TypeScript only so far.
 
 ## 3. Records across languages
 
