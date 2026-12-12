@@ -23,7 +23,7 @@ pub struct Measured {
     /// `opendal-fs-create` (also `sync_directories()`, measured with `create_exclusive`), and
     /// `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete` and
     /// `opendal-fs-sync-append` (the same, measured with `write`, `replace_atomic`, `delete` and
-    /// `append`).
+    /// `append`), and `opendal-fs-sync-kv` (the key-value store over it, measured with `put`).
     pub backend: String,
     /// Power-cut cycles run on this backend.
     pub cycles: u32,
@@ -46,7 +46,8 @@ pub struct Measured {
 /// The limits that stay UNVERIFIED, written into every row (`docs/DESIGN-DURABILITY-MACHINE.md` 4).
 pub const LIMITS: &str = "guest power loss on ext4 under Hyper-V; UNVERIFIED: the physical disk's volatile cache and host power loss, NTFS and other filesystems, torn sector writes, remote object stores";
 
-/// The row for one measured backend, or `None` when nothing was measured (no cycle ran, or one
+/// The row for one measured backend (`blob.durable`, or `kv.durability.machine` for
+/// `opendal-fs-sync-kv`), or `None` when nothing was measured (no cycle ran, or one
 /// could not be read: an error is not a loss, so no claim either way).
 ///
 /// All cycles held and both controls as required: `on`. A lost file: `no`, `wrong`. All cycles held
@@ -63,6 +64,7 @@ pub fn blob_durable_row(m: &Measured, version: &str) -> Option<Row> {
         "opendal-fs-sync-replace" => ("set", Some("replace_atomic")),
         "opendal-fs-sync-delete" => ("set", Some("delete")),
         "opendal-fs-sync-append" => ("set", Some("append")),
+        "opendal-fs-sync-kv" => ("set", Some("put")),
         _ => return None,
     };
     let controls = Controls {
@@ -74,17 +76,23 @@ pub fn blob_durable_row(m: &Measured, version: &str) -> Option<Row> {
     } else {
         Verdict::Wrong
     };
+    // The key-value store's claim has its own id; every other backend measures the blob's.
+    let (test, id) = if m.backend == "opendal-fs-sync-kv" {
+        ("machine::kv.durability.machine", "kv.durability.machine")
+    } else {
+        ("machine::blob.durable", "blob.durable")
+    };
     let metadata = Config::new()
         .with("arch", std::env::consts::ARCH)
         .with("os", std::env::consts::OS)
-        .with("test", "machine::blob.durable")
+        .with("test", test)
         .with("kill", "power_cut")
         .with("host", "hyperv")
         .with("fs", "ext4")
         .with("cycles", m.cycles.to_string())
         .with("held", m.held.to_string())
         .with("acked", m.acked.to_string());
-    let id = CapabilityId::new("blob.durable").expect("valid id");
+    let id = CapabilityId::new(id).expect("valid id");
     let mut config = Config::new().with("atomic_write_dir", atomic);
     if let Some(op) = sync_directories {
         // What was cut: one operation, on keys in new subdirectories.
@@ -181,6 +189,22 @@ mod tests {
         let r = blob_durable_row(&m, "0.59.5").unwrap();
         assert!(!r.enabled);
         assert_eq!(r.reason, Some(Reason::Wrong));
+    }
+
+    #[test]
+    fn the_key_value_run_claims_the_key_value_id_and_no_other() {
+        let r = blob_durable_row(&good("opendal-fs-sync-kv"), "0.59.5").unwrap();
+        assert!(r.enabled);
+        assert_eq!(r.subject.to_string(), "kv.durability.machine");
+        assert_eq!(r.config.get("sync_directories"), Some("on"));
+        assert_eq!(r.config.get("op"), Some("put"));
+        assert_eq!(
+            r.metadata.get("test"),
+            Some("machine::kv.durability.machine")
+        );
+        // The control: a blob run keeps the blob id.
+        let r = blob_durable_row(&good("opendal-fs-sync-write"), "0.59.5").unwrap();
+        assert_eq!(r.subject.to_string(), "blob.durable");
     }
 
     #[test]

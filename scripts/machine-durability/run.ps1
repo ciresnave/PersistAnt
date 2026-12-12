@@ -28,6 +28,8 @@
     opendal-fs-sync-append                                        MEASURED, the same way: the same
                        store cut during append, 20 records to a file (check wants every acknowledged
                        record whole in its place)
+    opendal-fs-sync-kv                                            MEASURED, the same way: the
+                       key-value store (KvOnBlob) over that store, cut during put (kv.durability.machine)
 
   Each cycle uses a fresh database, so keys from an earlier cycle cannot satisfy a later check. The
   host learns of an acknowledgement when the line `acked N` arrives over SSH, so what it checks is
@@ -50,7 +52,7 @@ param(
     [string[]]$Backends = @('sqlite', 'postgres', 'mysql'),
     # blob.durable: the Linux machine_vm_blob binary, and which of its backends to cut. Empty = no blob step.
     [string]$BlobBinary = '',
-    [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete', 'opendal-fs-sync-append'),
+    [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete', 'opendal-fs-sync-append', 'opendal-fs-sync-kv'),
     [int]$BlobCycles = 3,
     [int]$BlobControlCycles = 3,
     [int]$Cycles = 5,
@@ -175,7 +177,7 @@ function Wait-Database([string]$Backend) {
     throw "$Backend did not come up after the boot"
 }
 
-$BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete', 'opendal-fs-sync-append')
+$BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete', 'opendal-fs-sync-append', 'opendal-fs-sync-kv')
 function Get-Tool([string]$Backend) { if ($Backend -in $BlobSet) { 'machine_vm_blob' } else { 'machine_vm' } }
 
 function Get-Spec([string]$Backend, [string]$Name) {
@@ -389,7 +391,7 @@ try {
         }
         $header = $null
         $lines = New-Object System.Collections.Generic.List[string]
-        foreach ($b in 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete', 'opendal-fs-sync-append') {
+        foreach ($b in 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete', 'opendal-fs-sync-append', 'opendal-fs-sync-kv') {
             if ($b -notin $BlobBackends) { continue }
             $rowArgs = "backend=$b cycles=$(Get-BlobCount $b '*') held=$(Get-BlobCount $b 'HELD') errors=$(Get-BlobCount $b 'ERROR') acked=$AckTarget " +
                 "synced_cycles=$(Get-BlobCount 'std-synced' '*') synced_held=$(Get-BlobCount 'std-synced' 'HELD') " +
@@ -401,7 +403,7 @@ try {
         }
         if ($lines.Count -gt 0) {
             $head = @(
-                '# blob.durable rows measured by the machine-durability test: a Hyper-V guest (Ubuntu 24.04, ext4) power-cut on the self-hosted runner.',
+                '# blob.durable and kv.durability.machine rows measured by the machine-durability test: a Hyper-V guest (Ubuntu 24.04, ext4) power-cut on the self-hosted runner.',
                 '# Written by scripts/machine-durability/run.ps1 from the guest binary; never edited by hand. Rows carry no run id, so two agreeing runs give the same rows.',
                 "# machine: $env:COMPUTERNAME; run: $env:GITHUB_RUN_ID; commit: $env:GITHUB_SHA; generated: $((Get-Date).ToUniversalTime().ToString('s'))Z",
                 $header)
