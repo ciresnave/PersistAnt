@@ -1,3 +1,3 @@
-kind: machine test: a power-cut target for `append`
+kind: `fs-durable` covers `append`
 ---
-**Machine test only:** a new power-cut target, `opendal-fs-sync-append` (`append` on `fs` with `atomic_write_dir` and `sync_directories()`, 20 records to a file in new subdirectories; ROADMAP row 33). `persistant_opendal::machine::blob_durable_row` gives it a row with `op=append`. No matrix row and no registry claim for `append` until a run has measured it.
+`append` on `OpendalBlob::fs` with `sync_directories` was power-cut in a Hyper-V guest (ext4) and held 3 of 3 cuts, 300 acknowledged records each, 20 records to a file in new subdirectories (run 48939302518; row `opendal-fs-sync-append` in `matrix/opendal-machine.tsv`). The `Machine` claim of `fs-durable` for the blob leaves now covers `append`, and says so in the listing and the docs. New machine-test target `opendal-fs-sync-append`; `persistant_opendal::machine::blob_durable_row` gives it a row with `op=append`. The key-value store over `fs-durable` stays at `Process`. ROADMAP row 33.

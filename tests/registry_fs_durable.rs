@@ -34,6 +34,8 @@ fn ids(n: &ProviderNeeds) -> Vec<&'static str> {
 fn only_fs_durable_is_offered_for_the_blob_leaves_at_machine() {
     let machine = ids(&needs(BLOB, Durability::Machine));
     assert_eq!(machine, ["fs-durable"], "{machine:?}");
+    let append = ids(&needs(&["blob.append"], Durability::Machine));
+    assert_eq!(append, ["fs-durable"], "{append:?}");
     // Controls: at Process `fs` is offered too, and the key-value store over fs-durable is not
     // Machine (no power-cut run for it).
     let process = ids(&needs(BLOB, Durability::Process));
@@ -59,7 +61,7 @@ fn the_listing_states_the_scope_of_the_claim() {
         text.contains("replace_atomic") && text.contains("delete"),
         "{text}"
     );
-    assert!(text.contains("append takes the same syncs"), "{text}");
+    assert!(text.contains("opendal-fs-sync-append"), "{text}");
     assert!(text.contains("UNVERIFIED"), "{text}");
     assert!(text.contains("NTFS"), "{text}");
 }
@@ -73,6 +75,7 @@ fn the_claim_is_backed_by_the_recorded_power_cut_row() {
         ("opendal-fs-sync-write", "write"),
         ("opendal-fs-sync-replace", "replace_atomic"),
         ("opendal-fs-sync-delete", "delete"),
+        ("opendal-fs-sync-append", "append"),
     ] {
         let row = m
             .rows()
@@ -88,11 +91,11 @@ fn the_claim_is_backed_by_the_recorded_power_cut_row() {
             "{backend}"
         );
     }
-    // Control: nothing is recorded for the operation that was not cut.
+    // Control: nothing is recorded for an operation that was not cut.
     assert!(
         m.rows()
             .iter()
-            .all(|r| r.config.get("op") != Some("append"))
+            .all(|r| r.config.get("op") != Some("write_stream"))
     );
 }
 

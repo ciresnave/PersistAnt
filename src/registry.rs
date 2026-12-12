@@ -677,7 +677,7 @@ fn specs() -> Vec<Spec> {
         endpoint: || EndpointSpec::Path,
         notes: &[
             "Same storage as `fs`, opened with `OpendalBlob::sync_directories`: before a change returns, the file and every directory from the key's up to the root are synced. Slower writes than `fs`. The root must already exist durably. Unix only: the id is not offered elsewhere.",
-            "Declares Machine for the blob kind, scoped to its power-cut results: `create_exclusive`, `write`, `replace_atomic` and `delete` of keys in new subdirectories each survived 3 of 3 cuts of a Hyper-V guest on ext4 (`matrix/opendal-machine.tsv`, backends `opendal-fs-create`, `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`). `append` takes the same syncs and has no power-cut row of its own.",
+            "Declares Machine for the blob kind, scoped to its power-cut results: `create_exclusive`, `write`, `replace_atomic`, `delete` and `append` (20 records to a file) of keys in new subdirectories each survived 3 of 3 cuts of a Hyper-V guest on ext4 (`matrix/opendal-machine.tsv`, backends `opendal-fs-create`, `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`, `opendal-fs-sync-append`).",
             "UNVERIFIED: NTFS and every other filesystem, macOS, host power loss, the disk's own volatile cache, torn sector writes. The key-value store over it stays at Process (no power-cut run for it).",
             "Its rows are recorded under `sync_directories=on`; rows recorded without that fact (the plain `fs` rows) also apply, since a row holds wherever every fact it names is present.",
         ],
