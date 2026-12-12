@@ -245,7 +245,8 @@ impl OpendalBlob {
     /// The matrix rows are recorded under the config fact `sync_directories=on`. The power-cut rows
     /// (`matrix/opendal-machine.tsv`, backends `opendal-fs-create`, `-sync-write`, `-sync-replace`,
     /// `-sync-delete` and `-sync-append`) cover `create_exclusive`, `write`, `replace_atomic`,
-    /// `delete` and `append` of keys in new subdirectories, on ext4 under Hyper-V. The driver's declared class is unchanged: the registry id
+    /// `delete` and `append` of keys in new subdirectories, and `opendal-fs-sync-kv` covers `put` of the
+    /// key-value store over it, on ext4 under Hyper-V. The driver's declared class is unchanged: the registry id
     /// `fs-durable` is where a Machine claim is made, with that scope.
     ///
     /// **A no-op** on Windows (a directory cannot be synced this way), without a scratch directory

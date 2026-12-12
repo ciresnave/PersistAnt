@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.11 — `fs-durable` declares `Machine` for the key-value store
+
+- `fs-durable` declares `Machine` for the key-value leaves too, not only the blob leaves. `put` of the key-value store over it was power-cut in a Hyper-V guest (ext4) and held 3 of 3 cuts, 300 acknowledged keys each (run 48947245435; row `kv.durability.machine`, backend `opendal-fs-sync-kv`, in `matrix/opendal-machine.tsv`); `delete` and `put_if_absent` rest on the blob `delete` and `create_exclusive` rows beneath it. New `persistant_kv::choose::declared_durability_with`. NTFS, macOS, host power loss and the disk cache stay unverified. ROADMAP row 33.
+
 ## 0.28.10 — `fs-durable` covers `append`
 
 `append` on `OpendalBlob::fs` with `sync_directories` was power-cut in a Hyper-V guest (ext4) and held 3 of 3 cuts, 300 acknowledged records each, 20 records to a file in new subdirectories (run 48939302518; row `opendal-fs-sync-append` in `matrix/opendal-machine.tsv`). The `Machine` claim of `fs-durable` for the blob leaves now covers `append`, and says so in the listing and the docs. New machine-test target `opendal-fs-sync-append`; `persistant_opendal::machine::blob_durable_row` gives it a row with `op=append`. The key-value store over `fs-durable` stays at `Process`. ROADMAP row 33.

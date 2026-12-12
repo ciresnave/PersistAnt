@@ -8,7 +8,7 @@
 //! machine_vm_blob check <backend> <dir> <count>   files 0..count must all be present with their value
 //! machine_vm_blob row backend=<b> cycles=N held=N errors=N acked=N synced_cycles=N synced_held=N
 //!                     unsynced_cycles=N unsynced_lost=N
-//!                                                 print the `blob.durable` matrix row for what the host measured
+//!                                                 print the matrix row for what the host measured
 //! ```
 //!
 //! `<backend>` is
@@ -26,6 +26,9 @@
 //! - `opendal-fs-sync-append`: the same store cut during `append`: every 20 records go to one new file
 //!   in new subdirectories, so both the append that creates a file and the appends to an existing one
 //!   are cut. `check` wants every acknowledged record whole at its place in its file. Measured.
+//! - `opendal-fs-sync-kv`: the key-value store (`KvOnBlob`) over that same store, cut during `put`.
+//!   The keys are long enough that every put makes new directories. Measured
+//!   (`kv.durability.machine`).
 //! - `std-synced`: **the positive control**: write a temp file, `fsync` it, rename it, `fsync` the
 //!   parent directory. It must HOLD every acknowledged file, or the harness cannot show a pass.
 //! - `std-unsynced`: **the known-bad control**: a plain `std::fs::write`, no sync of any kind, with the
@@ -36,6 +39,7 @@
 
 use persistant_blob::BlobBackend;
 use persistant_kv::durability::value;
+use persistant_kv::{KvBackend, KvOnBlob};
 use persistant_opendal::OpendalBlob;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -63,6 +67,12 @@ fn appended(n: u32) -> (String, usize) {
     (key, (n % PER_FILE) as usize * value(n).len())
 }
 
+/// The `n`th key-value key: 56 bytes, so the hex layout puts it two directories down, the first
+/// new every 20 keys and the second new for every key.
+fn kv_key(n: u32) -> String {
+    format!("{:050}{n:06}", n / PER_FILE)
+}
+
 /// What `Store::Sync` does for each number.
 #[derive(Clone, Copy)]
 enum Op {
@@ -77,6 +87,7 @@ enum Store {
     Opendal(OpendalBlob, bool),
     Create(OpendalBlob),
     Sync(OpendalBlob, Op),
+    Kv(KvOnBlob<OpendalBlob>),
     Std(PathBuf, bool),
 }
 
@@ -107,6 +118,9 @@ impl Store {
             }
             "opendal-fs-sync-append" => {
                 with_scratch(dir).map(|b| Store::Sync(b.sync_directories(), Op::Append))
+            }
+            "opendal-fs-sync-kv" => {
+                with_scratch(dir).map(|b| Store::Kv(KvOnBlob::new(b.sync_directories())))
             }
             "std-synced" => Ok(Store::Std(dir.to_path_buf(), true)),
             "std-unsynced" => Ok(Store::Std(dir.to_path_buf(), false)),
@@ -145,6 +159,10 @@ impl Store {
                 };
                 r.map_err(|e| format!("{e:?}"))
             }
+            Store::Kv(kv) => kv
+                .put(&kv_key(n), value(n), None)
+                .await
+                .map_err(|e| format!("{e:?}")),
             Store::Std(dir, synced) => {
                 let path = dir.join(name(n));
                 if !synced {
@@ -176,6 +194,7 @@ impl Store {
             Store::Create(b) | Store::Sync(b, _) => {
                 b.read(&nested(n)).await.map_err(|e| format!("{e:?}"))
             }
+            Store::Kv(kv) => kv.get(&kv_key(n)).await.map_err(|e| format!("{e:?}")),
             Store::Std(dir, _) => match std::fs::read(dir.join(name(n))) {
                 Ok(v) => Ok(Some(v)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

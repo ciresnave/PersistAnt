@@ -223,7 +223,7 @@ recorded test says so (`matrix/*.tsv`).
 ### Which backend, endpoint and example (the registry)
 
 Backend names for `registry::open_named(name, &endpoint, &needs)`: `memory` and `fs` (blob and key-value
-over blob; no locks, no leases), `fs-durable` (Unix: `fs` with directories synced; Machine for the blob leaves, scoped as in
+over blob; no locks, no leases), `fs-durable` (Unix: `fs` with directories synced; Machine for the blob and key-value leaves, scoped as in
 `docs/REGISTRY-FOR-STORE-USERS.md`), `sqlite`, `sqlite-full` and `sqlite-secure`, `postgres`, `mysql`,
 `mariadb` (relational, and key-value and leases over it). A name whose backend cannot give a requested
 capability is refused at the open, with the unmet ids.
