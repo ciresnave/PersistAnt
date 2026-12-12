@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.10 — `fs-durable` covers `append`
+
+`append` on `OpendalBlob::fs` with `sync_directories` was power-cut in a Hyper-V guest (ext4) and held 3 of 3 cuts, 300 acknowledged records each, 20 records to a file in new subdirectories (run 48939302518; row `opendal-fs-sync-append` in `matrix/opendal-machine.tsv`). The `Machine` claim of `fs-durable` for the blob leaves now covers `append`, and says so in the listing and the docs. New machine-test target `opendal-fs-sync-append`; `persistant_opendal::machine::blob_durable_row` gives it a row with `op=append`. The key-value store over `fs-durable` stays at `Process`. ROADMAP row 33.
+
 ## 0.28.9 — power-cut rows for write, replace_atomic and delete under sync_directories
 
 The machine-durability test (`scripts/machine-durability/`) now also cuts the power of its Hyper-V guest during `write`, `replace_atomic` and `delete` on an `fs` store opened with `sync_directories()` (targets `opendal-fs-sync-write`, `-sync-replace`, `-sync-delete`; for delete, every acknowledged file must stay absent). Run 48883562824: each held 3 of 3 cycles (300 acknowledged each) with both controls passing, on ext4 under Hyper-V; the rows are in `matrix/opendal-machine.tsv` under the config fact `op=<operation>`. The registry id `fs-durable` now states its Machine claim for `create_exclusive`, `write`, `replace_atomic` and `delete`; `append` has no power-cut row of its own, and NTFS, other filesystems, macOS, host power loss and the disk's cache stay unverified.
