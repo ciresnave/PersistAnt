@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.9 — power-cut rows for write, replace_atomic and delete under sync_directories
+
+The machine-durability test (`scripts/machine-durability/`) now also cuts the power of its Hyper-V guest during `write`, `replace_atomic` and `delete` on an `fs` store opened with `sync_directories()` (targets `opendal-fs-sync-write`, `-sync-replace`, `-sync-delete`; for delete, every acknowledged file must stay absent). Run 48883562824: each held 3 of 3 cycles (300 acknowledged each) with both controls passing, on ext4 under Hyper-V; the rows are in `matrix/opendal-machine.tsv` under the config fact `op=<operation>`. The registry id `fs-durable` now states its Machine claim for `create_exclusive`, `write`, `replace_atomic` and `delete`; `append` has no power-cut row of its own, and NTFS, other filesystems, macOS, host power loss and the disk's cache stay unverified.
+
 ## 0.28.8 — registry id fs-durable (Unix)
 
 New registry id `fs-durable` (Unix only): `fs` opened with `OpendalBlob::sync_directories`, so the file and every directory up to the root are synced before a change returns. It is listed at `Machine` for the blob leaves, scoped to what one power-cut row proves (`create_exclusive` of keys in new subdirectories, 3 of 3 cuts of a Hyper-V guest on ext4); `write`, `replace_atomic`, `append` and `delete` have no power-cut row of their own, and NTFS, macOS, host power loss and the disk's cache are stated unverified in the id's notes. The key-value store over it stays at `Process`. `fs` is unchanged. `OpendalBlob::sync_directories` now adds the config fact `sync_directories=on`, under which new matrix rows are recorded; `persistant_blob::choose::declared_durability_with` reads it.

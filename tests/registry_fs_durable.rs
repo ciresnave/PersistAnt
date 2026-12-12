@@ -55,6 +55,11 @@ fn the_listing_states_the_scope_of_the_claim() {
     assert!(text.contains("durability: machine"), "{text}");
     assert!(text.contains("create_exclusive"), "{text}");
     assert!(text.contains("ext4"), "{text}");
+    assert!(
+        text.contains("replace_atomic") && text.contains("delete"),
+        "{text}"
+    );
+    assert!(text.contains("append takes the same syncs"), "{text}");
     assert!(text.contains("UNVERIFIED"), "{text}");
     assert!(text.contains("NTFS"), "{text}");
 }
@@ -63,15 +68,32 @@ fn the_listing_states_the_scope_of_the_claim() {
 #[test]
 fn the_claim_is_backed_by_the_recorded_power_cut_row() {
     let m = Matrix::parse(include_str!("../matrix/opendal-machine.tsv")).unwrap();
-    let row = m
-        .rows()
-        .iter()
-        .find(|r| r.backend == "opendal-fs-create")
-        .expect("the create_exclusive power-cut row");
-    assert!(row.enabled);
-    assert_eq!(row.config.get("sync_directories"), Some("on"));
-    assert_eq!(row.config.get("op"), Some("create_exclusive"));
-    assert_eq!(row.metadata.get("cycles"), row.metadata.get("held"));
+    for (backend, op) in [
+        ("opendal-fs-create", "create_exclusive"),
+        ("opendal-fs-sync-write", "write"),
+        ("opendal-fs-sync-replace", "replace_atomic"),
+        ("opendal-fs-sync-delete", "delete"),
+    ] {
+        let row = m
+            .rows()
+            .iter()
+            .find(|r| r.backend == backend)
+            .unwrap_or_else(|| panic!("the {op} power-cut row"));
+        assert!(row.enabled, "{backend}");
+        assert_eq!(row.config.get("sync_directories"), Some("on"), "{backend}");
+        assert_eq!(row.config.get("op"), Some(op), "{backend}");
+        assert_eq!(
+            row.metadata.get("cycles"),
+            row.metadata.get("held"),
+            "{backend}"
+        );
+    }
+    // Control: nothing is recorded for the operation that was not cut.
+    assert!(
+        m.rows()
+            .iter()
+            .all(|r| r.config.get("op") != Some("append"))
+    );
 }
 
 #[tokio::test]

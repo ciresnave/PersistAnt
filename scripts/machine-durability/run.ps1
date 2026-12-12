@@ -23,6 +23,8 @@
                                                                    controls passing in the same run
     opendal-fs-create  atomic_write_dir + sync_directories(),      MEASURED, the same way
                        create_exclusive in new subdirectories
+    opendal-fs-sync-write / -sync-replace / -sync-delete           MEASURED, the same way: the same
+                       store cut during write, replace_atomic, and delete (check wants the file absent)
 
   Each cycle uses a fresh database, so keys from an earlier cycle cannot satisfy a later check. The
   host learns of an acknowledgement when the line `acked N` arrives over SSH, so what it checks is
@@ -45,7 +47,7 @@ param(
     [string[]]$Backends = @('sqlite', 'postgres', 'mysql'),
     # blob.durable: the Linux machine_vm_blob binary, and which of its backends to cut. Empty = no blob step.
     [string]$BlobBinary = '',
-    [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create'),
+    [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete'),
     [int]$BlobCycles = 3,
     [int]$BlobControlCycles = 3,
     [int]$Cycles = 5,
@@ -170,7 +172,7 @@ function Wait-Database([string]$Backend) {
     throw "$Backend did not come up after the boot"
 }
 
-$BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create')
+$BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete')
 function Get-Tool([string]$Backend) { if ($Backend -in $BlobSet) { 'machine_vm_blob' } else { 'machine_vm' } }
 
 function Get-Spec([string]$Backend, [string]$Name) {
@@ -384,7 +386,7 @@ try {
         }
         $header = $null
         $lines = New-Object System.Collections.Generic.List[string]
-        foreach ($b in 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create') {
+        foreach ($b in 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete') {
             if ($b -notin $BlobBackends) { continue }
             $rowArgs = "backend=$b cycles=$(Get-BlobCount $b '*') held=$(Get-BlobCount $b 'HELD') errors=$(Get-BlobCount $b 'ERROR') acked=$AckTarget " +
                 "synced_cycles=$(Get-BlobCount 'std-synced' '*') synced_held=$(Get-BlobCount 'std-synced' 'HELD') " +
