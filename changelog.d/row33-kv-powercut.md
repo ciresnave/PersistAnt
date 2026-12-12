@@ -1,3 +1,0 @@
-kind: `fs-durable` declares `Machine` for the key-value store
----
-- `fs-durable` declares `Machine` for the key-value leaves too, not only the blob leaves. `put` of the key-value store over it was power-cut in a Hyper-V guest (ext4) and held 3 of 3 cuts, 300 acknowledged keys each (run 48947245435; row `kv.durability.machine`, backend `opendal-fs-sync-kv`, in `matrix/opendal-machine.tsv`); `delete` and `put_if_absent` rest on the blob `delete` and `create_exclusive` rows beneath it. New `persistant_kv::choose::declared_durability_with`. NTFS, macOS, host power loss and the disk cache stay unverified. ROADMAP row 33.
