@@ -74,12 +74,12 @@ And three things a program may use *beside* the `Store` API (the old `Store` has
 asserted for it.
 
 **Files that survive a power cut: `fs-durable` (Unix only).** For the **blob** leaves (`blob.read`, `.write`, `.list`,
-`.create_exclusive`, `.delete`), `fs-durable` is listed at `Machine`. It opens `fs` with `OpendalBlob::sync_directories`, which
+`.create_exclusive`, `.delete`, `.append`), `fs-durable` is listed at `Machine`. It opens `fs` with `OpendalBlob::sync_directories`, which
 syncs the file and every directory from the key's up to the root before a change returns; the root must already exist durably.
-Read the claim at its scope: `create_exclusive`, `write`, `replace_atomic` and `delete` of keys in new subdirectories each
+Read the claim at its scope: `create_exclusive`, `write`, `replace_atomic`, `delete` and `append` of keys in new subdirectories each
 survived 3 of 3 cuts of a Hyper-V guest on ext4 (300 acknowledged each; `matrix/opendal-machine.tsv`, backends
-`opendal-fs-create`, `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`; for `delete`, every
-acknowledged delete stayed done). `append` takes the same syncs and has no power-cut row of its own. **Unverified:** NTFS and every other filesystem, macOS,
+`opendal-fs-create`, `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`, `opendal-fs-sync-append`; for `delete`, every
+acknowledged delete stayed done; `append` was cut with 20 records to a file). **Unverified:** NTFS and every other filesystem, macOS,
 host power loss, the disk's own volatile cache, torn sector writes. The key-value store over it stays at `Process`. `fs` itself
 keeps its meaning. The id is not offered off Unix.
 
