@@ -23,6 +23,9 @@
 //!   during `write`, `replace_atomic` and `delete`. For `delete` each file is first written (not
 //!   counted), then deleted, and the acknowledgement is the delete's: `check` wants the file ABSENT.
 //!   Measured, as `opendal-fs-create` is.
+//! - `opendal-fs-sync-append`: the same store cut during `append`: every 20 records go to one new file
+//!   in new subdirectories, so both the append that creates a file and the appends to an existing one
+//!   are cut. `check` wants every acknowledged record whole at its place in its file. Measured.
 //! - `std-synced`: **the positive control**: write a temp file, `fsync` it, rename it, `fsync` the
 //!   parent directory. It must HOLD every acknowledged file, or the harness cannot show a pass.
 //! - `std-unsynced`: **the known-bad control**: a plain `std::fs::write`, no sync of any kind, with the
@@ -52,12 +55,21 @@ fn nested(n: u32) -> String {
     format!("d{d:05}/e/{}", name(n))
 }
 
+/// The records one `append` file takes, and the file the `n`th record goes to (with its offset).
+const PER_FILE: u32 = 20;
+
+fn appended(n: u32) -> (String, usize) {
+    let key = nested(n / PER_FILE * PER_FILE);
+    (key, (n % PER_FILE) as usize * value(n).len())
+}
+
 /// What `Store::Sync` does for each number.
 #[derive(Clone, Copy)]
 enum Op {
     Write,
     Replace,
     Delete,
+    Append,
 }
 
 /// The store the commands run on.
@@ -93,6 +105,9 @@ impl Store {
             "opendal-fs-sync-delete" => {
                 with_scratch(dir).map(|b| Store::Sync(b.sync_directories(), Op::Delete))
             }
+            "opendal-fs-sync-append" => {
+                with_scratch(dir).map(|b| Store::Sync(b.sync_directories(), Op::Append))
+            }
             "std-synced" => Ok(Store::Std(dir.to_path_buf(), true)),
             "std-unsynced" => Ok(Store::Std(dir.to_path_buf(), false)),
             other => Err(format!("unknown backend {other}")),
@@ -126,6 +141,7 @@ impl Store {
                             .map_err(|e| format!("{e:?}"))?;
                         b.delete(&key).await
                     }
+                    Op::Append => b.append(&appended(n).0, value(n)).await,
                 };
                 r.map_err(|e| format!("{e:?}"))
             }
@@ -151,6 +167,12 @@ impl Store {
     async fn get(&self, n: u32) -> Result<Option<Vec<u8>>, String> {
         match self {
             Store::Opendal(b, _) => b.read(&name(n)).await.map_err(|e| format!("{e:?}")),
+            Store::Sync(b, Op::Append) => {
+                let (key, at) = appended(n);
+                let file = b.read(&key).await.map_err(|e| format!("{e:?}"))?;
+                // A file too short to hold the record (or torn in it) has lost it.
+                Ok(file.and_then(|f| f.get(at..at + value(n).len()).map(<[u8]>::to_vec)))
+            }
             Store::Create(b) | Store::Sync(b, _) => {
                 b.read(&nested(n)).await.map_err(|e| format!("{e:?}"))
             }

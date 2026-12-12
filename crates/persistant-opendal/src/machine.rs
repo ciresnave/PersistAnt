@@ -21,8 +21,9 @@ use persistant_core::{CapabilityId, Config, Controls, Reason, Row, Verdict};
 pub struct Measured {
     /// `opendal-fs` (no scratch directory), `opendal-fs-atomic` (`atomic_write_dir` set) or
     /// `opendal-fs-create` (also `sync_directories()`, measured with `create_exclusive`), and
-    /// `opendal-fs-sync-write`, `opendal-fs-sync-replace` and `opendal-fs-sync-delete` (the same,
-    /// measured with `write`, `replace_atomic` and `delete`).
+    /// `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete` and
+    /// `opendal-fs-sync-append` (the same, measured with `write`, `replace_atomic`, `delete` and
+    /// `append`).
     pub backend: String,
     /// Power-cut cycles run on this backend.
     pub cycles: u32,
@@ -61,6 +62,7 @@ pub fn blob_durable_row(m: &Measured, version: &str) -> Option<Row> {
         "opendal-fs-sync-write" => ("set", Some("write")),
         "opendal-fs-sync-replace" => ("set", Some("replace_atomic")),
         "opendal-fs-sync-delete" => ("set", Some("delete")),
+        "opendal-fs-sync-append" => ("set", Some("append")),
         _ => return None,
     };
     let controls = Controls {
@@ -163,6 +165,7 @@ mod tests {
             ("opendal-fs-sync-write", "write"),
             ("opendal-fs-sync-replace", "replace_atomic"),
             ("opendal-fs-sync-delete", "delete"),
+            ("opendal-fs-sync-append", "append"),
         ] {
             let r = blob_durable_row(&good(backend), "0.59.5").unwrap();
             assert!(r.enabled, "{backend}");
