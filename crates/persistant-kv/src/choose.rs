@@ -71,6 +71,22 @@ pub fn declared_durability(backend: &str) -> Option<Declared> {
     }
 }
 
+/// As [`declared_durability`], for a store opened with these facts (the `config` of its matrix
+/// row). `kv-on-blob:opendal-fs` with `sync_directories=on` declares `Machine`, **scoped to what the
+/// power-cut rows prove** (`matrix/opendal-machine.tsv`): `put` was cut as a key-value operation
+/// (backend `opendal-fs-sync-kv`); `delete` and `put_if_absent` rest on the blob rows for `delete`
+/// and `create_exclusive` under it, not on a key-value run of their own.
+pub fn declared_durability_with(backend: &str, config: &Config) -> Option<Declared> {
+    if backend == "kv-on-blob:opendal-fs" && config.get("sync_directories") == Some("on") {
+        return Some(Declared {
+            class: Durability::Machine,
+            basis: "the key-value store over files with every directory from the key's up to the root synced before a change returns (OpendalBlob::sync_directories, Unix only); put was power-cut as a key-value operation, 3 cycles of 300 on ext4 under Hyper-V (matrix/opendal-machine.tsv, backend opendal-fs-sync-kv); delete and put_if_absent rest on the blob delete and create_exclusive rows beneath it; UNVERIFIED: NTFS and other filesystems, macOS, host power loss, the disk's volatile cache, torn sector writes",
+            verified: Some(Durability::Machine),
+        });
+    }
+    declared_durability(backend)
+}
+
 /// Name a need in key-value terms: the leaves relied on, the lowest acceptable durability class, the
 /// workload to rank by, and the environment the ranking is for
 /// ([`Environment::comparable_key`](crate::speed::Environment::comparable_key)).
@@ -171,6 +187,21 @@ mod tests {
             );
             assert!(d.class <= Durability::Process, "{b}: declared too high");
         }
+    }
+
+    #[test]
+    fn only_synced_directories_raise_the_store_over_fs_to_machine() {
+        let on = Config::new().with("sync_directories", "on");
+        let d = declared_durability_with("kv-on-blob:opendal-fs", &on).expect("known");
+        assert_eq!(d.class, Durability::Machine);
+        assert_eq!(d.verified, Some(Durability::Machine));
+        // Controls: without the fact, or with it off, the plain entry; another backend is untouched.
+        for c in [Config::new(), Config::new().with("sync_directories", "off")] {
+            let d = declared_durability_with("kv-on-blob:opendal-fs", &c).expect("known");
+            assert_eq!(d.class, Durability::Process);
+        }
+        let d = declared_durability_with("kv-on-blob:opendal-memory", &on).expect("known");
+        assert_eq!(d.class, Durability::Volatile);
     }
 
     #[tokio::test]

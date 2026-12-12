@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The `fs-durable` registry id (ROADMAP row 33): offered at Machine for the blob leaves, with the
-//! claim scoped to what the power-cut row proves, and not offered where nothing backs it.
+//! The `fs-durable` registry id (ROADMAP row 33): offered at Machine for the blob and key-value
+//! leaves, with the claim scoped to what the power-cut rows prove, and not offered where nothing backs it.
 #![cfg(all(feature = "registry", unix))]
 
 use persistant::blob::BlobBackend;
@@ -36,8 +36,8 @@ fn only_fs_durable_is_offered_for_the_blob_leaves_at_machine() {
     assert_eq!(machine, ["fs-durable"], "{machine:?}");
     let append = ids(&needs(&["blob.append"], Durability::Machine));
     assert_eq!(append, ["fs-durable"], "{append:?}");
-    // Controls: at Process `fs` is offered too, and the key-value store over fs-durable is not
-    // Machine (no power-cut run for it).
+    // Controls: at Process `fs` is offered too; the key-value store is Machine over fs-durable
+    // only, never over plain `fs`.
     let process = ids(&needs(BLOB, Durability::Process));
     assert!(
         process.contains(&"fs") && process.contains(&"fs-durable"),
@@ -47,7 +47,7 @@ fn only_fs_durable_is_offered_for_the_blob_leaves_at_machine() {
         &["kv.get", "kv.put", "kv.delete"],
         Durability::Machine,
     ));
-    assert!(!kv.contains(&"fs-durable") && !kv.contains(&"fs"), "{kv:?}");
+    assert!(kv.contains(&"fs-durable") && !kv.contains(&"fs"), "{kv:?}");
 }
 
 #[test]
@@ -76,6 +76,7 @@ fn the_claim_is_backed_by_the_recorded_power_cut_row() {
         ("opendal-fs-sync-replace", "replace_atomic"),
         ("opendal-fs-sync-delete", "delete"),
         ("opendal-fs-sync-append", "append"),
+        ("opendal-fs-sync-kv", "put"),
     ] {
         let row = m
             .rows()

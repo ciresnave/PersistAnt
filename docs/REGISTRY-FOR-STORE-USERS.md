@@ -80,8 +80,9 @@ Read the claim at its scope: `create_exclusive`, `write`, `replace_atomic`, `del
 survived 3 of 3 cuts of a Hyper-V guest on ext4 (300 acknowledged each; `matrix/opendal-machine.tsv`, backends
 `opendal-fs-create`, `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`, `opendal-fs-sync-append`; for `delete`, every
 acknowledged delete stayed done; `append` was cut with 20 records to a file). **Unverified:** NTFS and every other filesystem, macOS,
-host power loss, the disk's own volatile cache, torn sector writes. The key-value store over it stays at `Process`. `fs` itself
-keeps its meaning. The id is not offered off Unix.
+host power loss, the disk's own volatile cache, torn sector writes. The key-value store over it is listed at `Machine` too:
+`put` survived 3 of 3 cuts as a key-value operation (backend `opendal-fs-sync-kv`), while `delete` and `put_if_absent` rest on the blob
+`delete` and `create_exclusive` rows beneath it. `fs` itself keeps its meaning. The id is not offered off Unix.
 
 ## Server backends: bound every call
 
