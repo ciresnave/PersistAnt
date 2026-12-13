@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.1 — `KvOnRelational` creates its MySQL and MariaDB table through UniSQL
+
+`persistant_kv` on MySQL and MariaDB is now UniSQL's translation of one PostgreSQL `CREATE TABLE` with a
+bounded `bytea` key, instead of a hand-written statement. The columns are unchanged (compared on each server
+through `information_schema`); existing tables are left alone. SQLite stays hand-written, because UniSQL writes a
+`STRICT` table there. ROADMAP row 59.
+
 ## 0.29.0 — **BREAKING**: minimum Rust 1.95; `unisql` 0.36 and OpenDAL 0.60
 
 Dependencies moved to their latest versions: `unisql` 0.29.1 to 0.36.2, `opendal` 0.59 to 0.60.0 (which needs
