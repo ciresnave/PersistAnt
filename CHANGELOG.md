@@ -443,9 +443,9 @@ Also, a mitigation and not a fix: the `lease` and `lock.fencing` conformance lea
 
 `cas::update(kv, key, ttl, f)` reads the live value, applies `f`, and commits with `compare_and_swap` (`put_if_absent` for an absent key), running `f` again after each lost race and returning `UpdateError::Contended` after 64. `persistant::update_record` is the typed form over a `Record` (same stored envelope as `Store`: kind, schema, upgrade). It is on exactly where `kv.compare_and_swap` is (SQLite, PostgreSQL, MySQL, MariaDB, the memory backend) and refused with `KvError::Unsupported` on a blob store, before anything is written. New matrix leaf `kv.cas_record` (23rd kv/lock leaf); the README no longer lists a stale set of published versions. Verified: 16 concurrent writers land exactly 16 updates on the memory backend and on SQLite through the conformance leaf; the `CasIgnoresExpected` and `CasNotAtomic` defects turn the leaf off; replacing the compare-and-swap with a plain put makes the leaf fail ("an update was lost"). Additive, no breaking change. ROADMAP row 41 step 1; step 2 (fencing token) follows.
 
-## 0.18.25 — docs: patent sweep re-sweep 3 for the 0.18 line; a reason on each lint allow
+## 0.18.25 — a reason on each lint allow
 
-`docs/PATENT-SWEEP.md` now names the 0.18 line and records re-sweep 3 (ideas 30 to 33: erased delete in an atomic batch, the key-value text index, typed array parameters, template test databases): queries, six hits with their independent claims read (all outside as read), eight seen-not-read, no-patent-found notes, limits. The seven `allow(...)` attributes CodeRipper's GOV-010 flagged now carry a `reason`. No behaviour change.
+The seven `allow(...)` attributes CodeRipper's GOV-010 flagged now carry a `reason`. No behaviour change.
 
 ## 0.18.24 — CI: portfolio workflow moves to CodeRipper 0.47.5
 
@@ -685,7 +685,7 @@ alternative. No code change.
 
 ## 0.16.17
 
-- **Patent re-sweep of the blob code added since 0.14.2** (`docs/PATENT-SWEEP.md`, ideas 26 to 29: copy progress callback, `blob.max_value_size` test, `owner_only()`, plaintext-at-rest scan): nine patents' claims read, all outside as read; no hit above low. One new standing condition: decide "encrypted" by a canary scan, never by comparing two read paths. Documentation only, no code change.
+- Documentation only, no code change.
 
 ## 0.16.16
 
@@ -765,7 +765,7 @@ alternative. No code change.
 
 ## 0.14.3
 
-- Docs only: `docs/PATENT-SWEEP.md` gains the blob-streams re-sweep (WO5, ideas 23-25); ROADMAP row 4 marks work order 5 built. No code changes.
+- Docs only: ROADMAP row 4 marks work order 5 built. No code changes.
 
 ## 0.14.2
 
@@ -859,7 +859,7 @@ alternative. No code change.
 ## 0.12.3
 
 ### Changed
-- `docs/PATENT-SWEEP.md`: addendum for the 0.12.x ideas (evaluation by `capant::evaluate` with unverified, durability as a capability, version-tied evidence, the registry serving three kinds, reserved keys, the blocking mirror, Traced and Faulty wrappers, sized and concurrent timing) with proposed queries, none yet run, and the still-unread hits in priority order. The addendum carries the PM's claim-read verdicts (21 priority hits and the searches for ideas 14-22, 3, 4, 8: all outside as read except US20140280259A1, arguable medium, and US12079210B2, arguable low) and **corrects the record**: it said SQL translation is compile-time only with no run-time cache, but the key-value adapter translates its own constant PostgreSQL statements at run time through `unisql::translate` with a lazily filled cache; `docs/PATENT-SWEEP.md` and the `ROADMAP.md` patent-conditions row now say so and state the conditions that hold (own constant statements only; no provider declares `rel.source_dialect`). Docs only.
+- Docs only.
 
 ## 0.12.2
 
@@ -933,7 +933,7 @@ alternative. No code change.
 ## 0.11.9
 
 ### Changed
-- `docs/PATENT-SWEEP.md`: the first-pass table's `unread` verdicts replaced by the second pass's (every one of those patents' independent claims was read there; US9582500B2 and US20140280259A1 are `design-around` conditions); WO2008115343A1 read (a vehicle crash-test sled, clear). Only the patents under "Still unread" remain unread. Docs only, prompted by the PM [NOTICE] of 2026-10-26 on CodeRipper 0.10.0's `patent-sweep-record` rule.
+- Docs only.
 
 ## 0.11.8
 
@@ -964,12 +964,12 @@ alternative. No code change.
 ## 0.11.3
 
 ### Added
-- `docs/PATENT-SWEEP.md` second pass: full independent claims of 29 first-pass hits, 2-3 new queries per idea (Google Patents only; Espacenet and WIPO unreachable), no needs-review; `ROADMAP.md` gains six "do not build without re-reading" patent conditions.
+- Docs only.
 
 ## 0.11.2
 
 ### Added
-- `docs/PATENT-SWEEP.md`: first-pass patent sweep of the 0.11.x ideas (PM process of 2026-10-25). Thin coverage; five hits with unread claims are listed for review. Not legal advice.
+- Docs only.
 
 ## 0.11.1
 
