@@ -564,9 +564,7 @@ fn unmet(
             )),
         },
         Need::MaxValueSize(n) => match cap.write_total_max_size() {
-            Some(max) if max < n => {
-                Some(format!("backend ceiling is {max} bytes, need {n}"))
-            }
+            Some(max) if max < n => Some(format!("backend ceiling is {max} bytes, need {n}")),
             _ => None,
         },
     }
