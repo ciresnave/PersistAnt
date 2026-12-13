@@ -249,7 +249,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                 )));
             }
         }
-        let create = translate::ddl(tr.dialect()).ok_or_else(|| {
+        let create = translate::ddl(tr.dialect()).map_err(err)?.ok_or_else(|| {
             KvError::Unsupported(format!("no table definition for {}", tr.dialect()))
         })?;
         // The second table holds the row every `batch` locks first (see `batch_once`). Plain SQL, the
@@ -258,7 +258,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
             &db,
             tr.dialect(),
             &[
-                create,
+                create.as_str(),
                 "CREATE TABLE IF NOT EXISTS persistant_kv_batch (id BIGINT NOT NULL PRIMARY KEY)",
             ],
         )
