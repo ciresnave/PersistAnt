@@ -31,7 +31,7 @@ Each `Spec` gains the other layers' backend names:
 | `postgres` | `kv-on-relational:postgres` | none | `postgres` |
 | `mysql`, `mariadb` | `kv-on-relational:*` | none | `mysql`, `mariadb` |
 
-A need for `blob.stat` on `sqlite` finds no surface that has it: `Unmet`, naming `blob.stat` on `sqlite` ("no row" is off). **No closest match** is kept; nothing is emulated to make a SQL database look like a blob store (that is also a patent condition, `PATENT-SWEEP.md`: no emulation of an unsupported operation from stored per-backend metadata).
+A need for `blob.stat` on `sqlite` finds no surface that has it: `Unmet`, naming `blob.stat` on `sqlite` ("no row" is off). **No closest match** is kept; nothing is emulated to make a SQL database look like a blob store.
 
 The primary surface stays the kv one, because `rank` matches speed rows on the primary. A need list with no `kv.*` id would then rank on kv speed rows it did not ask for; fix: the primary is the first surface whose kind the needs name (kv, then blob, then rel). Ranking across kinds is not offered: a need list naming two kinds is ranked on the first kind's workloads only, and `Listing::why` says so.
 

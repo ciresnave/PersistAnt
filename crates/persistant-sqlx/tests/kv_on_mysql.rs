@@ -363,3 +363,53 @@ async fn kv_operations_join_the_callers_transaction() {
     let row = persistant_kv::tx_conformance::certify(&kv, &Config::new(), &Config::new()).await;
     assert!(row.enabled, "{:?} {}", row.reason, row.note);
 }
+
+/// The table `KvOnRelational` creates through UniSQL has the columns of the statement it used to be
+/// written as, as this server reports them. The one-byte-shorter key shows the comparison can fail.
+#[tokio::test]
+async fn translated_table_has_the_hand_written_columns() {
+    let Some(db) = backend().await else { return };
+    let _serial = SERVER.lock().await;
+    let hand = |name: &str, key: u32| {
+        format!(
+            "CREATE TABLE {name} (k VARBINARY({key}) NOT NULL PRIMARY KEY, v LONGBLOB NOT NULL, \
+             expires_ms BIGINT) ENGINE=InnoDB"
+        )
+    };
+    for t in ["persistant_kv", "persistant_t_hand", "persistant_t_short"] {
+        db.execute(&format!("DROP TABLE IF EXISTS {t}"), &[])
+            .await
+            .unwrap();
+    }
+    db.execute(&hand("persistant_t_hand", 1024), &[])
+        .await
+        .unwrap();
+    db.execute(&hand("persistant_t_short", 1023), &[])
+        .await
+        .unwrap();
+    KvOnRelational::open(backend().await.unwrap())
+        .await
+        .unwrap();
+
+    let mut shapes = Vec::new();
+    for t in ["persistant_kv", "persistant_t_hand", "persistant_t_short"] {
+        let rows = db
+            .query(
+                "SELECT CAST(c.column_name AS CHAR), CAST(c.column_type AS CHAR), \
+                 CAST(c.is_nullable AS CHAR), CAST(c.column_key AS CHAR), CAST(t.engine AS CHAR) \
+                 FROM information_schema.columns c JOIN information_schema.tables t \
+                 ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
+                 WHERE c.table_schema = DATABASE() AND c.table_name = ? ORDER BY c.ordinal_position",
+                &[Value::Text(t.into())],
+            )
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 3, "{t}");
+        shapes.push(rows.into_iter().map(|r| r.values).collect::<Vec<_>>());
+    }
+    assert_eq!(shapes[0], shapes[1]);
+    assert_ne!(shapes[0], shapes[2]);
+    for t in ["persistant_t_hand", "persistant_t_short"] {
+        db.execute(&format!("DROP TABLE {t}"), &[]).await.unwrap();
+    }
+}

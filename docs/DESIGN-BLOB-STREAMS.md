@@ -104,7 +104,6 @@ Read from `opendal-service-fs` 0.59.5 and pinned by `crates/persistant-opendal/t
 2. `opendal-fs`: `read_range`, `write_stream`, `.atomic` with the scratch directory; confirm OpenDAL's writer semantics first and record what was found.
 3. Crash tests (4a and 4b, with the in-place control), the cross-process staging test (3.8), bounded-memory test (6); matrix rows; `docs/DESIGN-KINDS.md` section 3 table gains the three ids.
 4. Registry (`AnyBlob`, each operation through `check(key)`; reserved-key test) and blocking mirror; `docs/REGISTRY-FOR-STORE-USERS.md`; an example `examples/registry_blob_stream.rs` run by CI.
-5. Patent re-sweep for the new family (see section 7) before the publish.
 
 ## 5. Caveats stated now
 
@@ -128,11 +127,7 @@ Read from `opendal-service-fs` 0.59.5 and pinned by `crates/persistant-opendal/t
 
 **Work order 1 may start once this note merges.**
 
-## 7. Patent note
-
-A new capability family, so `docs/PATENT-SWEEP.md` asks for a re-sweep before it ships. Ideas to sweep (queries not yet run): ranged read of a stored value through a uniform storage trait; staged streamed write invisible until a finish call, with abort-on-drop and staging cleanup at next open; a streamed-write contract tested with a killed writer and a known-bad control. Standing conditions in `ROADMAP.md` are untouched.
-
-## 8. Decisions (PM [FIX] 2026-10-29)
+## 7. Decisions (PM [FIX] 2026-10-29)
 
 1. **mmap: declined by default.** The PM asks the mlmf lane section 6 first. `blob.local_path` on `fs` is offered only if mlmf answers that mmap is required, and then as its own work order.
 2. **Both write methods stay:** `write_stream` and `write_stream_atomic` (so `s3` can qualify).

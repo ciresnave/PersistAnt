@@ -7,25 +7,39 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use unisql::{Allowance, Options};
 
-/// The one table, per dialect. DDL is outside UniSQL's IR, so it is written here, once per dialect.
-pub(crate) fn ddl(d: &Dialect) -> Option<&'static str> {
-    match d {
-        Dialect::Postgres => Some(
-            "CREATE TABLE IF NOT EXISTS persistant_kv (\
-             k BYTEA PRIMARY KEY, v BYTEA NOT NULL, expires_ms BIGINT)",
-        ),
-        Dialect::Sqlite => Some(
-            "CREATE TABLE IF NOT EXISTS persistant_kv (\
-             k BLOB PRIMARY KEY, v BLOB NOT NULL, expires_ms INTEGER)",
-        ),
-        // A key is at most 1024 bytes on MySQL (an indexed `VARBINARY`; InnoDB allows 3072). The
-        // comparison is bytewise, the trap a text column or a `utf8mb4_0900_ai_ci` key would fall
-        // into. A longer key is rejected by the server (strict mode), not truncated.
-        Dialect::MySql | Dialect::MariaDb => Some(
-            "CREATE TABLE IF NOT EXISTS persistant_kv (             k VARBINARY(1024) NOT NULL PRIMARY KEY, v LONGBLOB NOT NULL, expires_ms BIGINT)              ENGINE=InnoDB",
-        ),
-        _ => None,
-    }
+/// The one table as MySQL and MariaDB get it, in PostgreSQL SQL for UniSQL's `CREATE TABLE` subset.
+/// The `CHECK` is how the subset spells a bounded key: it writes `VARBINARY(1024)` (InnoDB indexes at
+/// most 3072 bytes), compared bytewise. A longer key is rejected by the server (strict mode), not
+/// truncated.
+const MYSQL_DDL_SOURCE: &str = "CREATE TABLE IF NOT EXISTS persistant_kv (\
+     k BYTEA PRIMARY KEY CHECK (octet_length(k) <= 1024), v BYTEA NOT NULL, expires_ms BIGINT)";
+
+/// The one table, per dialect. MySQL and MariaDB are UniSQL's translation of `MYSQL_DDL_SOURCE`.
+/// SQLite stays hand-written: UniSQL writes a `STRICT` table, which would change what a new database
+/// accepts.
+pub(crate) fn ddl(d: &Dialect) -> Result<Option<String>, RelError> {
+    let target = match d {
+        Dialect::Postgres => {
+            return Ok(Some(
+                "CREATE TABLE IF NOT EXISTS persistant_kv (\
+                 k BYTEA PRIMARY KEY, v BYTEA NOT NULL, expires_ms BIGINT)"
+                    .to_string(),
+            ));
+        }
+        Dialect::Sqlite => {
+            return Ok(Some(
+                "CREATE TABLE IF NOT EXISTS persistant_kv (\
+                 k BLOB PRIMARY KEY, v BLOB NOT NULL, expires_ms INTEGER)"
+                    .to_string(),
+            ));
+        }
+        Dialect::MySql => "mysql",
+        Dialect::MariaDb => "mariadb",
+        _ => return Ok(None),
+    };
+    unisql::translate_str(MYSQL_DDL_SOURCE, "postgres", target, &Options::default())
+        .map(Some)
+        .map_err(|e| RelError::Unsupported(format!("unisql: {e}")))
 }
 
 /// The schema the translator is told about: keys and values are bytes, never text.
@@ -123,5 +137,19 @@ impl Translator {
             bound.push(v.clone());
         }
         Ok((out, bound))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mysql_and_mariadb_get_the_table_the_adapter_has_always_made() {
+        let want = "CREATE TABLE IF NOT EXISTS `persistant_kv` (`k` VARBINARY(1024) NOT NULL, \
+                    `v` LONGBLOB NOT NULL, `expires_ms` BIGINT, PRIMARY KEY (`k`)) ENGINE = InnoDB";
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            assert_eq!(ddl(&d).unwrap().as_deref(), Some(want), "{d}");
+        }
     }
 }
