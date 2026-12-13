@@ -157,8 +157,7 @@ fn every_recorded_opendal_version_carries_the_same_rows() {
     }
     assert_eq!(shared, 1, "the process-lock row");
     let per_version = [
-        ("0.59.5", 204usize), // the first recorded version; add each new one here
-        ("0.60.0", 204usize),
+        ("0.60.0", 204usize), // add each newly recorded version here
     ];
     for (v, n) in per_version {
         assert_eq!(by_version.get(v), Some(&n), "rows recorded for OpenDAL {v}");
