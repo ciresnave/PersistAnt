@@ -2,7 +2,7 @@
 name = "persistant-redis"
 version.workspace = true
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 description = "PersistAnt's key-value backend for Redis and Valkey."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ciresnave/PersistAnt"

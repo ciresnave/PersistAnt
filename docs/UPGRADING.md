@@ -40,6 +40,11 @@ precondition.
 
 ## Breaking releases
 
+### The `unisql` 0.36 and OpenDAL 0.60 release: minimum Rust 1.95
+
+Every crate requires Rust 1.95. If you pass your own `opendal` types to PersistAnt, move to `opendal` 0.60 too
+(its `Capability` fields became methods, among other changes).
+
 ### The release after 0.20.0: `unisql` 0.28.0
 
 If you use `persistant::relational::embed`: give matches on `Binding` arms for `EpochSeconds` and `JsonText`, and

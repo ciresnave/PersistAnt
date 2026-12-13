@@ -533,13 +533,13 @@ fn unmet(
         (!ok).then(|| format!("backend `{backend}` does not advertise {what}"))
     };
     match need {
-        Need::Read => lacks(cap.read, "read"),
-        Need::Write => lacks(cap.write, "write"),
-        Need::Delete => lacks(cap.delete, "delete"),
-        Need::Stat => lacks(cap.stat, "stat"),
-        Need::List => lacks(cap.list, "list"),
+        Need::Read => lacks(cap.read(), "read"),
+        Need::Write => lacks(cap.write(), "write"),
+        Need::Delete => lacks(cap.delete(), "delete"),
+        Need::Stat => lacks(cap.stat(), "stat"),
+        Need::List => lacks(cap.list(), "list"),
         Need::CreateIfAbsent => {
-            match lacks(cap.write_with_if_not_exists, "write_with_if_not_exists") {
+            match lacks(cap.write_with_if_not_exists(), "write_with_if_not_exists") {
                 Some(why) => Some(why),
                 // OpenDAL's fs atomic path tests for the key, then renames: two creators both pass.
                 None if backend == "fs" && atomic_dir_set => Some(
@@ -563,10 +563,8 @@ fn unmet(
                 "atomic replace is not vetted for backend `{other}`"
             )),
         },
-        Need::MaxValueSize(n) => match cap.write_total_max_size {
-            Some(max) if (max as u64) < n => {
-                Some(format!("backend ceiling is {max} bytes, need {n}"))
-            }
+        Need::MaxValueSize(n) => match cap.write_total_max_size() {
+            Some(max) if max < n => Some(format!("backend ceiling is {max} bytes, need {n}")),
             _ => None,
         },
     }
@@ -624,10 +622,7 @@ mod tests {
 
     #[test]
     fn max_value_size_is_refused_only_above_the_advertised_ceiling() {
-        let cap = opendal::Capability {
-            write_total_max_size: Some(1000),
-            ..Default::default()
-        };
+        let cap = opendal::Capability::new().with_write_total_max_size(Some(1000));
         assert!(unmet(Need::MaxValueSize(1000), &cap, "x", false).is_none());
         assert!(unmet(Need::MaxValueSize(1001), &cap, "x", false).is_some());
         let unlimited = opendal::Capability::default();

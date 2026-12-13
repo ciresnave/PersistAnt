@@ -44,7 +44,7 @@ pub use persistant_relational as relational;
 #[cfg(feature = "opendal-driver")]
 pub use persistant_opendal as opendal_driver;
 
-/// The PostgreSQL driver over sqlx (`persistant-sqlx`). Needs Rust 1.94.
+/// The PostgreSQL driver over sqlx (`persistant-sqlx`). Needs Rust 1.95.
 #[cfg(feature = "sqlx-driver")]
 pub use persistant_sqlx as sqlx_driver;
 

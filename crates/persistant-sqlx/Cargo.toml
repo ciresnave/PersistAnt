@@ -2,9 +2,9 @@
 name = "persistant-sqlx"
 version.workspace = true
 edition = "2024"
-# sqlx 0.9 needs 1.94; only this crate (and what depends on it) pays it. The workspace MSRV job
-# excludes it and a separate job checks it on its own floor.
-rust-version = "1.94"
+# sqlx 0.9 needs 1.94, below the workspace's 1.95 (OpenDAL 0.60). A separate MSRV job checks this
+# crate on its own floor.
+rust-version = "1.95"
 description = "PersistAnt's relational driver over sqlx: implements RelationalBackend for PostgreSQL, with typed error classification."
 license = "MIT OR Apache-2.0"
 exclude = [".coderipper.toml"]
