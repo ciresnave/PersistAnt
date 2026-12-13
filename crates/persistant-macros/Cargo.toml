@@ -2,7 +2,7 @@
 name = "persistant-macros"
 version.workspace = true
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 description = "PersistAnt's compile-time SQL macro: a thin wrapper over unisql-macro-core. Use it through the `persistant` crate (feature `sql-macros`), not directly."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ciresnave/PersistAnt"
@@ -19,9 +19,9 @@ sqlx-check = []
 [dependencies]
 proc-macro2 = "1"
 # Published version only (portfolio rule 2026-10-07: no path or git dependencies across repos).
-unisql-macro-core = "0.29.1"
+unisql-macro-core = "0.36.2"
 # `schema = "x.sql"`: DDL read by UniSQL; the schema type is UniSQL's.
-unisql = "0.29.1"
+unisql = "0.36.2"
 # The sqlx bridge reads `.sqlx/query-<sha256>.json` (docs/DESIGN-SQLX-BRIDGE.md).
 serde_json = "1"
 sha2 = "0.11"

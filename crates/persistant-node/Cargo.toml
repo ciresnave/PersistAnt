@@ -2,7 +2,7 @@
 name = "persistant-node"
 version.workspace = true
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 description = "Node.js binding for PersistAnt's key-value kind (ROADMAP row 15). Not published."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ciresnave/PersistAnt"

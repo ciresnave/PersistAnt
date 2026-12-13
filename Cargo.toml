@@ -20,7 +20,7 @@ persistant-tokio-postgres = { version = "0.28.11", path = "crates/persistant-tok
 name = "persistant"
 version.workspace = true
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 description = "A thin persistence layer over Apache OpenDAL for blobs and records by key: declared capabilities, atomic replace, typed records, and a blocking facade for synchronous callers."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ciresnave/PersistAnt"
@@ -45,7 +45,7 @@ name = "persistant"
 path = "src/lib.rs"
 
 [dependencies]
-opendal = { version = "0.59.4", default-features = false, features = ["services-fs"] }
+opendal = { version = "0.60.0", default-features = false, features = ["services-fs"] }
 futures-util = { version = "0.3.34", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
@@ -57,7 +57,7 @@ persistant-blob = { workspace = true, optional = true }
 persistant-kv = { workspace = true, optional = true }
 persistant-relational = { workspace = true, optional = true }
 persistant-opendal = { workspace = true, optional = true }
-# `sqlx-driver` needs a Rust 1.94 compiler (sqlx 0.9); the rest of this crate builds on 1.94 too (UniSQL, which `persistant-kv` translates through).
+# `sqlx-driver` needs a Rust 1.95 compiler, like the rest of this crate (sqlx 0.9 needs 1.94, OpenDAL 0.60 needs 1.95).
 persistant-sqlx = { workspace = true, optional = true }
 # The Redis and Valkey key-value backend: opt in with `registry-redis`.
 persistant-redis = { workspace = true, optional = true }
