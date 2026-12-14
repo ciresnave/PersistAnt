@@ -182,6 +182,9 @@ jobs:
       - name: cargo test --locked persistant registry, tokio-postgres id (real PostgreSQL)
         run: cargo test --locked -p persistant --features registry-tokio-postgres --test registry_tokio_postgres -- --nocapture
 
+      - name: cargo test --locked persistant registry password leak, tokio-postgres id (real PostgreSQL)
+        run: cargo test --locked -p persistant --features registry-tokio-postgres --test registry_password_leak
+
       # ROADMAP row 18: the consumer-CI check on a real PostgreSQL. It must pass for leaves PostgreSQL has,
       # and the known-bad control (a leaf id that does not exist) must exit 2, or the pass proves nothing.
       - name: consumer_ci example (real PostgreSQL)
