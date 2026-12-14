@@ -169,7 +169,13 @@ jobs:
             if [ -n "$num" ]; then gh issue close "$num" --comment "Run ${{ github.run_id }}: certify passed on all three operating systems and every row is recorded. — lane: persistant"; fi
             exit 0
           fi
-          body="Run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}: certify=$CERTIFY, $n new SQLite rows (out/new-rows.tsv) and $nd new OpenDAL rows (out/new-rows-opendal.tsv) in artifact fresh-lock-new-rows, no artifact downloaded for: ${missing:-none}. Append them to matrix/sqlx-sqlite.tsv and matrix/opendal.tsv on a branch, update the per-version counts in tests/checked_in_matrix_sqlite.rs and tests/checked_in_matrix_opendal.rs, add a changelog fragment, open a pull request. Until then a consumer on a fresh lockfile is refused at open_named. — lane: persistant"
+          # Only new rows say a consumer is refused. With none, a job failed or never ran (#307: no
+          # hosted macOS runner picked it up), and the run has to be read before saying anything more.
+          if [ "$n" -gt 0 ] || [ "$nd" -gt 0 ]; then
+            body="Run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}: certify=$CERTIFY, $n new SQLite rows (out/new-rows.tsv) and $nd new OpenDAL rows (out/new-rows-opendal.tsv) in artifact fresh-lock-new-rows, no artifact downloaded for: ${missing:-none}. Append them to matrix/sqlx-sqlite.tsv and matrix/opendal.tsv on a branch, update the per-version counts in tests/checked_in_matrix_sqlite.rs and tests/checked_in_matrix_opendal.rs, add a changelog fragment, open a pull request. Until then a consumer on a fresh lockfile is refused at open_named. — lane: persistant"
+          else
+            body="Run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}: certify=$CERTIFY, no new rows to record, no artifact downloaded for: ${missing:-none}. A job failed or did not run. Read the run before concluding anything about consumers; if no runner picked a job up, run the workflow again. — lane: persistant"
+          fi
           if [ -n "$num" ]; then gh issue comment "$num" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
           # An artifact that could not be downloaded is a failure of this job, not a quiet "no rows".
           [ -z "$missing" ] || { echo "::error::no artifact downloaded for: $missing"; exit 1; }
