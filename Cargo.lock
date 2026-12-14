@@ -1723,7 +1723,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistant"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "capant",
  "futures-util",
@@ -1746,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-blob"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "persistant-core",
  "tokio",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-c"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "persistant",
  "serde_json",
@@ -1765,7 +1765,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-core"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "capant",
  "windows-sys 0.101.0",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-kv"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "persistant-blob",
  "persistant-core",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-macros"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "proc-macro2",
  "serde_json",
@@ -1800,7 +1800,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-migrate"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "persistant-relational",
  "persistant-sqlx",
@@ -1813,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-node"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "futures-util",
  "napi",
@@ -1825,7 +1825,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-opendal"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "futures-util",
  "opendal",
@@ -1839,7 +1839,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-python"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "futures-util",
  "persistant",
@@ -1851,7 +1851,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-redis"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "persistant-core",
  "persistant-kv",
@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-relational"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "jiff",
  "persistant-core",
@@ -1877,7 +1877,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-sqlx"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "age",
  "bytes",
@@ -1899,7 +1899,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-tokio-postgres"
-version = "0.29.1"
+version = "0.29.2"
 dependencies = [
  "crc",
  "deadpool-postgres",
