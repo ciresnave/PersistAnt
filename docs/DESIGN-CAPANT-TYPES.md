@@ -35,4 +35,6 @@ Two decisions inside B and C that the owner has to make, because they change wha
 
 A, until a consumer asks for one type set. Nothing is blocked on it: CapAnt has no gap these steps need, and the cost grows with PersistAnt's matrix, not with CapAnt. If the owner wants one set later, do B first and decide the two questions above in that PR; C follows in a second PR, because the conformance suites then need CapAnt's types in the public API.
 
+CapAnt's lane answered the note (STATUS, 2026-12-15, CapAnt 0.1.22): option A, no change on its side, and it keeps `adapter.rs` and the `capant_view` test as they are. If B is ever taken, it expects `Reason` to stay `Copy` with `Other` refused at PersistAnt's read boundary, and no `-` in PersistAnt ids. That settles both decisions above in that direction; it is CapAnt's preference, not PersistAnt's owner's ruling.
+
 Not checked: that every one of the 111 lines is a call; which public items other crates in the portfolio name from `persistant::capability` (a consumer survey would be needed to price the break).
