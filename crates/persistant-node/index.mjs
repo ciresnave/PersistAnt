@@ -54,6 +54,62 @@ export async function openBlob(backend, { needs, durability, path, url, urlEnv }
   };
 }
 
+// A value is passed on only as a kind the library has (DESIGN-BINDINGS 6): nothing is stringified.
+function checked(values) {
+  if (!Array.isArray(values)) refuse("invalidArgument", "parameters are an array");
+  // `from` visits holes, which are refused as `undefined` is.
+  return Array.from(values, (v, i) => {
+    const ok =
+      v === null ||
+      typeof v === "boolean" ||
+      typeof v === "bigint" ||
+      typeof v === "number" ||
+      (typeof v === "string" && v.isWellFormed()) ||
+      Buffer.isBuffer(v);
+    if (!ok) refuse("invalidArgument", `parameter ${i + 1} is not null, boolean, bigint, number, a well-formed string or a Buffer`);
+    return v;
+  });
+}
+
+const statement = (run, target) => async (sql, values = []) => {
+  const params = checked(values);
+  return call(() => run(target, sql, params));
+};
+
+const wrap = (tx) => ({
+  execute: statement(native.txExecute, tx),
+  query: statement(native.txQuery, tx),
+  eraseOnCommit: () => call(() => native.txEraseOnCommit(tx)),
+  commit: () => call(() => native.txCommit(tx)),
+  rollback: () => call(() => native.txRollback(tx)),
+});
+
+export async function openRel(backend, { needs, durability, path, url, urlEnv }) {
+  const rel = await call(() => native.openRel(backend, needs, durability, path, url, urlEnv));
+  const begin = async (isolation) => wrap(await call(() => native.relBegin(rel, isolation)));
+  return {
+    dialect: native.relDialect(rel),
+    execute: statement(native.relExecute, rel),
+    executeErased: statement(native.relExecuteErased, rel),
+    query: statement(native.relQuery, rel),
+    begin,
+    /** Commits when `work` returns and rolls back when it throws. */
+    async transaction(isolation, work) {
+      const tx = await begin(isolation);
+      let result;
+      try {
+        result = await work(tx);
+      } catch (e) {
+        // The caller's error is the one to report, not a failure to roll back after it.
+        await tx.rollback().catch(() => {});
+        throw e;
+      }
+      await tx.commit();
+      return result;
+    },
+  };
+}
+
 /** JSON bytes to a value. An integer a number cannot hold exactly becomes a `bigint`. */
 export function parseJson(bytes) {
   return JSON.parse(Buffer.from(bytes).toString("utf8"), (_key, value, context) =>

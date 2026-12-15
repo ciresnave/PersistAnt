@@ -3,7 +3,7 @@ name = "persistant-node"
 version.workspace = true
 edition = "2024"
 rust-version = "1.95"
-description = "Node.js binding for PersistAnt's key-value kind (ROADMAP row 15). Not published."
+description = "Node.js binding for PersistAnt's key-value, blob and relational kinds (ROADMAP row 15). Not published."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ciresnave/PersistAnt"
 publish = false
@@ -15,10 +15,11 @@ doctest = false
 
 [dependencies]
 persistant = { path = "../..", features = ["registry", "registry-sqlite"] }
-napi = { version = "3.17.0", features = ["tokio_rt"] }
+napi = { version = "3.17.0", features = ["tokio_rt", "napi6"] }
 napi-derive = "3.8.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 serde_json = "1.0.151"
+tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [build-dependencies]
 napi-build = "2.7.0"

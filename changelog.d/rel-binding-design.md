@@ -1,3 +1,3 @@
-kind: relational binding design
+kind: relational kind in the Node.js binding
 ---
-`docs/DESIGN-BINDINGS.md` section 6: how values, rows, transactions and errors of the relational kind would cross to TypeScript, Python and C. Design only; nothing is built.
+`crates/persistant-node` (not published) gains `openRel`: `execute`, `executeErased`, `query` and transactions, with values crossing as the kind the library has and errors as one kind per `RelError` variant (`docs/DESIGN-BINDINGS.md` section 6). Tested on SQLite only; Python and C do not have it.

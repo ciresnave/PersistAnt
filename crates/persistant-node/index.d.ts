@@ -46,7 +46,41 @@ export interface Kv {
   delete(key: string): Promise<void>;
 }
 
+export type SqlValue = null | boolean | bigint | number | string | Buffer;
+export type Isolation = "readCommitted" | "repeatableRead" | "serializable";
+
+export interface Tx {
+  /** The number of rows affected. */
+  execute(sql: string, values?: SqlValue[]): Promise<bigint>;
+  /** Rows as arrays, in select order. */
+  query(sql: string, values?: SqlValue[]): Promise<SqlValue[][]>;
+  /** Call before the first statement. */
+  eraseOnCommit(): Promise<void>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+
+export interface Rel {
+  /** The dialect statements must be written in. */
+  dialect: string;
+  execute(sql: string, values?: SqlValue[]): Promise<bigint>;
+  executeErased(sql: string, values?: SqlValue[]): Promise<bigint>;
+  query(sql: string, values?: SqlValue[]): Promise<SqlValue[][]>;
+  begin(isolation: Isolation): Promise<Tx>;
+  /** Commits when `work` returns and rolls back when it throws. */
+  transaction<T>(isolation: Isolation, work: (tx: Tx) => Promise<T>): Promise<T>;
+}
+
 export type ErrorKind =
+  | "uniqueViolation"
+  | "foreignKeyViolation"
+  | "checkViolation"
+  | "notNullViolation"
+  | "serialization"
+  | "deadlock"
+  | "unavailable"
+  | "database"
+  | "transactionDone"
   | "unmet"
   | "kindMismatch"
   | "schemaUnsupported"
@@ -70,6 +104,14 @@ export class PersistAntError extends Error {
   got?: string;
   found?: string;
   afterMs?: number;
+  constraint?: string;
+  server?: {
+    sqlstate: string;
+    message: string;
+    table: string | null;
+    column: string | null;
+    detail: string | null;
+  };
   providers?: {
     provider: string;
     missing: { id: string; state: "off" | "unverified" }[];
@@ -80,6 +122,8 @@ export class PersistAntError extends Error {
 export function openKv(backend: string, options: OpenKvOptions): Promise<Kv>;
 /** `needs` must name at least one `blob.*` capability. */
 export function openBlob(backend: string, options: OpenOptions): Promise<Blob>;
+/** `needs` must name at least one `rel.*` capability. */
+export function openRel(backend: string, options: OpenOptions): Promise<Rel>;
 export function parseJson(bytes: Uint8Array): unknown;
 export function stringifyJson(value: unknown): Buffer;
 /** A checked-in schema file, parsed (`persistant::record_schema` writes it). */
