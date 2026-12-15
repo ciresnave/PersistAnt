@@ -7,7 +7,7 @@
 mod rel;
 
 use futures_util::FutureExt;
-use persistant::blob::{BlobBackend, BlobError, Entry};
+use persistant::blob::{BlobBackend, BlobError, BlobSink, Entry};
 use persistant::capability::choose::Durability;
 use persistant::capability::provider::{DurabilityShortfall, ProviderNeeds, Unmet};
 use persistant::capability::{CapabilityId, Lookup};
@@ -20,7 +20,7 @@ use pyo3::types::PyBytes;
 use serde_json::{Value, json};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tokio::runtime::Runtime;
 
@@ -217,6 +217,106 @@ impl Blob {
     }
 }
 
+enum WriterState {
+    Open(Box<dyn BlobSink>),
+    /// A call is running on the sink; a second one is refused, not queued.
+    Busy,
+    Done,
+}
+
+/// A streamed write in progress. Only `finish` publishes; `abort`, an exception leaving the `with`
+/// block, or dropping the writer leave the key as it was.
+#[pyclass(frozen)]
+struct BlobWriter {
+    state: Mutex<WriterState>,
+}
+
+impl BlobWriter {
+    /// Takes the sink out for one call, leaving `Busy`.
+    fn take(&self) -> PyResult<Box<dyn BlobSink>> {
+        let mut state = self.state.lock().expect("writer state");
+        match std::mem::replace(&mut *state, WriterState::Busy) {
+            WriterState::Open(sink) => Ok(sink),
+            WriterState::Busy => Err(invalid("another call on this writer is still running")),
+            WriterState::Done => {
+                *state = WriterState::Done;
+                Err(invalid("this writer is already finished or aborted"))
+            }
+        }
+    }
+
+    fn put_back(&self, sink: Box<dyn BlobSink>) {
+        *self.state.lock().expect("writer state") = WriterState::Open(sink);
+    }
+
+    fn done(&self) {
+        *self.state.lock().expect("writer state") = WriterState::Done;
+    }
+
+    fn is_done(&self) -> bool {
+        matches!(*self.state.lock().expect("writer state"), WriterState::Done)
+    }
+}
+
+#[pymethods]
+impl BlobWriter {
+    fn write(&self, py: Python<'_>, chunk: Vec<u8>) -> PyResult<()> {
+        let mut sink = self.take()?;
+        let (sink, result) = block(py, async move {
+            let r = sink.write(&chunk).await;
+            Ok((sink, r))
+        })
+        .inspect_err(|_| self.done())?; // a panic loses the sink: the writer is finished
+        match result {
+            Ok(()) => {
+                self.put_back(sink);
+                Ok(())
+            }
+            Err(e) => {
+                // The sink is kept: a failed chunk is the caller's to retry or to abort.
+                self.put_back(sink);
+                Err(blob_error(e))
+            }
+        }
+    }
+
+    fn finish(&self, py: Python<'_>) -> PyResult<()> {
+        let sink = self.take()?;
+        self.done();
+        block(py, async { sink.finish().await.map_err(blob_error) })
+    }
+
+    fn abort(&self, py: Python<'_>) -> PyResult<()> {
+        let sink = self.take()?;
+        self.done();
+        block(py, async { sink.abort().await.map_err(blob_error) })
+    }
+
+    fn __enter__(slf: Py<Self>) -> Py<Self> {
+        slf
+    }
+
+    /// Leaving normally finishes; leaving by an exception aborts, and the exception goes on.
+    #[pyo3(signature = (exc_type = None, _exc = None, _tb = None))]
+    fn __exit__(
+        &self,
+        py: Python<'_>,
+        exc_type: Option<Bound<'_, PyAny>>,
+        _exc: Option<Bound<'_, PyAny>>,
+        _tb: Option<Bound<'_, PyAny>>,
+    ) -> PyResult<bool> {
+        if self.is_done() {
+            return Ok(false);
+        }
+        if exc_type.is_none() {
+            self.finish(py)?;
+        } else {
+            self.abort(py)?;
+        }
+        Ok(false)
+    }
+}
+
 fn entry(e: &Entry) -> Value {
     json!({"key": e.key, "len": e.len, "tag": e.tag})
 }
@@ -242,6 +342,23 @@ impl Blob {
             store.read_range(key, offset, len).await.map_err(blob_error)
         })?;
         Ok(value.map(|v| PyBytes::new(py, &v)))
+    }
+
+    /// Begin a streamed write of `key` (`blob.write_stream`; `atomic` asks for `blob.write_stream.atomic`).
+    #[pyo3(signature = (key, atomic = false))]
+    fn write_stream(&self, py: Python<'_>, key: &str, atomic: bool) -> PyResult<BlobWriter> {
+        let store = self.store()?;
+        let sink = block(py, async {
+            if atomic {
+                store.write_stream_atomic(key).await
+            } else {
+                store.write_stream(key).await
+            }
+            .map_err(blob_error)
+        })?;
+        Ok(BlobWriter {
+            state: Mutex::new(WriterState::Open(sink)),
+        })
     }
 
     fn write(&self, py: Python<'_>, key: &str, value: Vec<u8>) -> PyResult<()> {
@@ -328,6 +445,7 @@ fn _persistant(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NativeError", m.py().get_type::<NativeError>())?;
     m.add_class::<Kv>()?;
     m.add_class::<Blob>()?;
+    m.add_class::<BlobWriter>()?;
     m.add_class::<rel::Rel>()?;
     m.add_class::<rel::Tx>()?;
     m.add_function(wrap_pyfunction!(rel::open_rel, m)?)?;

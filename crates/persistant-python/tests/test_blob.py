@@ -15,6 +15,8 @@ NEEDS = [
     "blob.replace_atomic",
     "blob.append",
     "blob.read_range",
+    "blob.write_stream",
+    "blob.write_stream.atomic",
 ]
 
 
@@ -48,6 +50,45 @@ class BlobTest(unittest.TestCase):
         self.assertIsNone(self.blob.read_range("absent", 0, 5))
         with self.assertRaises(OverflowError):  # a negative offset is refused, not wrapped
             self.blob.read_range("r", -1, 2)
+
+    def test_a_streamed_write_publishes_only_when_finished(self):
+        self.blob.write("s", b"old")
+        with self.blob.write_stream("s") as w:
+            w.write(b"new ")
+            w.write(b"value")
+            self.assertEqual(self.blob.read("s"), b"old")  # nothing visible before the finish
+        self.assertEqual(self.blob.read("s"), b"new value")
+        with self.blob.write_stream("fresh", atomic=True) as w:
+            w.write(b"")
+            w.write(b"x")
+        self.assertEqual(self.blob.read("fresh"), b"x")
+
+    def test_an_exception_or_a_drop_publishes_nothing(self):
+        self.blob.write("s", b"old")
+        with self.assertRaises(RuntimeError):
+            with self.blob.write_stream("s") as w:
+                w.write(b"half")
+                raise RuntimeError("boom")
+        self.assertEqual(self.blob.read("s"), b"old")
+        w = self.blob.write_stream("s")
+        w.write(b"half")
+        w.abort()
+        self.assertEqual(self.blob.read("s"), b"old")
+        w = self.blob.write_stream("s")
+        w.write(b"half")
+        del w  # dropped: abandoned
+        self.assertEqual(self.blob.read("s"), b"old")
+        self.assertEqual([e["key"] for e in self.blob.list("")["entries"]], ["s"])  # no staging file listed
+        self.assertIsNone(self.blob.read("never"))
+
+    def test_a_finished_writer_refuses_more(self):
+        w = self.blob.write_stream("s")
+        w.write(b"a")
+        w.finish()
+        self.refused("invalidArgument", lambda: w.write(b"b"))
+        self.refused("invalidArgument", w.finish)
+        self.refused("invalidArgument", w.abort)
+        self.assertEqual(self.blob.read("s"), b"a")
 
     def test_an_exclusive_create_happens_once(self):
         self.assertIs(self.blob.create_exclusive("k", b"first"), True)
