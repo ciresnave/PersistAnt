@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.4 — relational bindings in Python and C, and on MySQL and MariaDB
+
+`crates/persistant-python` (not published) gains `open_rel`: `execute`, `execute_erased`, `query` and transactions (`begin`, and `transaction`, which commits when the block ends and rolls back when it raises). `crates/persistant-node` now opens `mysql` and `mariadb` as well. The C ABI (`crates/persistant-c`, not published) gains `persistant_rel_*`, `persistant_tx_*` and `persistant_rows_*`, with tagged values, result handles and a status per kind of `RelError`. CI runs the three bindings' relational tests against PostgreSQL, MySQL and MariaDB. `docs/DESIGN-BINDINGS.md` section 6 is corrected on two points the tests found: a `TINYINT(1)` holding 0 or 1 reads as a boolean on MySQL and MariaDB, and their driver reports an error's kind without server fields.
+
 ## 0.29.3 — relational kind in the Node.js binding
 
 `crates/persistant-node` (not published) gains `openRel`: `execute`, `executeErased`, `query` and transactions, with values crossing as the kind the library has and errors as one kind per `RelError` variant (`docs/DESIGN-BINDINGS.md` section 6). Built for SQLite and PostgreSQL; MySQL, MariaDB, Python and C do not have it.
