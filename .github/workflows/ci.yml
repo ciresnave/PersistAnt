@@ -234,6 +234,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: diff -u matrix/tokio-postgres.tsv generated/tokio-postgres.tsv
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Node.js binding, relational kind (real PostgreSQL)
+        working-directory: crates/persistant-node
+        run: node build.mjs && node --test test/rel_postgres.test.mjs
+
   sqlite:
     name: SQLite (bundled library, no server)
     runs-on: ubuntu-latest
