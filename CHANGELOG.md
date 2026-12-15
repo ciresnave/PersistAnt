@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.5 — the MySQL and MariaDB driver keeps the server's SQLSTATE and message
+
+`persistant-sqlx` (feature `mysql`): `UniqueViolation`, `ForeignKeyViolation`, `CheckViolation` and `NotNullViolation` now carry a `ServerError` with `sqlstate` and `message` (`RelError::server_error()`, and `server` in the bindings). MySQL reports no table, column or detail, and the driver reports no constraint name. The message can quote row values. An error the driver does not classify is still `Backend`. Tested on MySQL 8.4 and MariaDB 11.4 (`tests/server_error_mysql.rs`).
+
 ## 0.29.4 — relational bindings in Python and C, and on MySQL and MariaDB
 
 `crates/persistant-python` (not published) gains `open_rel`: `execute`, `execute_erased`, `query` and transactions (`begin`, and `transaction`, which commits when the block ends and rolls back when it raises). `crates/persistant-node` now opens `mysql` and `mariadb` as well. The C ABI (`crates/persistant-c`, not published) gains `persistant_rel_*`, `persistant_tx_*` and `persistant_rows_*`, with tagged values, result handles and a status per kind of `RelError`. CI runs the three bindings' relational tests against PostgreSQL, MySQL and MariaDB. `docs/DESIGN-BINDINGS.md` section 6 is corrected on two points the tests found: a `TINYINT(1)` holding 0 or 1 reads as a boolean on MySQL and MariaDB, and their driver reports an error's kind without server fields.

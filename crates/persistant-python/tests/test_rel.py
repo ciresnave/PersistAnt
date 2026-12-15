@@ -195,8 +195,10 @@ class MysqlTest(ServerTests, Refusals):
     def marks(self, n):
         return ", ".join("?" * n)
 
-    def test_a_server_error_crosses_as_its_kind(self):
-        self.duplicate()
-        # This driver reports the kind only, and an error it does not classify is `backend`.
+    def test_a_server_error_carries_what_the_server_said(self):
+        e = self.duplicate()
+        self.assertEqual(e.server["sqlstate"], "23000")
+        self.assertIn("Duplicate entry", e.server["message"])
+        # An error the driver does not classify is `backend`.
         e = self.refused("backend", lambda: self.rel.query("SELECT id FROM py_no_such_table"))
         self.assertIn("py_no_such_table", str(e))

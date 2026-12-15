@@ -21,7 +21,9 @@ use sqlx::{AssertSqlSafe, MySql, Row as SqlxRow, TypeInfo, ValueRef};
 use std::str::FromStr;
 
 /// Classify an sqlx error by MySQL's error number
-/// (<https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html>).
+/// (<https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html>). The constraint
+/// categories carry the server's SQLSTATE and message; MySQL reports no table, column or detail.
+/// SQLSTATE is coarser than the number (`23000` for several of them, `HY000` for some).
 fn classify(e: sqlx::Error) -> RelError {
     match &e {
         sqlx::Error::Database(db) => {
@@ -29,15 +31,18 @@ fn classify(e: sqlx::Error) -> RelError {
                 .try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
                 .map(|m| m.number());
             let constraint = db.constraint().map(str::to_string);
+            let server = db
+                .code()
+                .map(|code| persistant_relational::ServerError::new(code.as_ref(), db.message()));
             match number {
                 // ER_DUP_ENTRY, ER_DUP_ENTRY_WITH_KEY_NAME
-                Some(1062) | Some(1586) => RelError::unique_violation(constraint, None),
+                Some(1062) | Some(1586) => RelError::unique_violation(constraint, server),
                 // ER_NO_REFERENCED_ROW_2, ER_ROW_IS_REFERENCED_2
-                Some(1452) | Some(1451) => RelError::foreign_key_violation(constraint, None),
+                Some(1452) | Some(1451) => RelError::foreign_key_violation(constraint, server),
                 // ER_CHECK_CONSTRAINT_VIOLATED (MySQL), ER_CONSTRAINT_FAILED (MariaDB)
-                Some(3819) | Some(4025) => RelError::check_violation(constraint, None),
+                Some(3819) | Some(4025) => RelError::check_violation(constraint, server),
                 // ER_BAD_NULL_ERROR, ER_NO_DEFAULT_FOR_FIELD
-                Some(1048) | Some(1364) => RelError::not_null_violation(constraint, None),
+                Some(1048) | Some(1364) => RelError::not_null_violation(constraint, server),
                 // ER_LOCK_DEADLOCK
                 Some(1213) => RelError::Deadlock,
                 // ER_LOCK_WAIT_TIMEOUT
