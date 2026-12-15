@@ -174,7 +174,7 @@ Rules that hold in all three:
 1. **A write that was neither finished nor aborted publishes nothing.** The test: write chunks, drop the handle (C: `..._free`; Python: an exception in the `with`; Node: `abort` or no call and a closed store), then read the key and require its old value. The known-bad control is a binding whose drop finishes: it must fail that test.
 2. **Chunk order and size are the caller's.** A chunk may be empty. A very large chunk is the caller's memory, not the library's; the bounded-memory test of the Rust side (`0.13.5`) is not repeated per language.
 3. **One writer per handle, calls in order.** A second concurrent `write` on the same writer is refused with `invalidArgument`, not queued.
-4. **Capability.** `needs` must name `blob.write_stream` (and `blob.write_stream_atomic` for `atomic`); a backend without it refuses the open, as for `blob.read_range`.
+4. **Capability.** `needs` must name `blob.write_stream` (and `blob.write_stream.atomic` for `atomic`); a backend without it refuses the open, as for `blob.read_range`.
 
 Cost: C about 150 lines plus a `tests/` program; Python and Node about 60 each. `read_range_if` is a one-line addition in each (it takes the `tag` a `stat` returned) and is not a design question; it waits only for a consumer.
 
