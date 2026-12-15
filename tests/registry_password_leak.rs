@@ -5,8 +5,14 @@
 //! string, through every way an endpoint can hold the URL (`Url`, `Secret` literal, `url_env`).
 //! Row 24 of `ROADMAP.md`; the same method as `crates/persistant-sqlx/tests/connect_error_leak.rs`.
 //!
-//! Not covered here: a real server given the wrong password (needs the CI servers).
-#![cfg(any(feature = "registry-postgres", feature = "registry-mysql"))]
+//! The wrong-password tests reach a real server: they need `PERSISTANT_TEST_DATABASE_URL`
+//! (PostgreSQL) or `PERSISTANT_TEST_MYSQL_URL` (MySQL or MariaDB), and without it print a note and
+//! pass unless `PERSISTANT_REQUIRE_DATABASE` / `PERSISTANT_REQUIRE_MYSQL` is `1`.
+#![cfg(any(
+    feature = "registry-postgres",
+    feature = "registry-mysql",
+    feature = "registry-tokio-postgres"
+))]
 #![allow(
     deprecated,
     reason = "`Endpoint::Url` is deprecated (0.17.0); this test still covers it"
@@ -65,6 +71,99 @@ async fn assert_open_is_clean(id: &str, url: &str, var: &str) {
             }
         }
     }
+}
+
+/// `url` with `password` in place of its own.
+fn with_password(url: &str, password: &str) -> String {
+    let (scheme, rest) = url.split_once("://").expect("a URL");
+    let (user_info, host) = rest.rsplit_once('@').expect("a URL with a user");
+    let user = user_info.split_once(':').map_or(user_info, |(u, _)| u);
+    format!("{scheme}://{user}:{password}@{host}")
+}
+
+/// Open `id` on the real server of `var` with a canary for the password. The server must be the one
+/// that refuses (`refusal` is in its message, so a server that trusts everyone, or none at all, is
+/// not a pass), and the canary must be nowhere in the error.
+async fn assert_wrong_password_is_clean(id: &str, var: &str, require: &str, refusal: &str) {
+    let Ok(url) = std::env::var(var) else {
+        assert!(
+            std::env::var(require).as_deref() != Ok("1"),
+            "{require}=1 but {var} is not set"
+        );
+        eprintln!("skipped: {var} is not set");
+        return;
+    };
+    // Positive control: with its own password the same URL opens.
+    registry::open_named(id, &Endpoint::url_env(var), &needs())
+        .await
+        .unwrap_or_else(|e| panic!("{id}: the right password must open: {e}"));
+    let bad = with_password(&url, CANARY);
+    let name = format!("PERSISTANT_LEAK_{id}_WRONG");
+    for (route, ep) in endpoints(&bad, &name) {
+        let e = match registry::open_named(id, &ep, &needs()).await {
+            Ok(_) => panic!("{id} via {route}: opened with a wrong password"),
+            Err(e) => e,
+        };
+        let text = everything(&e);
+        eprintln!("{id} via {route}: {e}");
+        assert!(
+            text.to_lowercase().contains(refusal),
+            "{id} via {route}: not the server's refusal: {e}"
+        );
+        assert!(
+            !text.contains(CANARY),
+            "{id} via {route}: the password leaked: {text}"
+        );
+    }
+}
+
+#[test]
+fn with_password_replaces_only_the_password() {
+    assert_eq!(
+        with_password("postgres://u:old@h:5432/db?sslmode=disable", "new"),
+        "postgres://u:new@h:5432/db?sslmode=disable"
+    );
+    assert_eq!(with_password("mysql://u@h/db", "new"), "mysql://u:new@h/db");
+}
+
+#[cfg(feature = "registry-postgres")]
+#[tokio::test]
+async fn postgres_wrong_password_does_not_show() {
+    assert_wrong_password_is_clean(
+        "postgres",
+        "PERSISTANT_TEST_DATABASE_URL",
+        "PERSISTANT_REQUIRE_DATABASE",
+        "password authentication failed",
+    )
+    .await;
+}
+
+#[cfg(feature = "registry-tokio-postgres")]
+#[tokio::test]
+async fn tokio_postgres_wrong_password_does_not_show() {
+    assert_wrong_password_is_clean(
+        "tokio-postgres",
+        "PERSISTANT_TEST_DATABASE_URL",
+        "PERSISTANT_REQUIRE_DATABASE",
+        "password authentication failed",
+    )
+    .await;
+}
+
+#[cfg(feature = "registry-mysql")]
+#[tokio::test]
+async fn mysql_or_mariadb_wrong_password_does_not_show() {
+    let id = match std::env::var("PERSISTANT_TEST_MYSQL_FLAVOR").as_deref() {
+        Ok("mariadb") => "mariadb",
+        _ => "mysql",
+    };
+    assert_wrong_password_is_clean(
+        id,
+        "PERSISTANT_TEST_MYSQL_URL",
+        "PERSISTANT_REQUIRE_MYSQL",
+        "access denied",
+    )
+    .await;
 }
 
 /// Positive control: the scanner sees the canary when it is there.
