@@ -1,0 +1,3 @@
+kind: relational bindings on MySQL and MariaDB, and in Python
+---
+`crates/persistant-python` (not published) gains `open_rel`: `execute`, `execute_erased`, `query` and transactions (`begin`, and `transaction`, which commits when the block ends and rolls back when it raises). `crates/persistant-node` now opens `mysql` and `mariadb` as well. CI runs both bindings' relational tests against PostgreSQL, MySQL and MariaDB. `docs/DESIGN-BINDINGS.md` section 6 is corrected on two points the tests found: a `TINYINT(1)` holding 0 or 1 reads as a boolean on MySQL and MariaDB, and their driver reports an error's kind without server fields.

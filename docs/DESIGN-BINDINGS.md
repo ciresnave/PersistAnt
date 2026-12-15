@@ -87,7 +87,8 @@ target is out: it cannot load a native library.
 
 ## 6. Relational
 
-Built in TypeScript, tested on SQLite, PostgreSQL, MySQL and MariaDB (`crates/persistant-node`); not built in Python or C. It covers `AnyRel`: `dialect`, `execute`, `execute_erased`, `query`,
+Built in TypeScript (`crates/persistant-node`) and Python (`crates/persistant-python`), both tested on SQLite,
+PostgreSQL, MySQL and MariaDB; not built in C. It covers `AnyRel`: `dialect`, `execute`, `execute_erased`, `query`,
 `begin`, and in a transaction `execute`, `query`, `erase_on_commit`, `commit` and `rollback`. Open is the same
 call as for the other kinds, and `needs` must name a `rel.*` id. Statements are written in the dialect the handle
 reports and are passed on as written; nothing translates SQL. Migrations, `sql!`, typed rows and
@@ -134,7 +135,7 @@ is needed for this.
 - `commit` and `rollback` end the task. A later call is `transactionDone`, a kind of the binding's own.
 - Dropping the channel (the host object is collected or closed) drops the transaction, which rolls it back. This
   is a backstop: garbage collection has no deadline and the transaction holds its locks until then, so the
-  TypeScript wrapper also offers, and a Python one should offer, a scoped form that commits on return and rolls back on a throw.
+  TypeScript and Python wrappers also offer a scoped form that commits on return and rolls back on a throw.
 - A `commit` that fails reports the error and the transaction is over. It is never retried.
 
 ### Errors

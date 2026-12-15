@@ -1,14 +1,25 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""PersistAnt's key-value and blob kinds for Python (docs/DESIGN-BINDINGS.md). Calls block."""
+"""PersistAnt's key-value, blob and relational kinds for Python (docs/DESIGN-BINDINGS.md). Calls block."""
 
 import json
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from . import _persistant as _native
 from ._record import decode_record, encode_record
 from ._error import PersistAntError
 
-__all__ = ["Blob", "Kv", "PersistAntError", "decode_record", "encode_record", "open_blob", "open_kv"]
+__all__ = [
+    "Blob",
+    "Kv",
+    "PersistAntError",
+    "Rel",
+    "Tx",
+    "decode_record",
+    "encode_record",
+    "open_blob",
+    "open_kv",
+    "open_rel",
+]
 
 
 @contextmanager
@@ -79,6 +90,80 @@ class Blob:
         """Keys starting with `prefix`, in bytewise order: a dict with `entries` and `next`."""
         with _library_errors():
             return json.loads(self._native.list(prefix, after, limit))
+
+
+class Tx:
+    """A transaction, made by `Rel.begin`. One nobody holds is rolled back, at no set time."""
+
+    def __init__(self, native):
+        self._native = native
+
+    def execute(self, sql: str, params=()) -> int:
+        with _library_errors():
+            return self._native.execute(sql, params)
+
+    def query(self, sql: str, params=()) -> list[tuple]:
+        with _library_errors():
+            return self._native.query(sql, params)
+
+    def erase_on_commit(self) -> None:
+        with _library_errors():
+            self._native.erase_on_commit()
+
+    def commit(self) -> None:
+        with _library_errors():
+            self._native.commit()
+
+    def rollback(self) -> None:
+        with _library_errors():
+            self._native.rollback()
+
+
+class Rel:
+    """An open relational database. Made by `open_rel`. Statements are passed on as written, in the
+    dialect named by `dialect`; `params` is a list or tuple of None, bool, int, float, str or bytes."""
+
+    def __init__(self, native):
+        self._native = native
+        self.dialect: str = native.dialect
+
+    def execute(self, sql: str, params=()) -> int:
+        """The number of rows affected."""
+        with _library_errors():
+            return self._native.execute(sql, params)
+
+    def execute_erased(self, sql: str, params=()) -> int:
+        with _library_errors():
+            return self._native.execute_erased(sql, params)
+
+    def query(self, sql: str, params=()) -> list[tuple]:
+        """One tuple per row, in select order."""
+        with _library_errors():
+            return self._native.query(sql, params)
+
+    def begin(self, isolation: str) -> Tx:
+        """`isolation` is `read_committed`, `repeatable_read` or `serializable`; there is no default."""
+        with _library_errors():
+            return Tx(self._native.begin(isolation))
+
+    @contextmanager
+    def transaction(self, isolation: str):
+        """Commits when the block ends and rolls back when it raises."""
+        tx = self.begin(isolation)
+        try:
+            yield tx
+        except BaseException:
+            # The block's error is the one to report, not a failure to roll back after it.
+            with suppress(PersistAntError):
+                tx.rollback()
+            raise
+        tx.commit()
+
+
+def open_rel(backend: str, *, needs: list[str], durability: str, path=None, url=None, url_env=None) -> Rel:
+    """As `open_kv`, for the relational kind. `needs` must name at least one `rel.*` capability."""
+    with _library_errors():
+        return Rel(_native.open_rel(backend, needs, durability, None if path is None else str(path), url, url_env))
 
 
 def open_blob(backend: str, *, needs: list[str], durability: str, path=None, url=None, url_env=None) -> Blob:

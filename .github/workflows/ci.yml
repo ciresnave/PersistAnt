@@ -246,6 +246,12 @@ jobs:
         working-directory: crates/persistant-node
         run: node build.mjs && node --test test/rel_postgres.test.mjs
 
+      - name: Python binding, relational kind (real PostgreSQL)
+        working-directory: crates/persistant-python
+        run: |
+          python3 build.py
+          python3 -m unittest tests.test_rel -v
+
   sqlite:
     name: SQLite (bundled library, no server)
     runs-on: ubuntu-latest
@@ -388,6 +394,12 @@ jobs:
         working-directory: crates/persistant-node
         run: node build.mjs && node --test test/rel_mysql.test.mjs
 
+      - name: Python binding, relational kind (real MariaDB)
+        working-directory: crates/persistant-python
+        run: |
+          python3 build.py
+          python3 -m unittest tests.test_rel -v
+
       # ROADMAP row 18: the consumer-CI check on MariaDB; the known-bad control (a leaf that does not exist) must exit 2.
       - name: consumer_ci example (MariaDB)
         run: |
@@ -466,6 +478,12 @@ jobs:
       - name: Node.js binding, relational kind (real MySQL)
         working-directory: crates/persistant-node
         run: node build.mjs && node --test test/rel_mysql.test.mjs
+
+      - name: Python binding, relational kind (real MySQL)
+        working-directory: crates/persistant-python
+        run: |
+          python3 build.py
+          python3 -m unittest tests.test_rel -v
 
       # ROADMAP row 18: the consumer-CI check on MySQL; the known-bad control (a leaf that does not exist) must exit 2.
       - name: consumer_ci example (MySQL)
