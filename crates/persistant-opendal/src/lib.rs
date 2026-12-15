@@ -144,7 +144,8 @@ pub struct OpendalBlob {
     /// [`OpendalBlob::executable`]).
     mode: FileMode,
     /// Sync the key's directories before a change returns (see
-    /// [`OpendalBlob::sync_directories`]). Only ever set on Unix, on `fs` with a scratch directory.
+    /// [`OpendalBlob::sync_directories`]). Only ever set on Unix and Windows, on `fs` with a scratch
+    /// directory.
     sync_dirs: bool,
 }
 
@@ -236,8 +237,9 @@ impl OpendalBlob {
         self
     }
 
-    /// On Unix, for an `fs` driver with a scratch directory: before `write`, `replace_atomic`,
-    /// `create_exclusive`, `append`, `delete` or a streamed write's `finish` returns, `fsync` every
+    /// On Unix and Windows, for an `fs` driver with a scratch directory: before `write`,
+    /// `replace_atomic`, `create_exclusive`, `append`, `delete` or a streamed write's `finish`
+    /// returns, flush (`fsync`; `FlushFileBuffers` on Windows) every
     /// directory from the key's own up to the root, so the change to the directory entry is not
     /// left only in the operating system's cache. The root itself must already exist durably. If
     /// that sync fails the error is returned although the change may be in place.
@@ -249,11 +251,11 @@ impl OpendalBlob {
     /// key-value store over it, on ext4 under Hyper-V. The driver's declared class is unchanged: the registry id
     /// `fs-durable` is where a Machine claim is made, with that scope.
     ///
-    /// **A no-op** on Windows (a directory cannot be synced this way), without a scratch directory
-    /// (the value is written in place) and on the memory service.
+    /// **A no-op** on other systems, without a scratch directory (the value is written in place)
+    /// and on the memory service.
     #[must_use]
     pub fn sync_directories(mut self) -> Self {
-        if cfg!(unix) && self.fs.as_ref().is_some_and(|f| f.scratch.is_some()) {
+        if cfg!(any(unix, windows)) && self.fs.as_ref().is_some_and(|f| f.scratch.is_some()) {
             self.sync_dirs = true;
             self.config = self.config.with("sync_directories", "on");
         }
@@ -851,7 +853,7 @@ async fn sync_dirs_up_to(root: PathBuf, path: PathBuf) -> Result<(), BlobError> 
             if !dir.starts_with(&root) {
                 break;
             }
-            match std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+            match open_dir_to_sync(dir).and_then(|d| d.sync_all()) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(fs_error("sync the key's directory", e)),
@@ -861,6 +863,24 @@ async fn sync_dirs_up_to(root: PathBuf, path: PathBuf) -> Result<(), BlobError> 
     })
     .await
     .map_err(|e| BlobError::Backend(format!("sync the key's directory: {e}")))?
+}
+
+/// A handle to `dir` that `sync_all` can flush.
+#[cfg(not(windows))]
+fn open_dir_to_sync(dir: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(dir)
+}
+
+/// A handle to `dir` that `sync_all` can flush: Windows opens a directory only with
+/// `FILE_FLAG_BACKUP_SEMANTICS`, and `FlushFileBuffers` needs write access.
+#[cfg(windows)]
+fn open_dir_to_sync(dir: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(dir)
 }
 
 /// `rename`, retried for a short while on `PermissionDenied`. On Windows a rename onto a key a
