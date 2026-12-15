@@ -28,7 +28,7 @@
 //! and never change meaning**: a changed meaning is a new id (the list is pinned by a test). The
 //! version of the driver or server is not part of the id; the gate checks it ([`open_named`]
 //! re-reads the recorded matrix for the backend it actually opened and refuses if it is not on
-//! it). The ids today: `memory`, `fs`, `fs-durable` (Unix), `sqlite`, `sqlite-full`, `sqlite-secure`, `postgres`, `mysql`,
+//! it). The ids today: `memory`, `fs`, `fs-durable` (Unix and Windows), `sqlite`, `sqlite-full`, `sqlite-secure`, `postgres`, `mysql`,
 //! `mariadb`, `redis`, `valkey`, `tokio-postgres`.
 //!
 //! # What a build can offer, and when a rebuild is needed
@@ -659,10 +659,10 @@ fn specs() -> Vec<Spec> {
             ],
         },
     ];
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     v.push(Spec {
         id: "fs-durable",
-        title: "Files in a local directory, directories synced (Unix)",
+        title: "Files in a local directory, directories synced (Unix and Windows)",
         kv_backend: "kv-on-blob:opendal-fs",
         facts: &[
             ("atomic_write_dir", "set"),
@@ -676,10 +676,11 @@ fn specs() -> Vec<Spec> {
         rel: None,
         endpoint: || EndpointSpec::Path,
         notes: &[
-            "Same storage as `fs`, opened with `OpendalBlob::sync_directories`: before a change returns, the file and every directory from the key's up to the root are synced. Slower writes than `fs`. The root must already exist durably. Unix only: the id is not offered elsewhere.",
-            "Declares Machine for the blob kind, scoped to its power-cut results: `create_exclusive`, `write`, `replace_atomic`, `delete` and `append` (20 records to a file) of keys in new subdirectories each survived 3 of 3 cuts of a Hyper-V guest on ext4 (`matrix/opendal-machine.tsv`, backends `opendal-fs-create`, `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`, `opendal-fs-sync-append`).",
+            "Same storage as `fs`, opened with `OpendalBlob::sync_directories`: before a change returns, the file and every directory from the key's up to the root are synced. Slower writes than `fs`. The root must already exist durably. Unix and Windows only: the id is not offered elsewhere.",
+            "Declares Machine for the blob kind, scoped to its power-cut results: `create_exclusive`, `write`, `replace_atomic`, `delete` and `append` (20 records to a file) of keys in new subdirectories each survived 3 of 3 cuts of a Hyper-V guest on ext4 (`matrix/opendal-machine.tsv`, backends `opendal-fs-create`, `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`, `opendal-fs-sync-append`) and the same 3 of 3 on NTFS in a Windows Server 2025 guest (`matrix/opendal-machine-windows.tsv`, the same backends).",
             "Declares Machine for the key-value store over it too: `put` survived the same 3 of 3 cuts (backend `opendal-fs-sync-kv`); `delete` and `put_if_absent` rest on the blob `delete` and `create_exclusive` rows beneath it.",
-            "UNVERIFIED: NTFS and every other filesystem, macOS, host power loss, the disk's own volatile cache, torn sector writes.",
+            "On NTFS the stores without the directory flush (`opendal-fs`, `opendal-fs-atomic`) held every cut too, so those runs do not show what the flush adds there; the known-bad control (an unflushed std write) lost all 300 in every cycle.",
+            "UNVERIFIED: every other filesystem (ReFS, network shares), macOS, host power loss, the disk's own volatile cache, torn sector writes.",
             "Its rows are recorded under `sync_directories=on`; rows recorded without that fact (the plain `fs` rows) also apply, since a row holds wherever every fact it names is present.",
         ],
     });

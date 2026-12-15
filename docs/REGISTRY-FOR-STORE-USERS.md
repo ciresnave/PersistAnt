@@ -73,16 +73,16 @@ And three things a program may use *beside* the `Store` API (the old `Store` has
 `sqlite-full` (run on 0.9.28) with their recorded basis (`Listing::why()` prints it); `fs` is not listed there because no fsync is
 asserted for it.
 
-**Files that survive a power cut: `fs-durable` (Unix only).** For the **blob** leaves (`blob.read`, `.write`, `.list`,
+**Files that survive a power cut: `fs-durable` (Unix and Windows).** For the **blob** leaves (`blob.read`, `.write`, `.list`,
 `.create_exclusive`, `.delete`, `.append`), `fs-durable` is listed at `Machine`. It opens `fs` with `OpendalBlob::sync_directories`, which
 syncs the file and every directory from the key's up to the root before a change returns; the root must already exist durably.
 Read the claim at its scope: `create_exclusive`, `write`, `replace_atomic`, `delete` and `append` of keys in new subdirectories each
 survived 3 of 3 cuts of a Hyper-V guest on ext4 (300 acknowledged each; `matrix/opendal-machine.tsv`, backends
 `opendal-fs-create`, `opendal-fs-sync-write`, `opendal-fs-sync-replace`, `opendal-fs-sync-delete`, `opendal-fs-sync-append`; for `delete`, every
-acknowledged delete stayed done; `append` was cut with 20 records to a file). **Unverified:** NTFS and every other filesystem, macOS,
+acknowledged delete stayed done; `append` was cut with 20 records to a file). The same operations survived 3 of 3 cuts of a Windows Server 2025 guest on NTFS (`matrix/opendal-machine-windows.tsv`); there the stores without the directory flush held too, so that run does not show what the flush adds. **Unverified:** every other filesystem (ReFS, network shares), macOS,
 host power loss, the disk's own volatile cache, torn sector writes. The key-value store over it is listed at `Machine` too:
 `put` survived 3 of 3 cuts as a key-value operation (backend `opendal-fs-sync-kv`), while `delete` and `put_if_absent` rest on the blob
-`delete` and `create_exclusive` rows beneath it. `fs` itself keeps its meaning. The id is not offered off Unix.
+`delete` and `create_exclusive` rows beneath it. `fs` itself keeps its meaning. The id is not offered on other systems.
 
 ## Server backends: bound every call
 

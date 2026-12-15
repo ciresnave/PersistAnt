@@ -141,6 +141,13 @@ try {
         Start-VM -Name $vm
         Wait-Guest
         $c = Invoke-Guest "$exe check $backend $dir $seen"
+        # After two unclean boots in a row Windows takes the boot for broken and stops at its recovery
+        # menu. A CLEAN restart after each check starts the next cut from a boot that ended well. (Do not
+        # turn recovery off with bcdedit over ssh: the host's antivirus rightly takes that command line
+        # for ransomware.)
+        Stop-VM -Name $vm -Force   # a shutdown through the guest, not a power cut
+        Start-VM -Name $vm
+        Wait-Guest
         if ($c.Code -notin 0, 1) {
             $failures.Add("$backend cycle ${i}: checker exit $($c.Code): $($c.Out)")
             Add-Result $backend $i 'ERROR' $c.Out
@@ -170,7 +177,12 @@ try {
             if ($out.Count -ge 2) { if (-not $header) { $header = $out[0] }; $lines.Add($out[1]) }
         }
         if ($lines.Count -gt 0) {
-            [IO.File]::WriteAllText($MatrixFile, ((@($header) + $lines) -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+            $head = @(
+                '# blob.durable and kv.durability.machine rows measured by run-windows.ps1: a Hyper-V guest (Windows Server 2025 evaluation, Core, NTFS) power-cut on one machine.',
+                '# Written by scripts/machine-durability/run-windows.ps1 from the guest binary; never edited by hand. Rows carry no run id, so two agreeing runs give the same rows.',
+                "# machine: $env:COMPUTERNAME; run: $(if ($env:GITHUB_RUN_ID) { $env:GITHUB_RUN_ID } else { 'local' }); commit: $(if ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { (& git rev-parse HEAD) }); generated: $((Get-Date).ToUniversalTime().ToString('s'))Z",
+                $header)
+            [IO.File]::WriteAllText($MatrixFile, ((@($head) + $lines) -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
             Write-Host "wrote $($lines.Count) row(s) to $MatrixFile"
         }
     }

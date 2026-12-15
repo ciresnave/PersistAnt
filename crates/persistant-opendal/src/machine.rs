@@ -43,8 +43,16 @@ pub struct Measured {
     pub unsynced_lost: u32,
 }
 
+/// The filesystem of the guest the rows are measured in: the Linux guest's ext4, the Windows guest's
+/// NTFS. The guest binary is built for its guest, so the build target says which it is.
+const GUEST_FS: &str = if cfg!(windows) { "ntfs" } else { "ext4" };
+
 /// The limits that stay UNVERIFIED, written into every row (`docs/DESIGN-DURABILITY-MACHINE.md` 4).
-pub const LIMITS: &str = "guest power loss on ext4 under Hyper-V; UNVERIFIED: the physical disk's volatile cache and host power loss, NTFS and other filesystems, torn sector writes, remote object stores";
+pub const LIMITS: &str = if cfg!(windows) {
+    "guest power loss on NTFS (Windows Server 2025) under Hyper-V; UNVERIFIED: the physical disk's volatile cache and host power loss, other filesystems (ext4 has its own rows), torn sector writes, remote object stores"
+} else {
+    "guest power loss on ext4 under Hyper-V; UNVERIFIED: the physical disk's volatile cache and host power loss, NTFS and other filesystems, torn sector writes, remote object stores"
+};
 
 /// The row for one measured backend (`blob.durable`, or `kv.durability.machine` for
 /// `opendal-fs-sync-kv`), or `None` when nothing was measured (no cycle ran, or one
@@ -88,7 +96,7 @@ pub fn blob_durable_row(m: &Measured, version: &str) -> Option<Row> {
         .with("test", test)
         .with("kill", "power_cut")
         .with("host", "hyperv")
-        .with("fs", "ext4")
+        .with("fs", GUEST_FS)
         .with("cycles", m.cycles.to_string())
         .with("held", m.held.to_string())
         .with("acked", m.acked.to_string());
@@ -205,6 +213,22 @@ mod tests {
         // The control: a blob run keeps the blob id.
         let r = blob_durable_row(&good("opendal-fs-sync-write"), "0.59.5").unwrap();
         assert_eq!(r.subject.to_string(), "blob.durable");
+    }
+
+    #[test]
+    fn a_row_names_the_filesystem_of_the_guest_it_was_measured_in() {
+        let r = blob_durable_row(&good("opendal-fs"), "0.59.5").unwrap();
+        let fs = if cfg!(windows) { "ntfs" } else { "ext4" };
+        assert_eq!(r.metadata.get("fs"), Some(fs));
+        let measured = r.note.split("UNVERIFIED").next().unwrap().to_lowercase();
+        assert!(measured.contains(&format!("on {fs}")), "{}", r.note);
+        // It must not list the filesystem it was measured on as unverified.
+        let unverified = r.note.split("UNVERIFIED").nth(1).unwrap();
+        assert!(
+            !unverified
+                .to_lowercase()
+                .contains(&format!("{fs} and other"))
+        );
     }
 
     #[test]

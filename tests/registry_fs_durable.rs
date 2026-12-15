@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `fs-durable` registry id (ROADMAP row 33): offered at Machine for the blob and key-value
 //! leaves, with the claim scoped to what the power-cut rows prove, and not offered where nothing backs it.
-#![cfg(all(feature = "registry", unix))]
+#![cfg(all(feature = "registry", any(unix, windows)))]
 
 use persistant::blob::BlobBackend;
 use persistant::capability::choose::Durability;
@@ -69,7 +69,25 @@ fn the_listing_states_the_scope_of_the_claim() {
 /// The claim rests on a recorded power-cut row for the same configuration, which held every cycle.
 #[test]
 fn the_claim_is_backed_by_the_recorded_power_cut_row() {
-    let m = Matrix::parse(include_str!("../matrix/opendal-machine.tsv")).unwrap();
+    // One file per guest operating system: the Linux rows (ext4) and the Windows rows (NTFS).
+    for (file, fs, os) in [
+        (
+            include_str!("../matrix/opendal-machine.tsv"),
+            "ext4",
+            "linux",
+        ),
+        (
+            include_str!("../matrix/opendal-machine-windows.tsv"),
+            "ntfs",
+            "windows",
+        ),
+    ] {
+        backed_by_rows(file, fs, os);
+    }
+}
+
+fn backed_by_rows(file: &str, fs: &str, os: &str) {
+    let m = Matrix::parse(file).unwrap();
     for (backend, op) in [
         ("opendal-fs-create", "create_exclusive"),
         ("opendal-fs-sync-write", "write"),
@@ -82,8 +100,10 @@ fn the_claim_is_backed_by_the_recorded_power_cut_row() {
             .rows()
             .iter()
             .find(|r| r.backend == backend)
-            .unwrap_or_else(|| panic!("the {op} power-cut row"));
+            .unwrap_or_else(|| panic!("the {op} power-cut row on {fs}"));
         assert!(row.enabled, "{backend}");
+        assert_eq!(row.metadata.get("fs"), Some(fs), "{backend}");
+        assert_eq!(row.metadata.get("os"), Some(os), "{backend}");
         assert_eq!(row.config.get("sync_directories"), Some("on"), "{backend}");
         assert_eq!(row.config.get("op"), Some(op), "{backend}");
         assert_eq!(
