@@ -1,5 +1,0 @@
-kind: `fs-durable` on Windows, with a power-cut proof on NTFS
----
-`OpendalBlob::sync_directories` was a no-op on Windows. With a scratch directory it now flushes every directory from the
-key's own up to the root (`FlushFileBuffers` on a handle opened with `FILE_FLAG_BACKUP_SEMANTICS`) before a change
-returns, and a directory that cannot be flushed is an error (tested by denying the user write access to the root). The registry id `fs-durable` is now offered on Windows too, declaring `Machine` for the blob and key-value leaves at the scope its power-cut rows prove: `create_exclusive`, `write`, `replace_atomic`, `delete`, `append` and the key-value `put` each survived 3 of 3 cuts of a Windows Server 2025 guest on NTFS under Hyper-V (`matrix/opendal-machine-windows.tsv`, `scripts/machine-durability/run-windows.ps1`), with the known-bad control (an unflushed write) losing every file. The stores without the directory flush held too, so that run does not show what the flush adds on NTFS. Unverified: host power loss, the disk's cache, other filesystems.
