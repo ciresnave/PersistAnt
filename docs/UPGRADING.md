@@ -38,6 +38,12 @@ and not the 0.19.0 one, and the same workers without preconditions lost updates 
 Not measured: other versions below 0.18.36, several processes or hosts, and batches whose writes have no
 precondition.
 
+### `fs-durable` on Windows (0.29.6)
+
+`fs-durable` is now offered on Windows as well as Unix: it flushes the file and every directory from the key's up to the root before a change returns. Nothing to change in your code; a program that asks for `Durability::Machine` on blob leaves may now get `fs-durable` there.
+
+Scope of the claim: six operations (`create_exclusive`, `write`, `replace_atomic`, `delete`, `append`, key-value `put`) each held 3 of 3 power cuts of a Windows Server 2025 guest on NTFS, in two runs (`matrix/opendal-machine-windows.tsv`). The stores without the directory flush held too, so those runs do not show what the flush adds on NTFS. Not covered: host power loss, the disk's own cache, ReFS, network shares, torn sectors, macOS. The runs are manual and not in CI.
+
 ## Breaking releases
 
 ### The `unisql` 0.36 and OpenDAL 0.60 release: minimum Rust 1.95
