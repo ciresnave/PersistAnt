@@ -109,12 +109,18 @@ Built and published as 0.9.24: `KvBackend::take` (`kv.take`, 0.9.20, over `compa
 
 ## Dependencies behind latest
 
-CireSnave's rule is every dependency on its latest version. Two are not, and neither is held by our manifests (`cargo update --dry-run --verbose` at `743bda7`, 2026-10-30). Each row has a blocker and the release that ends it; re-run the dry run at every dependency PR and delete a row when its trigger fires.
+CireSnave's rule is every dependency on its latest version. Measured 2026-12-15 on `d21f775` plus `cargo update` (autocfg 1.5.2, hpke 0.15.3, tracing 0.1.45, tracing-subscriber 0.3.24): afterwards `cargo update --dry-run` locks nothing further, so no package is held back by our manifests. The two rows of the 2026-10-30 table are gone (one `sha2`, 0.11.3; one `crypto-common`, 0.2.2). What remains is the second copy of a crate that a dependency's own latest release still asks for (`cargo tree --workspace --all-features -d`; latest read from crates.io the same day). Re-run at every dependency PR and delete a row when its trigger fires.
 
-| Dependency | In the lock | Latest | Blocker | Revisit when |
-|---|---|---|---|---|
-| `crypto-common` | 0.1.6 | 0.1.7 | 0.1.7 would downgrade `generic-array` 0.14.9 to 0.14.7 (`cargo update -p crypto-common --precise 0.1.7`) | a `crypto-common` 0.1.x that no longer pins `generic-array` below 0.14.9, or `digest` 0.10.x leaving the tree |
-| `sha2` | 0.10.9 (a second copy; ours is 0.11.1) | 0.11.1 | `sqlx-core` 0.9.0 depends on `sha2` 0.10, and 0.9.0 is the latest `sqlx` | an `sqlx` release that depends on `sha2` 0.11 |
+| Older copy in the lock | Held by (its latest) | Revisit when |
+|---|---|---|
+| `base64` 0.22.1 | `sqlx-core`, `sqlx-postgres` 0.9.1 (latest) | an `sqlx` that uses `base64` 0.23 |
+| `hashbrown` 0.16.1 | `sqlx-core` 0.9.1 via `hashlink` 0.11.1 (`hashlink` latest is 0.12.3, held by `sqlx-core`) | an `sqlx` that uses `hashlink` 0.12 |
+| `getrandom` 0.2.17 | `ring` 0.17.14 (latest) | a `ring` on `getrandom` 0.4 |
+| `der` 0.7.10, `const-oid` 0.9.6 | `x509-cert` 0.2.5 via `tokio-postgres-rustls` 0.14.0 (latest; `x509-cert` latest is 0.3.1) | a `tokio-postgres-rustls` on `x509-cert` 0.3 |
+| `thiserror` 1.0.69, `syn` 2 (second copy) | `i18n-embed` 0.16.0 (latest) | an `i18n-embed` on `thiserror` 2 |
+| `windows-sys` 0.61.2, `windows-link` 0.2.1 | many crates at their latest | the ecosystem moving to 0.101 |
+
+Not re-checked: that every crate above that holds an older copy has no newer release than the one named; only `sqlx`, `ring`, `i18n-embed`, `x509-cert`, `tokio-postgres-rustls` and `hashlink` were read from crates.io.
 
 ## Portfolio adoption (survey: `docs/CONSUMERS.md`, 2026-10-23)
 
