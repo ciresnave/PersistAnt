@@ -144,8 +144,9 @@ One kind per `RelError` variant: `uniqueViolation`, `foreignKeyViolation`, `chec
 `notNullViolation`, `serialization`, `deadlock`, `unavailable`, `unsupported`, `timedOut` (with `afterMs`),
 `database`, `backend`, and `unknown` for a newer variant. `constraint` and the server's `sqlstate`, `message`,
 `table`, `column` and `detail` cross as fields when present. `detail` can quote row values, so a program should
-not log the whole error without thought. The MySQL and MariaDB driver fills none of the server fields and no
-constraint name, and an error it does not classify is `backend`, not `database`.
+not log the whole error without thought. On the four constraint kinds the MySQL and MariaDB driver fills
+`sqlstate` and `message` only (no `table`, `column`, `detail` or constraint name); an error it does not classify
+is `backend`, not `database`. The message can quote row values too.
 
 ### Order and tests
 

@@ -40,12 +40,15 @@ test("each value kind round-trips through a typed column", options, async () => 
   assert.deepStrictEqual(await rel.query("SELECT b FROM node_values WHERE id = 0"), [[2n]]);
 });
 
-// This driver reports the kind only: no `server` fields, and an error it does not classify is `backend`.
-test("a server error crosses as its kind", options, async () => {
+// This driver fills `sqlstate` and `message` on a constraint error; one it does not classify is `backend`.
+test("a server error carries what the server said", options, async () => {
   const rel = await open();
   await table(rel, "node_errors", "id bigint PRIMARY KEY");
   await rel.execute("INSERT INTO node_errors VALUES (1)");
-  await assert.rejects(rel.execute("INSERT INTO node_errors VALUES (1)"), refused("uniqueViolation"));
+  await assert.rejects(
+    rel.execute("INSERT INTO node_errors VALUES (1)"),
+    (e) => refused("uniqueViolation")(e) && e.server.sqlstate === "23000" && /Duplicate entry/.test(e.server.message),
+  );
   await assert.rejects(
     rel.query("SELECT id FROM node_no_such_table"),
     (e) => refused("backend")(e) && /node_no_such_table/.test(e.message),
