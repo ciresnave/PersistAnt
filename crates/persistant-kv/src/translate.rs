@@ -152,4 +152,43 @@ mod tests {
             assert_eq!(ddl(&d).unwrap().as_deref(), Some(want), "{d}");
         }
     }
+
+    /// ROADMAP row 59, the SQLite gap pinned: what UniSQL writes for the key-value table on SQLite, against
+    /// the hand-written statement in `ddl`. Read with SQLite 3.53.4 (2026-12-15), the differences are:
+    /// 1. `STRICT` (needs SQLite 3.37; a STRICT table refuses a TEXT value in a BLOB column, which the
+    ///    hand-written table accepts);
+    /// 2. `k` is `NOT NULL`: in the hand-written table `k BLOB PRIMARY KEY` accepts NULL, and two NULL keys
+    ///    are two rows (SQLite's own rule for a non-STRICT table), so this one is a behaviour change;
+    /// 3. identifiers are quoted, and `PRIMARY KEY (k)` is a table constraint: no effect on behaviour.
+    /// The adapter binds bytes and never a NULL key, so none of these is reachable through it. If UniSQL
+    /// gains an option to omit `STRICT`, this test names what is left to decide. Test only: nothing
+    /// public changes, and `ddl` still returns the hand-written statement.
+    #[test]
+    fn unisql_sqlite_ddl_differs_from_the_hand_written_one_only_as_documented() {
+        let source = "CREATE TABLE IF NOT EXISTS persistant_kv (\
+                      k BYTEA PRIMARY KEY, v BYTEA NOT NULL, expires_ms BIGINT)";
+        let theirs =
+            unisql::translate_str(source, "postgres", "sqlite", &Options::default()).unwrap();
+        assert_eq!(
+            theirs,
+            "CREATE TABLE IF NOT EXISTS \"persistant_kv\" (\"k\" BLOB NOT NULL, \"v\" BLOB NOT NULL, \
+             \"expires_ms\" INTEGER, PRIMARY KEY (\"k\")) STRICT"
+        );
+        let hand = ddl(&Dialect::Sqlite).unwrap().unwrap();
+        assert_eq!(
+            hand,
+            "CREATE TABLE IF NOT EXISTS persistant_kv (\
+             k BLOB PRIMARY KEY, v BLOB NOT NULL, expires_ms INTEGER)"
+        );
+        // Same columns and types, once the three differences are undone (the known-bad control: with the
+        // normalisation left out the two texts differ, so the comparison can fail).
+        let normalised = theirs
+            .replace('"', "")
+            .replace(" STRICT", "")
+            .replace("k BLOB NOT NULL", "k BLOB")
+            .replace(", PRIMARY KEY (k))", ")")
+            .replace("k BLOB,", "k BLOB PRIMARY KEY,");
+        assert_ne!(theirs, hand);
+        assert_eq!(normalised, hand);
+    }
 }
