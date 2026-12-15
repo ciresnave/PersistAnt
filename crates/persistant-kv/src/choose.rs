@@ -73,14 +73,14 @@ pub fn declared_durability(backend: &str) -> Option<Declared> {
 
 /// As [`declared_durability`], for a store opened with these facts (the `config` of its matrix
 /// row). `kv-on-blob:opendal-fs` with `sync_directories=on` declares `Machine`, **scoped to what the
-/// power-cut rows prove** (`matrix/opendal-machine.tsv`): `put` was cut as a key-value operation
+/// power-cut rows prove** (`matrix/opendal-machine.tsv`, and `matrix/opendal-machine-windows.tsv` for NTFS): `put` was cut as a key-value operation
 /// (backend `opendal-fs-sync-kv`); `delete` and `put_if_absent` rest on the blob rows for `delete`
 /// and `create_exclusive` under it, not on a key-value run of their own.
 pub fn declared_durability_with(backend: &str, config: &Config) -> Option<Declared> {
     if backend == "kv-on-blob:opendal-fs" && config.get("sync_directories") == Some("on") {
         return Some(Declared {
             class: Durability::Machine,
-            basis: "the key-value store over files with every directory from the key's up to the root synced before a change returns (OpendalBlob::sync_directories, Unix only); put was power-cut as a key-value operation, 3 cycles of 300 on ext4 under Hyper-V (matrix/opendal-machine.tsv, backend opendal-fs-sync-kv); delete and put_if_absent rest on the blob delete and create_exclusive rows beneath it; UNVERIFIED: NTFS and other filesystems, macOS, host power loss, the disk's volatile cache, torn sector writes",
+            basis: "the key-value store over files with every directory from the key's up to the root synced before a change returns (OpendalBlob::sync_directories, Unix and Windows); put was power-cut as a key-value operation, 3 cycles of 300 on ext4 under Hyper-V (matrix/opendal-machine.tsv, backend opendal-fs-sync-kv) and on NTFS in a Windows Server 2025 guest under Hyper-V (matrix/opendal-machine-windows.tsv); delete and put_if_absent rest on the blob delete and create_exclusive rows beneath it; UNVERIFIED: other filesystems, macOS, host power loss, the disk's volatile cache, torn sector writes",
             verified: Some(Durability::Machine),
         });
     }

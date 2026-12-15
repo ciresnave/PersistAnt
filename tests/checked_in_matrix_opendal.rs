@@ -174,9 +174,38 @@ fn every_recorded_opendal_version_carries_the_same_rows() {
 /// `kv.durability.machine`) on an OpenDAL fs backend, carry their test and environment, and an `on` row says every cycle held.
 #[test]
 fn the_machine_file_holds_only_what_the_power_cut_measured() {
-    let m = Matrix::parse(include_str!("../matrix/opendal-machine.tsv"))
-        .expect("the machine matrix parses");
+    // The Linux guest's rows (ext4) and the Windows guest's (NTFS) are in separate files, so the
+    // Linux job that compares its own run with the first never meets the second.
+    for (file, fs, os) in [
+        (
+            include_str!("../matrix/opendal-machine.tsv"),
+            "ext4",
+            "linux",
+        ),
+        (
+            include_str!("../matrix/opendal-machine-windows.tsv"),
+            "ntfs",
+            "windows",
+        ),
+    ] {
+        machine_rows_hold_only_what_was_measured(file, fs, os);
+    }
+    // The hosted-Linux file never carries it: the files do not overlap.
+    let hosted = matrix();
+    assert!(
+        hosted
+            .rows()
+            .iter()
+            .all(|r| r.subject.as_str() != "blob.durable")
+    );
+}
+
+fn machine_rows_hold_only_what_was_measured(file: &str, fs: &str, os: &str) {
+    let m = Matrix::parse(file).expect("the machine matrix parses");
+    assert!(!m.rows().is_empty(), "{os}: no rows");
     for r in m.rows() {
+        assert_eq!(r.metadata.get("fs"), Some(fs), "{os}: {}", r.backend);
+        assert_eq!(r.metadata.get("os"), Some(os), "{os}: {}", r.backend);
         let id = if r.backend == "opendal-fs-sync-kv" {
             "kv.durability.machine"
         } else {
@@ -195,12 +224,4 @@ fn the_machine_file_holds_only_what_the_power_cut_measured() {
             assert!(r.note.contains("UNVERIFIED"), "an on row states its limits");
         }
     }
-    // The hosted-Linux file never carries it: the two files do not overlap.
-    let hosted = matrix();
-    assert!(
-        hosted
-            .rows()
-            .iter()
-            .all(|r| r.subject.as_str() != "blob.durable")
-    );
 }

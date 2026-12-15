@@ -15,6 +15,8 @@ CireSnave 2026-10-18, board 229: A).
 | `build-image.ps1` | **once, by a person**: pinned Ubuntu 24.04 cloud image (SHA-256 checked) -> VHDX (qemu-img in Docker) -> provisioned and powered off |
 | `run.ps1` | the test: copy the base disk, boot a Gen2 VM, per cycle write over SSH, `Stop-VM -TurnOff` the moment N acknowledgements have been seen, boot, check |
 | `Remove-OrphanVm.ps1` | `run.ps1`'s first step: removes (through WMI) any `pa-durability-run-<PID>` VM whose run is no longer alive, which a reboot mid-run leaves behind |
+| `build-windows-image.ps1` | **once, by a person, only from a Windows Server 2025 evaluation ISO (Core)**: an unattended install into a VHDX with OpenSSH on and one authorized key. Needs "Hyper-V Administrators" only (no elevation, nothing mounted on the host). Attaching the ISO to a VM adds an access entry to that file: give it a copy of your own |
+| `run-windows.ps1` | the NTFS test: the blob half of `run.ps1` on that guest, the same `machine_vm_blob` built for `x86_64-pc-windows-msvc` with `-C target-feature=+crt-static`, the same controls, rows to `matrix/opendal-machine-windows.tsv`. A **clean restart** follows every check: after two unclean boots in a row Windows stops at its recovery menu. Never turn that off with `bcdedit` over ssh: the host's antivirus takes the command line for ransomware (Defender 1116, 2026-12-14) |
 | `.github/workflows/synapse-power-cut.yml` | the same `run.ps1` driven with Synapse's `mailbox_vm` (dispatch only, a Synapse commit that is on its main) |
 | `.github/workflows/machine-durability.yml` | builds the guest binary on a hosted runner, runs `run.ps1` on the self-hosted runner (push to main, nightly, dispatch; never on a pull request) |
 

@@ -43,12 +43,13 @@ pub fn declared_durability(backend: &str) -> Option<Declared> {
 /// row). `opendal-fs` with `sync_directories=on` declares `Machine`, **scoped to what the power-cut
 /// rows prove**, and not marked verified: the rows (`matrix/opendal-machine.tsv`, backends
 /// `opendal-fs-create`, `-sync-write`, `-sync-replace`, `-sync-delete`, `-sync-append`) cut `create_exclusive`, `write`,
-/// `replace_atomic`, `delete` and `append` of keys in new subdirectories on ext4 under Hyper-V.
+/// `replace_atomic`, `delete` and `append` of keys in new subdirectories on ext4 under Hyper-V, and on
+/// NTFS in a Windows guest (`matrix/opendal-machine-windows.tsv`).
 pub fn declared_durability_with(backend: &str, config: &Config) -> Option<Declared> {
     if backend == "opendal-fs" && config.get("sync_directories") == Some("on") {
         return Some(Declared {
             class: Durability::Machine,
-            basis: "files written through a scratch directory with every directory from the key's up to the root synced before a change returns (OpendalBlob::sync_directories, Unix only); power-cut tested for create_exclusive, write, replace_atomic, delete and append of keys in new subdirectories, each 3 cycles of 300 on ext4 under Hyper-V (matrix/opendal-machine.tsv, backends opendal-fs-create, opendal-fs-sync-write, opendal-fs-sync-replace, opendal-fs-sync-delete, opendal-fs-sync-append; append with 20 records to a file); UNVERIFIED: NTFS and other filesystems, macOS, host power loss, the disk's volatile cache, torn sector writes",
+            basis: "files written through a scratch directory with every directory from the key's up to the root synced before a change returns (OpendalBlob::sync_directories, Unix and Windows); power-cut tested for create_exclusive, write, replace_atomic, delete and append of keys in new subdirectories, each 3 cycles of 300 on ext4 under Hyper-V (matrix/opendal-machine.tsv, backends opendal-fs-create, opendal-fs-sync-write, opendal-fs-sync-replace, opendal-fs-sync-delete, opendal-fs-sync-append; append with 20 records to a file) and the same on NTFS in a Windows Server 2025 guest under Hyper-V (matrix/opendal-machine-windows.tsv; the stores without the directory flush held there too, so the flush's own effect on NTFS is not shown); UNVERIFIED: other filesystems, macOS, host power loss, the disk's volatile cache, torn sector writes",
             verified: None,
         });
     }

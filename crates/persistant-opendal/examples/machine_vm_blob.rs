@@ -175,9 +175,7 @@ impl Store {
                 drop(f);
                 std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
                 // The parent directory entry is what the rename changed.
-                std::fs::File::open(dir)
-                    .and_then(|d| d.sync_all())
-                    .map_err(|e| e.to_string())
+                sync_dir(dir).map_err(|e| e.to_string())
             }
         }
     }
@@ -202,6 +200,21 @@ impl Store {
             },
         }
     }
+}
+
+/// The control's own directory flush, written out here rather than borrowed from the library under
+/// test.
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    let mut o = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_BACKUP_SEMANTICS opens a directory; FlushFileBuffers needs write access.
+        o.write(true).custom_flags(0x0200_0000);
+    }
+    #[cfg(not(windows))]
+    o.read(true);
+    o.open(dir)?.sync_all()
 }
 
 async fn write(store: &Store) -> ExitCode {

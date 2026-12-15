@@ -23,7 +23,7 @@ fn the_ids_a_program_stores_in_its_config_are_pinned() {
     let want: &[&str] = &[
         "memory",
         "fs",
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         "fs-durable",
         #[cfg(feature = "registry-sqlite")]
         "sqlite",
@@ -468,13 +468,13 @@ fn a_blob_need_lists_the_blob_backends_and_no_sql_database() {
 fn the_durability_of_a_blob_need_is_the_blob_stores() {
     // opendal-memory declares Volatile, opendal-fs Process.
     let ids = listed(&blob_need(Durability::Process));
-    // `fs-durable` (Unix) declares Machine for the blob leaves, which `fs` does not (Process).
-    #[cfg(unix)]
+    // `fs-durable` (Unix and Windows) declares Machine for the blob leaves, which `fs` does not (Process).
+    #[cfg(any(unix, windows))]
     {
         assert_eq!(ids, ["fs", "fs-durable"]);
         assert_eq!(listed(&blob_need(Durability::Machine)), ["fs-durable"]);
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         assert_eq!(ids, ["fs"]);
         let e = registry::providers(&blob_need(Durability::Machine)).unwrap_err();
