@@ -246,6 +246,15 @@ jobs:
         working-directory: crates/persistant-node
         run: node build.mjs && node --test test/rel_postgres.test.mjs
 
+      - name: Python binding, relational kind (real PostgreSQL)
+        working-directory: crates/persistant-python
+        run: |
+          python3 build.py
+          python3 -m unittest tests.test_rel -v
+
+      - name: C binding, relational kind (real PostgreSQL)
+        run: bash .github/scripts/c-rel.sh postgres "$PERSISTANT_TEST_DATABASE_URL"
+
   sqlite:
     name: SQLite (bundled library, no server)
     runs-on: ubuntu-latest
@@ -379,6 +388,24 @@ jobs:
       - name: cargo test --locked persistant registry (MariaDB)
         run: cargo test --locked -p persistant --features registry-mysql --test registry_servers --test registry_password_leak --no-fail-fast
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Node.js binding, relational kind (real MariaDB)
+        working-directory: crates/persistant-node
+        run: node build.mjs && node --test test/rel_mysql.test.mjs
+
+      - name: Python binding, relational kind (real MariaDB)
+        working-directory: crates/persistant-python
+        run: |
+          python3 build.py
+          python3 -m unittest tests.test_rel -v
+
+      - name: C binding, relational kind (real MariaDB)
+        run: bash .github/scripts/c-rel.sh mariadb "$PERSISTANT_TEST_MYSQL_URL"
+
       # ROADMAP row 18: the consumer-CI check on MariaDB; the known-bad control (a leaf that does not exist) must exit 2.
       - name: consumer_ci example (MariaDB)
         run: |
@@ -448,6 +475,24 @@ jobs:
 
       - name: cargo test --locked persistant registry (MySQL)
         run: cargo test --locked -p persistant --features registry-mysql --test registry_servers --test registry_password_leak --no-fail-fast
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Node.js binding, relational kind (real MySQL)
+        working-directory: crates/persistant-node
+        run: node build.mjs && node --test test/rel_mysql.test.mjs
+
+      - name: Python binding, relational kind (real MySQL)
+        working-directory: crates/persistant-python
+        run: |
+          python3 build.py
+          python3 -m unittest tests.test_rel -v
+
+      - name: C binding, relational kind (real MySQL)
+        run: bash .github/scripts/c-rel.sh mysql "$PERSISTANT_TEST_MYSQL_URL"
 
       # ROADMAP row 18: the consumer-CI check on MySQL; the known-bad control (a leaf that does not exist) must exit 2.
       - name: consumer_ci example (MySQL)
@@ -624,6 +669,8 @@ jobs:
             -I crates/persistant-c/include crates/persistant-c/tests/smoke.c \
             -L target/debug -lpersistant_c -o target/c-smoke
           LD_LIBRARY_PATH=target/debug target/c-smoke "$RUNNER_TEMP/kv.db"
+      - name: The relational calls, on SQLite
+        run: bash .github/scripts/c-rel.sh sqlite "$RUNNER_TEMP/rel.db"
 
   redis:
     name: Key-value on ${{ matrix.server }}

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The native half of the Python binding (`docs/DESIGN-BINDINGS.md`): the registry's key-value
-//! and whole-value blob surfaces and nothing else, as blocking calls. It calls the Rust code; refusal and the capability
+//! The native half of the Python binding (`docs/DESIGN-BINDINGS.md`): the registry's key-value,
+//! whole-value blob and relational (`rel.rs`) surfaces and nothing else, as blocking calls. It calls the Rust code; refusal and the capability
 //! matrix are the registry's own. An error crosses as a JSON object with a `kind`, which
 //! `persistant/__init__.py` turns into a `PersistAntError`; a panic is caught and crosses the same way.
+
+mod rel;
 
 use futures_util::FutureExt;
 use persistant::blob::{BlobBackend, BlobError, Entry};
@@ -311,6 +313,9 @@ fn _persistant(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NativeError", m.py().get_type::<NativeError>())?;
     m.add_class::<Kv>()?;
     m.add_class::<Blob>()?;
+    m.add_class::<rel::Rel>()?;
+    m.add_class::<rel::Tx>()?;
+    m.add_function(wrap_pyfunction!(rel::open_rel, m)?)?;
     m.add_function(wrap_pyfunction!(open_kv, m)?)?;
     m.add_function(wrap_pyfunction!(open_blob, m)?)
 }

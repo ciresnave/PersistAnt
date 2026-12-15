@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The C ABI (`include/persistant.h`, `docs/DESIGN-BINDINGS.md`): the registry's key-value
-//! and whole-value blob surfaces and nothing else, as blocking calls. It calls the Rust code; refusal and the capability matrix
+//! The C ABI (`include/persistant.h`, `docs/DESIGN-BINDINGS.md`): the registry's key-value,
+//! whole-value blob and relational (`rel.rs`) surfaces and nothing else, as blocking calls. It calls the Rust code; refusal and the capability matrix
 //! are the registry's own. An error crosses as a status plus a JSON object; a panic is caught.
 //!
 //! # Safety
@@ -8,6 +8,8 @@
 //! Every function here trusts its caller as the header says: a non-null pointer is valid for what
 //! the function does with it, strings are NUL-terminated, a handle or buffer came from this library
 //! and has not been freed. Null where a pointer is required is refused, not dereferenced.
+
+mod rel;
 
 use persistant::blob::{BlobBackend, BlobError, Entry};
 use persistant::capability::choose::Durability;
@@ -42,6 +44,15 @@ pub enum Status {
     Unsupported = 21,
     Corrupt = 22,
     TimedOut = 23,
+    UniqueViolation = 30,
+    ForeignKeyViolation = 31,
+    CheckViolation = 32,
+    NotNullViolation = 33,
+    Serialization = 34,
+    Deadlock = 35,
+    Unavailable = 36,
+    Database = 37,
+    TransactionDone = 38,
 }
 
 /// An open key-value store (`persistant_kv`).
