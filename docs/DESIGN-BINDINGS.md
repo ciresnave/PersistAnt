@@ -24,7 +24,7 @@ The registry only: `open_named` with a backend id, an endpoint (a URL or path) a
 (`kv`, `blob`, `rel`). These already take ids and strings rather than generic types. Traits, wrappers
 (`Faulty`, `Traced`), the `sql!` macro and `TestDb` are not bound.
 
-Order: key-value first, then blob. Relational last, because its value types need their own mapping. Whole-value
+Order: key-value first, then blob. Relational last, because its value types need their own mapping (section 6). Whole-value
 blob calls are bound in TypeScript, Python and C.
 
 ## 3. Records across languages
@@ -84,3 +84,69 @@ target is out: it cannot load a native library.
    not published): blocking calls, the same refusal tests, and the shared record fixtures. The C ABI is built
    (`crates/persistant-c`, not published): `open`, `get`, `put`, `delete`, a status code plus a JSON error, tested
    by a C program (CI job `c`, with AddressSanitizer). It does not read record schemas.
+
+## 6. Relational
+
+Built in TypeScript, tested on SQLite and PostgreSQL (`crates/persistant-node`; MySQL and MariaDB are not built into it); not built in Python or C. It covers `AnyRel`: `dialect`, `execute`, `execute_erased`, `query`,
+`begin`, and in a transaction `execute`, `query`, `erase_on_commit`, `commit` and `rollback`. Open is the same
+call as for the other kinds, and `needs` must name a `rel.*` id. Statements are written in the dialect the handle
+reports and are passed on as written; nothing translates SQL. Migrations, `sql!`, typed rows and
+`with_lock_held` are not bound.
+
+### Values
+
+A value crosses as the kind it has in `persistant_relational::Value`. A binding never converts one kind to
+another, and a host type it has no rule for is `invalidArgument`, not a string.
+
+| `Value` | TypeScript | Python | C tag |
+|---|---|---|---|
+| `Null` | `null` | `None` | `NULL` |
+| `Bool` | `boolean` | `bool` | `BOOL` |
+| `Int` | `bigint` | `int` | `INT` (`int64_t`) |
+| `Float` | `number` | `float` | `FLOAT` (`double`) |
+| `Text` | `string` | `str` | `TEXT` (pointer and length) |
+| `Bytes` | `Buffer` | `bytes` | `BYTES` (pointer and length) |
+
+- TypeScript: every integer column is a `bigint`, whatever its size, so a column's type does not change with the
+  row. A `number` parameter is always `Float`, including `1`; an integer parameter is a `bigint`. `undefined` is
+  refused: it is more often a mistake than a NULL.
+- A `bigint` or `int` outside `i64` is refused, never wrapped or rounded.
+- Python: `bool` is tested before `int`, which it subclasses.
+- A string with an unpaired surrogate is refused, never replaced.
+- What comes back is what the backend reports. A boolean column reads as an integer on SQLite, MySQL and MariaDB,
+  and MySQL returns some text as bytes. The binding does not repair this, because a row carries no column types.
+- `Value::Array` (PostgreSQL only) is not bound at first: a host list is refused. Binding it needs a way to give
+  the element type for an empty list or a `uuid[]`.
+
+A row is an array (TypeScript), tuple (Python) or indexed columns (C) in select order. `Row` has no column names,
+so a binding offers none. The number of rows affected is `bigint`, `int` or `uint64_t`. The C result is a handle
+read by row and column index; its pointers live until the handle is freed. A value from a newer library with no
+tag above is an error, not a `NULL`.
+
+### Transactions
+
+The Rust transaction borrows its backend, and a host object cannot hold that borrow. Each transaction is
+therefore owned by one task that also holds the open handle; the host object holds a channel to it. No `unsafe`
+is needed for this.
+
+- Calls on one transaction run one at a time, in the order sent.
+- `commit` and `rollback` end the task. A later call is `transactionDone`, a kind of the binding's own.
+- Dropping the channel (the host object is collected or closed) drops the transaction, which rolls it back. This
+  is a backstop: garbage collection has no deadline and the transaction holds its locks until then, so the
+  TypeScript wrapper also offers, and a Python one should offer, a scoped form that commits on return and rolls back on a throw.
+- A `commit` that fails reports the error and the transaction is over. It is never retried.
+
+### Errors
+
+One kind per `RelError` variant: `uniqueViolation`, `foreignKeyViolation`, `checkViolation`,
+`notNullViolation`, `serialization`, `deadlock`, `unavailable`, `unsupported`, `timedOut` (with `afterMs`),
+`database`, `backend`, and `unknown` for a newer variant. `constraint` and the server's `sqlstate`, `message`,
+`table`, `column` and `detail` cross as fields when present. `detail` can quote row values, so a program should
+not log the whole error without thought.
+
+### Order and tests
+
+TypeScript on SQLite first, then the server backends in CI, then Python, then C. The first step's tests: each row
+of the table round-trips, including `i64::MIN`, `i64::MAX`, 2^53 + 1, empty text and empty bytes; each refusal
+above; an unmet `rel.*` need refuses the open; a dropped transaction leaves nothing behind. The known-bad control
+is passing an integer through a float, which the 2^53 + 1 case must catch.

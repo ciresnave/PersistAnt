@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.3 — relational kind in the Node.js binding
+
+`crates/persistant-node` (not published) gains `openRel`: `execute`, `executeErased`, `query` and transactions, with values crossing as the kind the library has and errors as one kind per `RelError` variant (`docs/DESIGN-BINDINGS.md` section 6). Built for SQLite and PostgreSQL; MySQL, MariaDB, Python and C do not have it.
+
 ## 0.29.2 — fresh-lock issue text fixed; wrong-password tests against real servers
 
 The weekly fresh-lock workflow wrote "a consumer on a fresh lockfile is refused at `open_named`" into its issue even when it had found no new rows. It now says that only when there are rows to record; otherwise it names what did not finish and asks for the run to be read (#307: the macOS job never got a hosted runner, and Linux and Windows found no new row).

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The native half of the Node.js binding (`docs/DESIGN-BINDINGS.md`): the registry's key-value
-//! and whole-value blob surfaces and nothing else. It calls the Rust code; refusal and the capability matrix are the
+//! The native half of the Node.js binding (`docs/DESIGN-BINDINGS.md`): the registry's key-value,
+//! whole-value blob and relational surfaces and nothing else. It calls the Rust code; refusal and the capability matrix are the
 //! registry's own. An error crosses as a JSON object with a `kind`, which `index.mjs` turns into a
 //! `PersistAntError`; a panic is caught and crosses the same way.
+
+pub mod rel;
 
 use futures_util::FutureExt;
 use napi::bindgen_prelude::Buffer;
