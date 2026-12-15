@@ -160,6 +160,7 @@ mod tests {
     /// 2. `k` is `NOT NULL`: in the hand-written table `k BLOB PRIMARY KEY` accepts NULL, and two NULL keys
     ///    are two rows (SQLite's own rule for a non-STRICT table), so this one is a behaviour change;
     /// 3. identifiers are quoted, and `PRIMARY KEY (k)` is a table constraint: no effect on behaviour.
+    ///
     /// The adapter binds bytes and never a NULL key, so none of these is reachable through it. If UniSQL
     /// gains an option to omit `STRICT`, this test names what is left to decide. Test only: nothing
     /// public changes, and `ddl` still returns the hand-written statement.
@@ -190,5 +191,48 @@ mod tests {
             .replace("k BLOB,", "k BLOB PRIMARY KEY,");
         assert_ne!(theirs, hand);
         assert_eq!(normalised, hand);
+    }
+    /// Parity, `get` (ROADMAP row 59 follow-up): the statement `KvOnRelational::get` sends, per dialect,
+    /// pinned; PostgreSQL is passed through unchanged. The text is what UniSQL 0.36.2 writes. The same
+    /// statement run against live SQLite, beside an independent hand-written one, is
+    /// `persistant-sqlx/tests/kv_get_parity.rs`. The known-bad control: a source statement with another
+    /// key column translates to different text, so the pin can fail.
+    #[test]
+    fn get_translates_to_the_pinned_text_per_dialect() {
+        let sql = crate::on_relational::get_sql();
+        let key = [Value::Bytes(vec![1])];
+        let want = [
+            (Dialect::Postgres, sql.clone(), vec![Value::Bytes(vec![1])]),
+            (
+                Dialect::Sqlite,
+                "SELECT \"v\" FROM \"persistant_kv\" WHERE (\"k\" = ?1) AND ((\"expires_ms\" IS NULL) OR \
+                 (\"expires_ms\" > CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)))"
+                    .to_string(),
+                vec![Value::Bytes(vec![1])],
+            ),
+        ];
+        for (d, text, params) in want {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(&sql, &key)
+                .unwrap();
+            assert_eq!((got, bound), (text, params), "{d}");
+        }
+        let mysql = "SELECT `v` FROM `persistant_kv` WHERE (`k` = ?) AND ((`expires_ms` IS NULL) OR \
+                     (`expires_ms` > CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)))";
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(&sql, &key)
+                .unwrap();
+            assert_eq!(got, mysql, "{d}");
+            assert_eq!(bound, vec![Value::Bytes(vec![1])], "{d}");
+        }
+        let other = sql.replace("WHERE k = $1", "WHERE v = $1");
+        let (changed, _) = Translator::new(Dialect::Sqlite)
+            .unwrap()
+            .prepare(&other, &key)
+            .unwrap();
+        assert!(changed.contains("(\"v\" = ?1)"), "control: {changed}");
     }
 }

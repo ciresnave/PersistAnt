@@ -81,7 +81,7 @@ fn key_value(key: &str) -> Value {
 
 const DELETE_SQL: &str = "DELETE FROM persistant_kv WHERE k = $1";
 
-fn get_sql() -> String {
+pub(crate) fn get_sql() -> String {
     format!(
         "SELECT v FROM persistant_kv WHERE k = $1 \
          AND (expires_ms IS NULL OR expires_ms > {NOW})"
