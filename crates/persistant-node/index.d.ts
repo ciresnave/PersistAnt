@@ -29,6 +29,8 @@ export interface Page {
 
 export interface Blob {
   read(key: string): Promise<Buffer | null>;
+  /** The bytes `[offset, offset + length)`, or `null` if the key is absent; a range past the end returns the bytes that exist. `needs` must name `blob.read_range`. Numbers are converted to BigInt (a negative or non-integer is refused). */
+  readRange(key: string, offset: number | bigint, length: number | bigint): Promise<Buffer | null>;
   write(key: string, value: Buffer): Promise<void>;
   delete(key: string): Promise<void>;
   /** `true` if this call created the key; `false` if it was there and nothing changed. */

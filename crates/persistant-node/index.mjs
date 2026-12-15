@@ -40,6 +40,8 @@ export async function openBlob(backend, { needs, durability, path, url, urlEnv }
   const blob = await call(() => native.openBlob(backend, needs, durability, path, url, urlEnv));
   return {
     read: (key) => call(() => native.blobRead(blob, key)),
+    readRange: (key, offset, length) =>
+      call(() => native.blobReadRange(blob, key, BigInt(offset), BigInt(length))),
     write: (key, value) => call(() => native.blobWrite(blob, key, value)),
     delete: (key) => call(() => native.blobDelete(blob, key)),
     createExclusive: (key, value) => call(() => native.blobCreateExclusive(blob, key, value)),

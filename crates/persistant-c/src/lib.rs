@@ -482,6 +482,41 @@ pub unsafe extern "C" fn persistant_blob_read(
 /// # Safety
 /// See the module docs.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_read_range(
+    blob: *const Blob,
+    key: *const c_char,
+    offset: u64,
+    len: u64,
+    value: *mut Buf,
+    found: *mut bool,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if value.is_null() || found.is_null() {
+                return Err(invalid("value or found is NULL"));
+            }
+            value.write(Buf {
+                data: std::ptr::null_mut(),
+                len: 0,
+            });
+            *found = false;
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            if let Some(v) =
+                block(async { store.read_range(key, offset, len).await.map_err(blob_error) })?
+            {
+                value.write(buf(v));
+                *found = true;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn persistant_blob_write(
     blob: *const Blob,
     key: *const c_char,

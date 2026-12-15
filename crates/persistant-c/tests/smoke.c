@@ -49,7 +49,7 @@ static void expect_absent(const persistant_kv *kv, const char *key) {
 
 #define BLOB_NEEDS                                                                      \
     "\"needs\":[\"blob.read\",\"blob.write\",\"blob.delete\",\"blob.stat\",\"blob.list\","  \
-    "\"blob.create_exclusive\",\"blob.replace_atomic\",\"blob.append\"]"
+    "\"blob.create_exclusive\",\"blob.replace_atomic\",\"blob.append\",\"blob.read_range\"]"
 
 static void expect_blob(const persistant_blob *blob, const char *key, const char *want) {
     persistant_buf value;
@@ -107,6 +107,24 @@ static void blob_calls(const char *directory) {
     CHECK(persistant_blob_write(blob, "empty", NULL, 0, &error) == PERSISTANT_OK);
     expect_blob(blob, "empty", "");
 
+    /* A ranged read: the middle, a range running past the end (the bytes that exist), a range starting past the
+     * end (none), len 0 on a present key (empty), and an absent key (not found). */
+    CHECK(persistant_blob_write(blob, "r", (const uint8_t *)"0123456789", 10, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_read_range(blob, "r", 3, 4, &value, &found, &error) == PERSISTANT_OK);
+    CHECK(found && value.len == 4 && memcmp(value.data, "3456", 4) == 0);
+    persistant_buf_free(value);
+    CHECK(persistant_blob_read_range(blob, "r", 8, 100, &value, &found, &error) == PERSISTANT_OK);
+    CHECK(found && value.len == 2 && memcmp(value.data, "89", 2) == 0);
+    persistant_buf_free(value);
+    CHECK(persistant_blob_read_range(blob, "r", 50, 5, &value, &found, &error) == PERSISTANT_OK);
+    CHECK(found && value.len == 0);
+    persistant_buf_free(value);
+    CHECK(persistant_blob_read_range(blob, "r", 2, 0, &value, &found, &error) == PERSISTANT_OK);
+    CHECK(found && value.len == 0);
+    persistant_buf_free(value);
+    CHECK(persistant_blob_read_range(blob, "absent", 0, 5, &value, &found, &error) == PERSISTANT_OK);
+    CHECK(!found && value.data == NULL && value.len == 0);
+
     /* A listing pages in key order: two of three, then the rest. */
     CHECK(persistant_blob_write(blob, "p/2", NULL, 0, &error) == PERSISTANT_OK);
     CHECK(persistant_blob_write(blob, "p/1", NULL, 0, &error) == PERSISTANT_OK);
@@ -123,6 +141,7 @@ static void blob_calls(const char *directory) {
     persistant_string_free(json);
 
     refused(persistant_blob_read(NULL, "k", &value, &found, &error), PERSISTANT_INVALID_ARGUMENT, "blob is NULL");
+    refused(persistant_blob_read_range(NULL, "k", 0, 1, &value, &found, &error), PERSISTANT_INVALID_ARGUMENT, "blob is NULL");
     refused(persistant_blob_write(blob, "k", NULL, 3, &error), PERSISTANT_INVALID_ARGUMENT, "invalidArgument");
     refused(persistant_blob_create_exclusive(blob, "k", NULL, 0, NULL, &error), PERSISTANT_INVALID_ARGUMENT, "created");
     refused(persistant_blob_stat(blob, "k", NULL, &error), PERSISTANT_INVALID_ARGUMENT, "invalidArgument");

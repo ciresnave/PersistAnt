@@ -31,6 +31,8 @@ fn main() {
 }
 ```
 
+Run it with `cargo run`: it prints nothing, and exit code 0 means the assert passed. The `registry` feature alone offers the `memory` and `fs` backends; the SQL and server ones are separate features (see below).
+
 It states what the program needs (`kv.get`, `kv.put`; `Volatile` means losing the data at exit is fine), asks the
 registry for the backend named `memory`, and uses it. A backend that cannot give what was asked is refused at the
 open, by name. This block is the file `examples/hello.rs` (shown as plain text because it needs the `registry` feature, which a doc test of the default build does not have): CI builds and runs that file, and `tests/readme_hello.rs`

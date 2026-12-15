@@ -16,8 +16,24 @@ use persistant_relational::RelationalBackend;
 use persistant_sqlx::{Bounded, MysqlBackend};
 use std::time::Duration;
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() {
+/// The certification futures are large; a Windows main thread has a 1 MB stack, which they overflow.
+/// Run on a thread with room, so the same generator runs on every CI operating system (as `matrix_sqlite` does).
+fn main() {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime")
+                .block_on(run());
+        })
+        .expect("spawn")
+        .join()
+        .expect("generator thread");
+}
+
+async fn run() {
     let url = std::env::var("PERSISTANT_TEST_MYSQL_URL")
         .expect("PERSISTANT_TEST_MYSQL_URL must name a MySQL server");
     let db = MysqlBackend::connect(&url).await.expect("connect");

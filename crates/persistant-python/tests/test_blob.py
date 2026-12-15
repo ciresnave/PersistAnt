@@ -14,6 +14,7 @@ NEEDS = [
     "blob.create_exclusive",
     "blob.replace_atomic",
     "blob.append",
+    "blob.read_range",
 ]
 
 
@@ -37,6 +38,16 @@ class BlobTest(unittest.TestCase):
         self.assertEqual((entry["key"], entry["len"]), ("a", 3))
         self.blob.delete("a")
         self.assertIsNone(self.blob.read("a"))
+
+    def test_read_range(self):
+        self.blob.write("r", b"0123456789")
+        self.assertEqual(self.blob.read_range("r", 3, 4), b"3456")
+        self.assertEqual(self.blob.read_range("r", 8, 100), b"89")  # past the end: what exists
+        self.assertEqual(self.blob.read_range("r", 50, 5), b"")
+        self.assertEqual(self.blob.read_range("r", 2, 0), b"")
+        self.assertIsNone(self.blob.read_range("absent", 0, 5))
+        with self.assertRaises(OverflowError):  # a negative offset is refused, not wrapped
+            self.blob.read_range("r", -1, 2)
 
     def test_an_exclusive_create_happens_once(self):
         self.assertIs(self.blob.create_exclusive("k", b"first"), True)

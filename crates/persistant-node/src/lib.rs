@@ -7,7 +7,7 @@
 pub mod rel;
 
 use futures_util::FutureExt;
-use napi::bindgen_prelude::Buffer;
+use napi::bindgen_prelude::{BigInt, Buffer};
 use napi_derive::napi;
 use persistant::blob::{BlobBackend, BlobError, Entry};
 use persistant::capability::choose::Durability;
@@ -233,6 +233,31 @@ pub async fn open_blob(
 pub async fn blob_read(blob: &Blob, key: String) -> napi::Result<Option<Buffer>> {
     guard(async {
         let value = store(blob)?.read(&key).await.map_err(blob_error)?;
+        Ok(value.map(Buffer::from))
+    })
+    .await
+}
+
+/// `offset` and `len` are BigInt: a JavaScript number cannot carry every u64.
+#[napi]
+pub async fn blob_read_range(
+    blob: &Blob,
+    key: String,
+    offset: BigInt,
+    len: BigInt,
+) -> napi::Result<Option<Buffer>> {
+    guard(async {
+        let as_u64 = |n: BigInt, what: &str| match n.get_u64() {
+            (false, v, true) => Ok(v),
+            _ => Err(invalid(format!(
+                "{what} must be a non-negative integer below 2^64"
+            ))),
+        };
+        let (offset, len) = (as_u64(offset, "offset")?, as_u64(len, "len")?);
+        let value = store(blob)?
+            .read_range(&key, offset, len)
+            .await
+            .map_err(blob_error)?;
         Ok(value.map(Buffer::from))
     })
     .await

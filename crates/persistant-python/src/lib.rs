@@ -229,6 +229,21 @@ impl Blob {
         Ok(value.map(|v| PyBytes::new(py, &v)))
     }
 
+    /// The bytes `[offset, offset + len)` of `key`, or `None` if it is absent.
+    fn read_range<'py>(
+        &self,
+        py: Python<'py>,
+        key: &str,
+        offset: u64,
+        len: u64,
+    ) -> PyResult<Option<Bound<'py, PyBytes>>> {
+        let store = self.store()?;
+        let value = block(py, async {
+            store.read_range(key, offset, len).await.map_err(blob_error)
+        })?;
+        Ok(value.map(|v| PyBytes::new(py, &v)))
+    }
+
     fn write(&self, py: Python<'_>, key: &str, value: Vec<u8>) -> PyResult<()> {
         let store = self.store()?;
         block(py, async {

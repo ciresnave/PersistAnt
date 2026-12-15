@@ -82,13 +82,19 @@ persistant_status persistant_kv_put(const persistant_kv *kv, const char *key, co
 persistant_status persistant_kv_delete(const persistant_kv *kv, const char *key, char **error);
 
 /* A blob store. `options` as for persistant_kv_open, and "needs" must name a "blob.*" capability.
- * Whole values only: ranged reads and streamed writes are not bound. In every write, `value` may be
+ * Whole-value calls, and a ranged read (persistant_blob_read_range); streamed writes are not bound. In every write, `value` may be
  * NULL when `len` is 0. */
 persistant_status persistant_blob_open(const char *options, persistant_blob **out, char **error);
 
 /* A key that is not there is PERSISTANT_OK with *found false and an empty `value`. */
 persistant_status persistant_blob_read(const persistant_blob *blob, const char *key, persistant_buf *value,
                                        bool *found, char **error);
+
+/* The bytes [offset, offset + len) of a key, as persistant_blob_read otherwise: a key that is not there is
+ * PERSISTANT_OK with *found false. A range past the end returns the bytes that exist (possibly none). "needs"
+ * must name blob.read_range, and a backend that cannot read a range answers PERSISTANT_UNSUPPORTED. */
+persistant_status persistant_blob_read_range(const persistant_blob *blob, const char *key, uint64_t offset,
+                                             uint64_t len, persistant_buf *value, bool *found, char **error);
 
 persistant_status persistant_blob_write(const persistant_blob *blob, const char *key, const uint8_t *value,
                                         size_t len, char **error);
