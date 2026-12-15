@@ -4,7 +4,7 @@
 //! registry's own. An error crosses as a JSON object with a `kind`, which `index.mjs` turns into a
 //! `PersistAntError`; a panic is caught and crosses the same way.
 
-mod rel;
+pub mod rel;
 
 use futures_util::FutureExt;
 use napi::bindgen_prelude::Buffer;
