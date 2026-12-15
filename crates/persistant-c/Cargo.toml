@@ -3,7 +3,7 @@ name = "persistant-c"
 version.workspace = true
 edition = "2024"
 rust-version = "1.95"
-description = "C ABI for PersistAnt's key-value and blob kinds (ROADMAP row 15). Not published."
+description = "C ABI for PersistAnt's key-value, blob and relational kinds (ROADMAP row 15). Not published."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ciresnave/PersistAnt"
 publish = false
@@ -15,6 +15,6 @@ test = false
 doctest = false
 
 [dependencies]
-persistant = { path = "../..", features = ["registry", "registry-sqlite"] }
-tokio = { version = "1.53.2", features = ["rt-multi-thread"] }
+persistant = { path = "../..", features = ["registry", "registry-sqlite", "registry-postgres", "registry-mysql"] }
+tokio = { version = "1.53.2", features = ["rt-multi-thread", "sync"] }
 serde_json = "1.0.151"

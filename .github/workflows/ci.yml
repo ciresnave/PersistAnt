@@ -252,6 +252,9 @@ jobs:
           python3 build.py
           python3 -m unittest tests.test_rel -v
 
+      - name: C binding, relational kind (real PostgreSQL)
+        run: bash .github/scripts/c-rel.sh postgres "$PERSISTANT_TEST_DATABASE_URL"
+
   sqlite:
     name: SQLite (bundled library, no server)
     runs-on: ubuntu-latest
@@ -400,6 +403,9 @@ jobs:
           python3 build.py
           python3 -m unittest tests.test_rel -v
 
+      - name: C binding, relational kind (real MariaDB)
+        run: bash .github/scripts/c-rel.sh mariadb "$PERSISTANT_TEST_MYSQL_URL"
+
       # ROADMAP row 18: the consumer-CI check on MariaDB; the known-bad control (a leaf that does not exist) must exit 2.
       - name: consumer_ci example (MariaDB)
         run: |
@@ -484,6 +490,9 @@ jobs:
         run: |
           python3 build.py
           python3 -m unittest tests.test_rel -v
+
+      - name: C binding, relational kind (real MySQL)
+        run: bash .github/scripts/c-rel.sh mysql "$PERSISTANT_TEST_MYSQL_URL"
 
       # ROADMAP row 18: the consumer-CI check on MySQL; the known-bad control (a leaf that does not exist) must exit 2.
       - name: consumer_ci example (MySQL)
@@ -660,6 +669,8 @@ jobs:
             -I crates/persistant-c/include crates/persistant-c/tests/smoke.c \
             -L target/debug -lpersistant_c -o target/c-smoke
           LD_LIBRARY_PATH=target/debug target/c-smoke "$RUNNER_TEMP/kv.db"
+      - name: The relational calls, on SQLite
+        run: bash .github/scripts/c-rel.sh sqlite "$RUNNER_TEMP/rel.db"
 
   redis:
     name: Key-value on ${{ matrix.server }}

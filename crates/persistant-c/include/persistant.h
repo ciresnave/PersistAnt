@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0
  *
- * C ABI for PersistAnt's key-value and whole-value blob kinds (docs/DESIGN-BINDINGS.md). Hand-written: keep it in step
+ * C ABI for PersistAnt's key-value, whole-value blob and relational kinds (docs/DESIGN-BINDINGS.md). Hand-written: keep it in step
  * with src/lib.rs. Not a published or stable interface yet.
  *
  * Rules:
@@ -9,7 +9,8 @@
  *    is not NULL, *error is a JSON object with at least "kind" and "message" (an unmet open also has
  *    "providers"); free it with persistant_string_free. On PERSISTANT_OK *error is NULL.
  *  - What the library allocates, the library frees: persistant_kv_close, persistant_blob_close,
- *    persistant_buf_free, persistant_string_free. Never free() any of it.
+ *    persistant_rel_close, persistant_tx_free, persistant_rows_free, persistant_buf_free,
+ *    persistant_string_free. Never free() any of it.
  *  - A handle may be used from several threads at once. Close it once, after the last call on it.
  *  - Calls block. Do not call from inside an async runtime of the same process's Rust code.
  */
@@ -41,7 +42,17 @@ typedef enum persistant_status {
     PERSISTANT_BACKEND = 20,
     PERSISTANT_UNSUPPORTED = 21,
     PERSISTANT_CORRUPT = 22,
-    PERSISTANT_TIMED_OUT = 23
+    PERSISTANT_TIMED_OUT = 23,
+    /* relational calls (also PERSISTANT_BACKEND, _UNSUPPORTED and _TIMED_OUT) */
+    PERSISTANT_UNIQUE_VIOLATION = 30,
+    PERSISTANT_FOREIGN_KEY_VIOLATION = 31,
+    PERSISTANT_CHECK_VIOLATION = 32,
+    PERSISTANT_NOT_NULL_VIOLATION = 33,
+    PERSISTANT_SERIALIZATION = 34,
+    PERSISTANT_DEADLOCK = 35,
+    PERSISTANT_UNAVAILABLE = 36,
+    PERSISTANT_DATABASE = 37,
+    PERSISTANT_TRANSACTION_DONE = 38
 } persistant_status;
 
 typedef struct persistant_kv persistant_kv;
@@ -105,6 +116,95 @@ persistant_status persistant_blob_stat(const persistant_blob *blob, const char *
  * NULL for the first page. Free *page with persistant_string_free. */
 persistant_status persistant_blob_list(const persistant_blob *blob, const char *prefix, const char *after,
                                        uint32_t limit, char **page, char **error);
+
+/* The relational kind. Statements are written in the dialect of the database (persistant_rel_dialect)
+ * and passed on as written: placeholders are $1, $2 on SQLite and PostgreSQL and ? on MySQL and
+ * MariaDB. A value crosses as the kind it has; nothing is converted. A boolean column reads as
+ * INT on SQLite, and on MySQL and MariaDB a TINYINT(1) holding 0 or 1 reads as BOOL. */
+
+typedef enum persistant_value_kind {
+    PERSISTANT_VALUE_NULL = 0,
+    PERSISTANT_VALUE_BOOL = 1,
+    PERSISTANT_VALUE_INT = 2,
+    PERSISTANT_VALUE_FLOAT = 3,
+    PERSISTANT_VALUE_TEXT = 4, /* `data` and `len`: UTF-8, not NUL-terminated, may hold NUL */
+    PERSISTANT_VALUE_BYTES = 5 /* `data` and `len` */
+} persistant_value_kind;
+
+/* Only the member that `kind` names is read or set. `kind` is an int so that a value from a newer
+ * library, or a wrong one from a caller, is a number and not undefined behaviour. */
+typedef struct persistant_value {
+    int kind; /* persistant_value_kind */
+    bool boolean;
+    int64_t integer;
+    double number;
+    const uint8_t *data; /* may be NULL when `len` is 0 */
+    size_t len;
+} persistant_value;
+
+/* There is no default: 0 is none of them and is refused. */
+typedef enum persistant_isolation {
+    PERSISTANT_READ_COMMITTED = 1,
+    PERSISTANT_REPEATABLE_READ = 2,
+    PERSISTANT_SERIALIZABLE = 3
+} persistant_isolation;
+
+typedef struct persistant_rel persistant_rel;
+typedef struct persistant_tx persistant_tx;
+typedef struct persistant_rows persistant_rows;
+
+/* `options` as for persistant_kv_open, and "needs" must name a "rel.*" capability. */
+persistant_status persistant_rel_open(const char *options, persistant_rel **out, char **error);
+
+/* "sqlite", "postgres", "mysql" or "mariadb". Free with persistant_string_free. */
+persistant_status persistant_rel_dialect(const persistant_rel *rel, char **dialect, char **error);
+
+/* `params` may be NULL when `count` is 0. `affected` may be NULL. */
+persistant_status persistant_rel_execute(const persistant_rel *rel, const char *sql,
+                                         const persistant_value *params, size_t count,
+                                         uint64_t *affected, char **error);
+
+persistant_status persistant_rel_execute_erased(const persistant_rel *rel, const char *sql,
+                                                const persistant_value *params, size_t count,
+                                                uint64_t *affected, char **error);
+
+/* Free *rows with persistant_rows_free. */
+persistant_status persistant_rel_query(const persistant_rel *rel, const char *sql,
+                                       const persistant_value *params, size_t count,
+                                       persistant_rows **rows, char **error);
+
+persistant_status persistant_rel_begin(const persistant_rel *rel, int isolation, persistant_tx **tx,
+                                       char **error);
+
+/* Calls on one transaction run one at a time, in the order made. After commit or rollback, failed
+ * or not, every call is PERSISTANT_TRANSACTION_DONE; a failed commit is never retried. The handle
+ * must still be freed. */
+persistant_status persistant_tx_execute(const persistant_tx *tx, const char *sql,
+                                        const persistant_value *params, size_t count,
+                                        uint64_t *affected, char **error);
+
+persistant_status persistant_tx_query(const persistant_tx *tx, const char *sql,
+                                      const persistant_value *params, size_t count,
+                                      persistant_rows **rows, char **error);
+
+persistant_status persistant_tx_erase_on_commit(const persistant_tx *tx, char **error);
+persistant_status persistant_tx_commit(const persistant_tx *tx, char **error);
+persistant_status persistant_tx_rollback(const persistant_tx *tx, char **error);
+
+/* Freeing a transaction that was neither committed nor rolled back rolls it back, on the library's
+ * own time: the call returns before the rollback has finished. */
+void persistant_tx_free(persistant_tx *tx);
+
+/* Rows are in the order the database gave them, columns in select order; there are no column
+ * names. A row or column that is not there is PERSISTANT_INVALID_ARGUMENT. `data` in a value
+ * points into `rows` and lives until persistant_rows_free. */
+size_t persistant_rows_count(const persistant_rows *rows);
+size_t persistant_rows_columns(const persistant_rows *rows, size_t row);
+persistant_status persistant_rows_value(const persistant_rows *rows, size_t row, size_t column,
+                                        persistant_value *value, char **error);
+void persistant_rows_free(persistant_rows *rows);
+
+void persistant_rel_close(persistant_rel *rel);
 
 /* Each accepts NULL (or an empty buffer) and does nothing. Free each buffer and string once: a
  * buffer is passed by value, so your copy still points at the freed bytes afterwards. */

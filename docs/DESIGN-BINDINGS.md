@@ -87,8 +87,8 @@ target is out: it cannot load a native library.
 
 ## 6. Relational
 
-Built in TypeScript (`crates/persistant-node`) and Python (`crates/persistant-python`), both tested on SQLite,
-PostgreSQL, MySQL and MariaDB; not built in C. It covers `AnyRel`: `dialect`, `execute`, `execute_erased`, `query`,
+Built in TypeScript (`crates/persistant-node`), Python (`crates/persistant-python`) and C (`crates/persistant-c`),
+each tested on SQLite, PostgreSQL, MySQL and MariaDB. It covers `AnyRel`: `dialect`, `execute`, `execute_erased`, `query`,
 `begin`, and in a transaction `execute`, `query`, `erase_on_commit`, `commit` and `rollback`. Open is the same
 call as for the other kinds, and `needs` must name a `rel.*` id. Statements are written in the dialect the handle
 reports and are passed on as written; nothing translates SQL. Migrations, `sql!`, typed rows and
