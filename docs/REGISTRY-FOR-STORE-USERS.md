@@ -29,6 +29,12 @@ is in `providers()` only if **its Cargo feature is compiled in**: `registry` giv
 and `sqlite-full`, `registry-postgres` adds `postgres`, `registry-mysql` adds `mysql` and `mariadb`, `all-backends` is every one. Enable
 the feature of each backend you want an operator to be able to pick; upgrading alone adds none.
 
+**`mysql` and `mariadb` are separate ids, and each refuses the other's server.** A MariaDB server opened as `mysql` fails with
+`OpenError::ServerMismatch` ("the server is `kv-on-relational:mariadb`"); open it as `mariadb`, which takes `mysql://` or `mariadb://`
+URLs. This is intended, not a defect. `mariadb` declares no durability class (no power-loss run exists for it), so a need above
+`Volatile` does not list it (the refusal says "durability unknown"); a consumer that needs `Process` or `Machine` on MariaDB asks for
+that row (ROADMAP.md, queue).
+
 ## What each `Need` becomes
 
 Measured against `origin/main` at 0.9.28 (the `CreateIfAbsent` row at 0.9.41) (`matrix/*.tsv`, `src/registry.rs`).
