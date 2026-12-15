@@ -87,7 +87,7 @@ target is out: it cannot load a native library.
 
 ## 6. Relational
 
-Built in TypeScript, tested on SQLite and PostgreSQL (`crates/persistant-node`; MySQL and MariaDB are not built into it); not built in Python or C. It covers `AnyRel`: `dialect`, `execute`, `execute_erased`, `query`,
+Built in TypeScript, tested on SQLite, PostgreSQL, MySQL and MariaDB (`crates/persistant-node`); not built in Python or C. It covers `AnyRel`: `dialect`, `execute`, `execute_erased`, `query`,
 `begin`, and in a transaction `execute`, `query`, `erase_on_commit`, `commit` and `rollback`. Open is the same
 call as for the other kinds, and `needs` must name a `rel.*` id. Statements are written in the dialect the handle
 reports and are passed on as written; nothing translates SQL. Migrations, `sql!`, typed rows and
@@ -113,8 +113,9 @@ another, and a host type it has no rule for is `invalidArgument`, not a string.
 - A `bigint` or `int` outside `i64` is refused, never wrapped or rounded.
 - Python: `bool` is tested before `int`, which it subclasses.
 - A string with an unpaired surrogate is refused, never replaced.
-- What comes back is what the backend reports. A boolean column reads as an integer on SQLite, MySQL and MariaDB,
-  and MySQL returns some text as bytes. The binding does not repair this, because a row carries no column types.
+- What comes back is what the backend reports. A boolean column reads as an integer on SQLite; on MySQL and
+  MariaDB a `TINYINT(1)` holding 0 or 1 reads as a boolean and a larger byte as that integer. MySQL returns some
+  text as bytes. The binding does not repair this, because a row carries no column types.
 - `Value::Array` (PostgreSQL only) is not bound at first: a host list is refused. Binding it needs a way to give
   the element type for an empty list or a `uuid[]`.
 
@@ -142,7 +143,8 @@ One kind per `RelError` variant: `uniqueViolation`, `foreignKeyViolation`, `chec
 `notNullViolation`, `serialization`, `deadlock`, `unavailable`, `unsupported`, `timedOut` (with `afterMs`),
 `database`, `backend`, and `unknown` for a newer variant. `constraint` and the server's `sqlstate`, `message`,
 `table`, `column` and `detail` cross as fields when present. `detail` can quote row values, so a program should
-not log the whole error without thought.
+not log the whole error without thought. The MySQL and MariaDB driver fills none of the server fields and no
+constraint name, and an error it does not classify is `backend`, not `database`.
 
 ### Order and tests
 
