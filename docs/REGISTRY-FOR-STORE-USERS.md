@@ -33,7 +33,7 @@ the feature of each backend you want an operator to be able to pick; upgrading a
 `OpenError::ServerMismatch` ("the server is `kv-on-relational:mariadb`"); open it as `mariadb`, which takes `mysql://` or `mariadb://`
 URLs. This is intended, not a defect. `mariadb` declares no durability class (no power-loss run exists for it), so a need above
 `Volatile` does not list it (the refusal says "durability unknown"); a consumer that needs `Process` or `Machine` on MariaDB asks for
-that row (ROADMAP.md, queue).
+that class: it is queued (ROADMAP.md, queue item 14), and a consumer that needs it moves it up.
 
 ## What each `Need` becomes
 
