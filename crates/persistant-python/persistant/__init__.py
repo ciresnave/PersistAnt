@@ -93,6 +93,13 @@ class Blob:
         with _library_errors():
             return self._native.read_range(key, offset, length)
 
+    def read_range_if(self, key: str, offset: int, length: int, tag: str) -> bytes | None:
+        """As `read_range`, but only if the stored value still has `tag` (the `tag` of `stat`); a value replaced
+        since raises a `PersistAntError` of kind `changed`. A backend with no version token raises `unsupported`
+        (none of the registry's backends has one today). Name `blob.read_range.consistent` in `needs`."""
+        with _library_errors():
+            return self._native.read_range_if(key, offset, length, tag)
+
     def write(self, key: str, value: bytes) -> None:
         with _library_errors():
             self._native.write(key, value)

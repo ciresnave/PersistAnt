@@ -42,6 +42,8 @@ export async function openBlob(backend, { needs, durability, path, url, urlEnv }
     read: (key) => call(() => native.blobRead(blob, key)),
     readRange: (key, offset, length) =>
       call(() => native.blobReadRange(blob, key, BigInt(offset), BigInt(length))),
+    readRangeIf: (key, offset, length, tag) =>
+      call(() => native.blobReadRangeIf(blob, key, BigInt(offset), BigInt(length), tag)),
     write: (key, value) => call(() => native.blobWrite(blob, key, value)),
     writeStream: async (key, { atomic = false } = {}) => {
       const writer = await call(() => native.blobWriteStream(blob, key, atomic));

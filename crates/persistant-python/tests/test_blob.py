@@ -90,6 +90,13 @@ class BlobTest(unittest.TestCase):
         self.refused("invalidArgument", w.abort)
         self.assertEqual(self.blob.read("s"), b"a")
 
+    def test_read_range_if_is_refused_where_there_is_no_version_token(self):
+        # No registry backend has `blob.read_range.consistent` (the matrix says `no` for fs and memory), so the
+        # positive and `changed` paths are covered by persistant-blob's own conformance test, not here.
+        self.blob.write("r", b"0123456789")
+        tag = self.blob.stat("r")["tag"]
+        self.refused("unsupported", lambda: self.blob.read_range_if("r", 0, 3, tag or "none"))
+
     def test_an_exclusive_create_happens_once(self):
         self.assertIs(self.blob.create_exclusive("k", b"first"), True)
         self.assertIs(self.blob.create_exclusive("k", b"second"), False)

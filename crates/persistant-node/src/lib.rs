@@ -58,6 +58,7 @@ fn blob_error(e: BlobError) -> napi::Error {
     let kind = match e {
         BlobError::Backend(_) | BlobError::Io { .. } => "backend",
         BlobError::Unsupported(_) => "unsupported",
+        BlobError::Changed(_) => "changed",
         _ => "unknown",
     };
     fail(json!({"kind": kind, "message": message}))
@@ -348,6 +349,32 @@ pub async fn writer_abort(writer: &BlobWriter) -> napi::Result<()> {
     let sink = writer.take()?;
     writer.set(WriterState::Done);
     guard(async { sink.abort().await.map_err(blob_error) }).await
+}
+
+/// As `blob_read_range`, only if the stored value still has `tag`; otherwise the kind is `changed`.
+#[napi]
+pub async fn blob_read_range_if(
+    blob: &Blob,
+    key: String,
+    offset: BigInt,
+    len: BigInt,
+    tag: String,
+) -> napi::Result<Option<Buffer>> {
+    guard(async {
+        let as_u64 = |n: BigInt, what: &str| match n.get_u64() {
+            (false, v, true) => Ok(v),
+            _ => Err(invalid(format!(
+                "{what} must be a non-negative integer below 2^64"
+            ))),
+        };
+        let (offset, len) = (as_u64(offset, "offset")?, as_u64(len, "len")?);
+        let value = store(blob)?
+            .read_range_if(&key, offset, len, &tag)
+            .await
+            .map_err(blob_error)?;
+        Ok(value.map(Buffer::from))
+    })
+    .await
 }
 
 #[napi]

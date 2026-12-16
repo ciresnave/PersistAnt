@@ -90,6 +90,16 @@ test("a finished writer refuses more", async () => {
   assert.deepEqual(await blob.read("s"), Buffer.from("a"));
 });
 
+test("readRangeIf is refused where there is no version token", async () => {
+  // No registry backend has `blob.read_range.consistent` (the matrix says `no` for fs and memory), so the
+  // positive and `changed` paths are covered by persistant-blob's own conformance test, not here.
+  const blob = await fs();
+  await blob.write("r", Buffer.from("0123456789"));
+  const entry = await blob.stat("r");
+  await assert.rejects(() => blob.readRangeIf("r", 0, 3, entry.tag ?? "none"), refused("unsupported"));
+  await assert.rejects(() => blob.readRangeIf("r", -1, 3, "t"), refused("invalidArgument"));
+});
+
 test("write, read, stat and delete", async () => {
   const blob = await fs();
   assert.equal(await blob.read("a"), null);

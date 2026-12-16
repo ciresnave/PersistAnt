@@ -69,6 +69,7 @@ fn blob_error(e: BlobError) -> PyErr {
     let kind = match e {
         BlobError::Backend(_) | BlobError::Io { .. } => "backend",
         BlobError::Unsupported(_) => "unsupported",
+        BlobError::Changed(_) => "changed",
         _ => "unknown",
     };
     fail(json!({"kind": kind, "message": message}))
@@ -359,6 +360,26 @@ impl Blob {
         Ok(BlobWriter {
             state: Mutex::new(WriterState::Open(sink)),
         })
+    }
+
+    /// As `read_range`, but only if the stored value still has `tag` (from `stat`); otherwise the error
+    /// kind is `changed`.
+    fn read_range_if<'py>(
+        &self,
+        py: Python<'py>,
+        key: &str,
+        offset: u64,
+        len: u64,
+        tag: &str,
+    ) -> PyResult<Option<Bound<'py, PyBytes>>> {
+        let store = self.store()?;
+        let value = block(py, async {
+            store
+                .read_range_if(key, offset, len, tag)
+                .await
+                .map_err(blob_error)
+        })?;
+        Ok(value.map(|v| PyBytes::new(py, &v)))
     }
 
     fn write(&self, py: Python<'_>, key: &str, value: Vec<u8>) -> PyResult<()> {
