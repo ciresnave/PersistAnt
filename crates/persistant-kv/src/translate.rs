@@ -507,4 +507,104 @@ mod tests {
         let tr = Translator::new(Dialect::MySql).unwrap();
         assert_ne!(tr.prepare(&get_sql(), &p).unwrap().0, my);
     }
+    /// Parity, `ttl_remaining`, `purge_expired` and `count`: the statements per dialect, pinned (PostgreSQL passes
+    /// through), read with UniSQL 0.36.2. `count` has no `ORDER BY` and no `LIMIT`; its upper bound is bound once, in
+    /// placeholder order. Live SQLite: `persistant-sqlx/tests/kv_expiry_count_parity.rs`. The known-bad control: a
+    /// source statement with `<=` for `<` in the purge translates to different text, so the pin can fail.
+    #[test]
+    fn ttl_remaining_purge_and_count_translate_to_the_pinned_text() {
+        use crate::on_relational::{count_query, purge_expired_sql, ttl_remaining_sql};
+        const NOW_SQLITE: &str = "CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)";
+        const NOW_MYSQL: &str = "CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)";
+        let k = [Value::Bytes(vec![1])];
+        let sqlite = Translator::new(Dialect::Sqlite).unwrap();
+        assert_eq!(
+            sqlite.prepare(&ttl_remaining_sql(), &k).unwrap(),
+            (
+                format!(
+                    "SELECT \"expires_ms\" - {NOW_SQLITE} FROM \"persistant_kv\" WHERE ((\"k\" = ?1) AND \
+                     (\"expires_ms\" IS NOT NULL)) AND (\"expires_ms\" > {NOW_SQLITE})"
+                ),
+                k.to_vec()
+            )
+        );
+        assert_eq!(
+            sqlite.prepare(&purge_expired_sql(), &[]).unwrap(),
+            (
+                format!(
+                    "DELETE FROM \"persistant_kv\" WHERE (\"expires_ms\" IS NOT NULL) AND (\"expires_ms\" <= {NOW_SQLITE})"
+                ),
+                vec![]
+            )
+        );
+        let (cq, cp) = count_query("a");
+        assert_eq!(cp, vec![Value::Bytes(vec![97]), Value::Bytes(vec![98])]);
+        assert_eq!(
+            sqlite.prepare(&cq, &cp).unwrap(),
+            (
+                format!(
+                    "SELECT COUNT(*) FROM \"persistant_kv\" WHERE ((\"k\" >= ?1) AND ((\"expires_ms\" IS NULL) OR \
+                     (\"expires_ms\" > {NOW_SQLITE}))) AND (\"k\" < ?2)"
+                ),
+                cp.clone()
+            )
+        );
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let tr = Translator::new(d.clone()).unwrap();
+            assert_eq!(
+                tr.prepare(&ttl_remaining_sql(), &k).unwrap(),
+                (
+                    format!(
+                        "SELECT `expires_ms` - {NOW_MYSQL} FROM `persistant_kv` WHERE ((`k` = ?) AND \
+                         (`expires_ms` IS NOT NULL)) AND (`expires_ms` > {NOW_MYSQL})"
+                    ),
+                    k.to_vec()
+                ),
+                "{d}"
+            );
+            assert_eq!(
+                tr.prepare(&purge_expired_sql(), &[]).unwrap(),
+                (
+                    format!(
+                        "DELETE FROM `persistant_kv` WHERE (`expires_ms` IS NOT NULL) AND (`expires_ms` <= {NOW_MYSQL})"
+                    ),
+                    vec![]
+                ),
+                "{d}"
+            );
+            assert_eq!(
+                tr.prepare(&cq, &cp).unwrap(),
+                (
+                    format!(
+                        "SELECT COUNT(*) FROM `persistant_kv` WHERE ((`k` >= ?) AND ((`expires_ms` IS NULL) OR \
+                         (`expires_ms` > {NOW_MYSQL}))) AND (`k` < ?)"
+                    ),
+                    cp.clone()
+                ),
+                "{d}"
+            );
+        }
+        // A prefix with no upper bound (all 0xFF bytes) has one parameter and no `k < ?` term.
+        let (open_q, open_p) = count_query("");
+        assert_eq!(open_p.len(), 1);
+        assert!(!sqlite.prepare(&open_q, &open_p).unwrap().0.contains("?2"));
+        // PostgreSQL passes through unchanged.
+        let pg = Translator::new(Dialect::Postgres).unwrap();
+        for (q, p) in [
+            (ttl_remaining_sql(), k.to_vec()),
+            (purge_expired_sql(), vec![]),
+            (cq.clone(), cp.clone()),
+        ] {
+            assert_eq!(pg.prepare(&q, &p).unwrap(), (q.clone(), p));
+        }
+        // Control: another comparison in the source gives other text.
+        let other = purge_expired_sql().replace("<= CAST", "< CAST");
+        assert!(
+            sqlite
+                .prepare(&other, &[])
+                .unwrap()
+                .0
+                .contains("\"expires_ms\" < ")
+        );
+    }
 }

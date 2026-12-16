@@ -81,6 +81,30 @@ fn key_value(key: &str) -> Value {
 
 pub(crate) const DELETE_SQL: &str = "DELETE FROM persistant_kv WHERE k = $1";
 
+pub(crate) fn ttl_remaining_sql() -> String {
+    format!(
+        "SELECT expires_ms - {NOW} FROM persistant_kv \
+         WHERE k = $1 AND expires_ms IS NOT NULL AND expires_ms > {NOW}"
+    )
+}
+
+pub(crate) fn purge_expired_sql() -> String {
+    format!("DELETE FROM persistant_kv WHERE expires_ms IS NOT NULL AND expires_ms <= {NOW}")
+}
+
+/// The statement behind `count`: the live rows under `prefix`, in one statement so it is one snapshot.
+pub(crate) fn count_query(prefix: &str) -> (String, Vec<Value>) {
+    let mut sql = format!(
+        "SELECT count(*) FROM persistant_kv WHERE k >= $1 AND (expires_ms IS NULL OR expires_ms > {NOW})"
+    );
+    let mut params = vec![Value::Bytes(prefix.as_bytes().to_vec())];
+    if let Some(upper) = upper_bound(prefix.as_bytes()) {
+        params.push(Value::Bytes(upper));
+        sql.push_str(" AND k < $2");
+    }
+    (sql, params)
+}
+
 pub(crate) fn get_sql() -> String {
     format!(
         "SELECT v FROM persistant_kv WHERE k = $1 \
@@ -938,10 +962,7 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
     async fn ttl_remaining(&self, key: &str) -> Result<Option<Duration>, KvError> {
         let rows = self
             .qry(
-                &format!(
-                    "SELECT expires_ms - {NOW} FROM persistant_kv \
-                     WHERE k = $1 AND expires_ms IS NOT NULL AND expires_ms > {NOW}"
-                ),
+                &ttl_remaining_sql(),
                 &[Value::Bytes(key.as_bytes().to_vec())],
             )
             .await
@@ -954,26 +975,12 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
     }
 
     async fn purge_expired(&self) -> Result<u64, KvError> {
-        self.exec(
-            &format!(
-                "DELETE FROM persistant_kv WHERE expires_ms IS NOT NULL AND expires_ms <= {NOW}"
-            ),
-            &[],
-        )
-        .await
-        .map_err(err)
+        self.exec(&purge_expired_sql(), &[]).await.map_err(err)
     }
 
     async fn count(&self, prefix: &str) -> Result<u64, KvError> {
         // The same key range as `list`, in one statement, so it is one snapshot.
-        let mut sql = format!(
-            "SELECT count(*) FROM persistant_kv WHERE k >= $1 AND (expires_ms IS NULL OR expires_ms > {NOW})"
-        );
-        let mut params = vec![Value::Bytes(prefix.as_bytes().to_vec())];
-        if let Some(upper) = upper_bound(prefix.as_bytes()) {
-            params.push(Value::Bytes(upper));
-            sql.push_str(" AND k < $2");
-        }
+        let (sql, params) = count_query(prefix);
         let rows = self.qry(&sql, &params).await.map_err(err)?;
         rows.first()
             .and_then(|r| r.int(0))
