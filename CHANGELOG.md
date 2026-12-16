@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.7 — ranged reads in the C, Python and Node bindings; the driver features are tested; dependencies refreshed
+
+`persistant-c`, `persistant-python` and `persistant-node` (none published) gain a ranged read of a blob: `persistant_blob_read_range`, `Blob.read_range` and `readRange` (BigInt offsets, so an offset above 2^53 is exact; a negative or 2^64 value is refused). A range past the end returns the bytes that exist; an absent key is not found. Python and Node ran locally on Windows, each with its mutations seen red; the C function and its `smoke.c` cases have not been compiled where this was written, so CI is their first run.
+
+`persistant-sqlx` has a test that `sqlite` and `mysql` are separate driver features (the default build has neither). `examples/matrix_mysql.rs` runs its generator on a 64 MB stack thread, as `matrix_sqlite` does; it compiles and has not been run here. `cargo update` moved five packages (`autocfg`, `hpke`, `tracing`, `tracing-subscriber`, `rustc-hash`); afterwards `cargo update --dry-run` locks nothing further. `capant` is required at 0.1.20.
+
+Docs: `fs-durable` on Windows in UPGRADING, the `mysql` and `mariadb` ids refusing each other's server, the README hello program's output, `docs/DESIGN-CAPANT-TYPES.md` (CapAnt chose to keep the two type sets), and a design note for streamed writes and for Go and .NET. ROADMAP rows 15, 53 and 68 and the dependency table are brought up to date.
+
 ## 0.29.6 — `fs-durable` on Windows, with a power-cut proof on NTFS
 
 `OpendalBlob::sync_directories` was a no-op on Windows. With a scratch directory it now flushes every directory from the
