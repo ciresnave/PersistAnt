@@ -187,7 +187,7 @@ What would have to hold before anyone builds either:
 - **The header is a contract.** Today it is hand-written and kept in step by hand (its own comment says so). A language over it needs a version number in the library (`persistant_abi_version()`) and a test that fails when a signature in `persistant.h` and in `src/lib.rs` differ. Neither exists.
 - **Ownership is only in comments.** Each language would copy the rules "the library frees what it allocates" into its wrapper by reading the header. A mistake is a leak or a double free, found only under a sanitizer.
 - **Distribution is not decided.** A Go module or a NuGet package is a new publication channel, and publishing is the PM's (section 5, item 3). Without it, a Go or .NET program would build the library itself.
-- **No consumer asks.** The survey (`docs/CONSUMERS.md`) names no Go or .NET project. Per portfolio rule 6.31, nothing starts until one does.
+- **No consumer asks.** The survey (`docs/CONSUMERS.md`) names no Go or .NET project. Per portfolio rule 6.31 that sets the work's rank, not whether it is done: it comes after the rows a consumer needs, and the ABI version and signature-match test is its first step.
 
 Recommendation: do 7.1 for the C ABI only when a consumer needs a streamed write from C, Python or Node (none does today), and do the ABI version and signature-match test first if Go or .NET is ever asked for, since every later language depends on it.
 
