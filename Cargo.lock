@@ -1889,6 +1889,7 @@ dependencies = [
  "persistant-kv",
  "persistant-macros",
  "persistant-relational",
+ "persistant-sqlx",
  "serde",
  "serde_json",
  "sha2",

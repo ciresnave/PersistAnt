@@ -88,7 +88,7 @@ sqlx-driver = ["dep:persistant-sqlx", "relational"]
 # offers `memory` and `fs`; `registry-sqlite` adds `sqlite` and `sqlite-full`; `registry-postgres`, `registry-mysql`, `registry-redis`, `registry-tokio-postgres` add the servers; `all-backends` is every one.
 registry = ["kv", "core", "opendal-driver"]
 registry-sqlite = ["registry", "sqlx-driver", "persistant-sqlx/sqlite"]
-registry-postgres = ["registry", "sqlx-driver"]
+registry-postgres = ["registry", "sqlx-driver", "persistant-sqlx/postgres"]
 registry-mysql = ["registry", "sqlx-driver", "persistant-sqlx/mysql"]
 registry-redis = ["registry", "dep:persistant-redis"]
 registry-tokio-postgres = ["registry", "relational", "dep:persistant-tokio-postgres"]

@@ -2,6 +2,8 @@
 //! Column types carried as canonical text. The PostgreSQL formatters are shared with the other
 //! PostgreSQL driver (`persistant_relational::pg_wire`); MySQL's wire forms are read here.
 
+// Each driver (and the tests) uses a different subset of these shared formatters.
+#[allow(unused_imports)]
 pub(crate) use persistant_relational::pg_wire::{
     date_text, f32_shortest, inet_text, json_string_array, naive_text, numeric_text, pg_date,
     pg_time, pg_timestamp, time_text, utc_text, uuid_text,

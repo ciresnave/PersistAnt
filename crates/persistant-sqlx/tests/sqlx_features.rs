@@ -41,9 +41,9 @@ fn sqlx_features(extra: &[&str]) -> Vec<String> {
 }
 
 fn check(features: &[String]) {
-    // Positive control: the list is read (sqlx's own `postgres` feature is in it).
+    // Positive control: the list is read (sqlx's own `migrate` feature is in every build).
     assert!(
-        features.iter().any(|f| f == "postgres"),
+        features.iter().any(|f| f == "migrate"),
         "feature list not read: {features:?}"
     );
     // Cargo unifies features: either one here changes what a consumer's `sqlx::query!` returns.

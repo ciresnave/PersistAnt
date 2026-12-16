@@ -12,8 +12,11 @@
 //! implements it for each backend, and `persistant_relational::migrate_conformance` decides what the
 //! implementation actually promises.
 
+#[cfg(feature = "postgres")]
 use crate::{PgBackend, classify};
-use persistant_relational::{MigrateError, MigrateReport, Migrates, Migration, RelError};
+use persistant_relational::{MigrateError, Migration, RelError};
+#[cfg(any(feature = "postgres", feature = "mysql"))]
+use persistant_relational::{MigrateReport, Migrates};
 use sqlx::SqlSafeStr;
 use sqlx::migrate::{Migration as SqlxMigration, MigrationType, Migrator};
 
@@ -296,6 +299,7 @@ where
     .map_err(backend_error)
 }
 
+#[cfg(feature = "postgres")]
 impl Migrates for PgBackend {
     async fn migrate(&self, migrations: &[Migration]) -> Result<MigrateReport, MigrateError> {
         run_on_own_connection!(
@@ -322,6 +326,7 @@ impl Migrates for PgBackend {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl PgBackend {
     /// Apply `migrations` in version order, skipping those already applied, in the ledger
     /// `_sqlx_migrations` of the connection's current schema. See [`Migrates::migrate`].
@@ -436,6 +441,7 @@ impl PgBackend {
     }
 }
 
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 /// Run `migrations` on the scratch backend `b` and, if asked, read its catalog stamped with what was
 /// applied. `ledger` reads the scratch backend's own ledger (it needs the backend's concrete type).
 pub(crate) async fn scratch_run<B, L>(

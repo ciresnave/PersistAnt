@@ -7,7 +7,8 @@
 //! [`PgBackend`](crate::PgBackend) decodes them, so a statement moves between the two with no change
 //! to its call site beyond the argument of `fetch_*`. No raw connection is exposed.
 
-use crate::{bind, bind_hinted, classify, decode};
+use crate::classify;
+use crate::pg::{bind, bind_hinted, decode};
 use persistant_relational::{
     ArrayElem, Dialect, RelError, Row, Runner, Sql, Value, prepare_hinted,
 };

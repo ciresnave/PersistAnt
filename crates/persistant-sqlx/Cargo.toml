@@ -13,14 +13,16 @@ keywords = ["sql", "postgres", "sqlx", "persistence"]
 categories = ["database"]
 
 [features]
+# PostgreSQL (PgBackend, native COPY, advisory locks, dump).
+postgres = ["sqlx/postgres"]
 # SQLite is compiled in (bundled C library): opt in.
 sqlite = ["sqlx/sqlite"]
 # MySQL and MariaDB (pure Rust driver).
 mysql = ["sqlx/mysql"]
 # `OnPool` and `OnConn`: run `persistant::sqlx_query!` statements on an sqlx pool or connection (docs/DESIGN-SQLX-BRIDGE.md section 6).
-bridge = ["persistant-relational/sql"]
+bridge = ["postgres", "persistant-relational/sql"]
 # `persistant_sqlx::dump`: encrypted dump of a PostgreSQL database, per-table digests, checked restore (docs/DESIGN-DUMP.md).
-dump = ["dep:age", "dep:sha2", "dep:serde", "dep:serde_json", "dep:futures-util"]
+dump = ["postgres", "dep:age", "dep:sha2", "dep:serde", "dep:serde_json", "dep:futures-util"]
 
 [dependencies]
 persistant-core = { workspace = true }
@@ -31,7 +33,7 @@ jiff = { version = "1", default-features = false, features = ["std"] }
 # `Bytes` and `Stream`, the types of `native` COPY (sqlx's own COPY API speaks them).
 bytes = "1"
 futures-core = "0.3"
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate"] }
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "migrate"] }
 # `dump` only.
 age = { version = "0.13.0", default-features = false, optional = true }
 sha2 = { version = "0.11", optional = true }
@@ -40,6 +42,9 @@ serde_json = { version = "1.0.151", optional = true }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
+# The tests and examples cover PostgreSQL as well as the other drivers: turn the feature on for them only (a normal
+# build of this crate does not compile `sqlx-postgres` unless a consumer asks for `postgres`).
+persistant-sqlx = { path = ".", features = ["postgres"] }
 sha2 = "0.11"
 tempfile = "3.27.0"
 # The matrix examples certify `text.index` (`persistant_kv::text_conformance`).
