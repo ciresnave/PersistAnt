@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.8 — Tests: the SQL `kv-on-relational` sends is pinned, per dialect, against what UniSQL translates it to
+
+The statements `KvOnRelational` runs (get, put, delete, put-if-absent, compare-and-swap, compare-and-delete, the ordered and prefix scans, count, the TTL sweep, the MySQL and MariaDB two-step claim, and `batch`'s locking read) are now pinned as text for PostgreSQL, SQLite, MySQL and MariaDB, including the order MySQL's positional parameters are bound in. UniSQL's SQLite DDL for the table is probed against the hand-written one: it differs in three documented ways (`STRICT`, `NOT NULL` on `k`, quoted identifiers). Live SQLite tests run each operation against an independent statement or a Rust model on twin databases (`kv_get_parity`, `kv_put_parity`, `kv_delete_parity`, `kv_conditional_parity`, `kv_scan_parity`). `claim_two_step` and `batch` now build their statements from the same functions the pins cover; the SQL text is unchanged. Each test has a known-bad control and a mutation seen red. MySQL and MariaDB are text pins only here; their live runs are CI's.
+
 ## 0.29.7 — ranged reads in the C, Python and Node bindings; the driver features are tested; dependencies refreshed
 
 `persistant-c`, `persistant-python` and `persistant-node` (none published) gain a ranged read of a blob: `persistant_blob_read_range`, `Blob.read_range` and `readRange` (BigInt offsets, so an offset above 2^53 is exact; a negative or 2^64 value is refused). A range past the end returns the bytes that exist; an absent key is not found. Python and Node ran locally on Windows, each with its mutations seen red; the C function and its `smoke.c` cases have not been compiled where this was written, so CI is their first run.
