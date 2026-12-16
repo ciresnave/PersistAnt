@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.9 — docs.rs builds with feature badges; CI builds the documentation with warnings as errors (docs and CI only)
+
+Every library crate now has `[package.metadata.docs.rs]` (`all-features`, `--cfg docsrs`) and `#![cfg_attr(docsrs, feature(doc_cfg))]`, so docs.rs shows which feature gates an item. A new CI job `docs` runs `cargo doc` on stable and as docs.rs builds it (nightly) with `-D warnings`; it found five broken intra-doc links, now fixed (a private constant in `persistant-opendal`, `Migrates::migrate` and `TlsPolicy::Require` in `persistant-sqlx`, `Workload::id` and a `durability` link in `persistant-core`). No code change.
+
 ## 0.30.8 — capant 0.1.27; UPGRADING headings name the real versions (docs and a dependency bump)
 
 `capant` goes from 0.1.20 to 0.1.27 (the only dependency behind; no code change was needed, the capant view and gate tests are run before this merges). `docs/UPGRADING.md`: the headings that said "Next breaking release" and "The release after 0.20.0" now say 0.30.0, 0.29.0, 0.25.0 and 0.21.0, in descending order.
