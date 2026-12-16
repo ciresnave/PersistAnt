@@ -88,6 +88,15 @@ pub(crate) fn get_sql() -> String {
     )
 }
 
+/// The row-lock suffix of `batch`'s `Require` read: SQLite has no row locks.
+pub(crate) fn lock_suffix(d: &Dialect) -> &'static str {
+    if *d == Dialect::Sqlite {
+        ""
+    } else {
+        " FOR UPDATE"
+    }
+}
+
 pub(crate) fn put_sql() -> String {
     format!(
         "INSERT INTO persistant_kv (k, v, expires_ms) \
@@ -511,11 +520,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                     let rows = self
                         .tx_qry(
                             tx,
-                            &format!(
-                                "SELECT v FROM persistant_kv WHERE k = $1 \
-                                 AND (expires_ms IS NULL OR expires_ms > {NOW}){lock}",
-                                lock = self.lock_clause()
-                            ),
+                            &format!("{}{}", get_sql(), self.lock_clause()),
                             &[Value::Bytes(key.as_bytes().to_vec())],
                         )
                         .await?;
@@ -536,24 +541,15 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                         }
                         continue;
                     }
-                    let insert = format!(
-                        "INSERT INTO persistant_kv (k, v, expires_ms) \
-                         VALUES ($1, $2, CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END) \
-                         ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, expires_ms = EXCLUDED.expires_ms"
-                    );
-                    let insert_if_absent = format!(
-                        "{insert} \
-                         WHERE persistant_kv.expires_ms IS NOT NULL AND persistant_kv.expires_ms <= {NOW}"
-                    );
                     let sql = if required_absent.contains(key.as_str()) {
-                        &insert_if_absent
+                        put_if_absent_sql()
                     } else {
-                        &insert
+                        put_sql()
                     };
                     let n = self
                         .tx_exec(
                             tx,
-                            sql,
+                            &sql,
                             &[
                                 Value::Bytes(key.as_bytes().to_vec()),
                                 Value::Bytes(value.clone()),
@@ -566,12 +562,8 @@ impl<R: RelationalBackend> KvOnRelational<R> {
                     }
                 }
                 BatchOp::Delete { key } | BatchOp::DeleteErased { key } => {
-                    self.tx_exec(
-                        tx,
-                        "DELETE FROM persistant_kv WHERE k = $1",
-                        &[Value::Bytes(key.as_bytes().to_vec())],
-                    )
-                    .await?;
+                    self.tx_exec(tx, DELETE_SQL, &[Value::Bytes(key.as_bytes().to_vec())])
+                        .await?;
                 }
             }
         }
@@ -636,11 +628,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
 
     /// SQLite has no row locks; its write transaction is already exclusive (`BEGIN IMMEDIATE`).
     fn lock_clause(&self) -> &'static str {
-        if *self.tr.dialect() == Dialect::Sqlite {
-            ""
-        } else {
-            " FOR UPDATE"
-        }
+        lock_suffix(self.tr.dialect())
     }
 
     /// [`KvBackend::get`] inside the caller's transaction (`kv.in_relational_transaction`): it sees

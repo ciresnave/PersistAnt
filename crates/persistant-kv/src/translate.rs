@@ -481,4 +481,30 @@ mod tests {
             );
         }
     }
+    /// Parity, `batch`'s `Require` read: the pinned `get` statement plus `FOR UPDATE` on the server dialects, so the
+    /// precondition holds the row's lock until the batch commits; SQLite has no row locks and no suffix. `batch` and
+    /// `batch_in` build their put, put-if-absent and delete from the same functions the single-key tests pin.
+    #[test]
+    fn the_batch_require_read_locks_the_row_on_server_dialects() {
+        use crate::on_relational::{get_sql, lock_suffix};
+        let p = [Value::Bytes(vec![0])];
+        let pg = "SELECT v FROM persistant_kv WHERE k = $1 AND (expires_ms IS NULL OR expires_ms > CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)) FOR UPDATE";
+        let my = "SELECT `v` FROM `persistant_kv` WHERE (`k` = ?) AND ((`expires_ms` IS NULL) OR (`expires_ms` > CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED))) FOR UPDATE";
+        for (d, want) in [
+            (Dialect::Postgres, pg),
+            (Dialect::MySql, my),
+            (Dialect::MariaDb, my),
+        ] {
+            let tr = Translator::new(d.clone()).unwrap();
+            let (got, bound) = tr
+                .prepare(&format!("{}{}", get_sql(), lock_suffix(&d)), &p)
+                .unwrap();
+            assert_eq!(got, want, "{d}");
+            assert_eq!(bound, p.to_vec(), "{d}");
+        }
+        assert_eq!(lock_suffix(&Dialect::Sqlite), "");
+        // Control: without the suffix the text differs, so the pin is not matching a prefix.
+        let tr = Translator::new(Dialect::MySql).unwrap();
+        assert_ne!(tr.prepare(&get_sql(), &p).unwrap().0, my);
+    }
 }
