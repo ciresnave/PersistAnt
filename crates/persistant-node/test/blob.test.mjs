@@ -18,6 +18,7 @@ const needs = [
   "blob.create_exclusive",
   "blob.replace_atomic",
   "blob.append",
+  "blob.read_range",
 ];
 
 const fs = () => {
@@ -27,6 +28,20 @@ const fs = () => {
 };
 
 const refused = (kind) => (e) => e instanceof PersistAntError && e.kind === kind;
+
+test("read_range: the middle, past the end, absent, and refused offsets", async () => {
+  const blob = await fs();
+  await blob.write("r", Buffer.from("0123456789"));
+  assert.deepEqual(await blob.readRange("r", 3, 4), Buffer.from("3456"));
+  assert.deepEqual(await blob.readRange("r", 8, 100), Buffer.from("89"));
+  assert.deepEqual(await blob.readRange("r", 50, 5), Buffer.alloc(0));
+  assert.deepEqual(await blob.readRange("r", 2n, 0n), Buffer.alloc(0));
+  assert.equal(await blob.readRange("absent", 0, 5), null);
+  // An offset above 2^53 is carried exactly (a Number would round it): past the end, so empty.
+  assert.deepEqual(await blob.readRange("r", 2n ** 53n + 1n, 1), Buffer.alloc(0));
+  await assert.rejects(() => blob.readRange("r", -1, 2), refused("invalidArgument"));
+  await assert.rejects(() => blob.readRange("r", 0, 2n ** 64n), refused("invalidArgument"));
+});
 
 test("write, read, stat and delete", async () => {
   const blob = await fs();

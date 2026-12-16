@@ -138,9 +138,9 @@ dependencies = [
 
 [[package]]
 name = "autocfg"
-version = "1.5.1"
+version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "backon"
@@ -968,9 +968,9 @@ dependencies = [
 
 [[package]]
 name = "hpke"
-version = "0.15.2"
+version = "0.15.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34d620bb85b79e01a3447fa82ac496a7b8e1c4e63d961c18593f0a80f2f4741b"
+checksum = "3b4701beb608543585b5bfe6bb8e8b3cad9ed9164146917f438d40bd02878b38"
 dependencies = [
  "aead",
  "chacha20poly1305",
@@ -1723,7 +1723,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistant"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "capant",
  "futures-util",
@@ -1746,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-blob"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "persistant-core",
  "tokio",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-c"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "persistant",
  "serde_json",
@@ -1765,7 +1765,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-core"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "capant",
  "windows-sys 0.101.0",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-kv"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "persistant-blob",
  "persistant-core",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-macros"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "proc-macro2",
  "serde_json",
@@ -1800,7 +1800,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-migrate"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "persistant-relational",
  "persistant-sqlx",
@@ -1813,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-node"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "futures-util",
  "napi",
@@ -1826,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-opendal"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "futures-util",
  "opendal",
@@ -1840,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-python"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "futures-util",
  "persistant",
@@ -1852,7 +1852,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-redis"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "persistant-core",
  "persistant-kv",
@@ -1863,7 +1863,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-relational"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "jiff",
  "persistant-core",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-sqlx"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "age",
  "bytes",
@@ -1900,7 +1900,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-tokio-postgres"
-version = "0.29.6"
+version = "0.29.7"
 dependencies = [
  "crc",
  "deadpool-postgres",
@@ -2336,9 +2336,9 @@ dependencies = [
 
 [[package]]
 name = "rustc-hash"
-version = "2.1.4"
+version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
 
 [[package]]
 name = "rustc_version"
@@ -3209,9 +3209,9 @@ dependencies = [
 
 [[package]]
 name = "tracing"
-version = "0.1.44"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "log",
  "pin-project-lite",
@@ -3238,9 +3238,9 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "sharded-slab",
  "thread_local",

@@ -59,6 +59,12 @@ class Blob:
         with _library_errors():
             return self._native.read(key)
 
+    def read_range(self, key: str, offset: int, length: int) -> bytes | None:
+        """The bytes `[offset, offset + length)` of `key`, or `None` if it is absent. A range past the end
+        returns the bytes that exist. `needs` must name `blob.read_range`; a negative number is refused."""
+        with _library_errors():
+            return self._native.read_range(key, offset, length)
+
     def write(self, key: str, value: bytes) -> None:
         with _library_errors():
             self._native.write(key, value)

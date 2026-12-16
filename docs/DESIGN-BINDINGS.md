@@ -154,3 +154,41 @@ TypeScript on SQLite first, then the server backends in CI, then Python, then C.
 of the table round-trips, including `i64::MIN`, `i64::MAX`, 2^53 + 1, empty text and empty bytes; each refusal
 above; an unmet `rel.*` need refuses the open; a dropped transaction leaves nothing behind. The known-bad control
 is passing an integer through a float, which the 2^53 + 1 case must catch.
+
+## 7. Streamed writes, and a base for other languages
+
+Design only. Read at PersistAnt `d6be1f7` on the working branch (0.29.6 plus unmerged work): ranged reads are bound in the C ABI, Python and Node (`persistant_blob_read_range`, `Blob.read_range`, `readRange`); streamed writes and `read_range_if` are bound nowhere.
+
+### 7.1 Streamed writes
+
+The Rust side is `BlobHandle::write_stream` and `write_stream_atomic`, which return a `BlobWriter` with `write(chunk)`, `finish()` and `abort()`. Dropping it abandons the write, under the backend's own cleanup. A binding has to turn a value that must be finished or aborted into something a garbage-collected language can hold.
+
+| Language | Shape | Why |
+|---|---|---|
+| C | `persistant_blob_writer *` from `persistant_blob_write_stream(blob, key, atomic, &writer, &error)`, then `persistant_blob_writer_write(writer, bytes, len, &error)`, `..._finish(writer, &error)` and `..._abort(writer, &error)`; each of the last two consumes and frees the handle; `persistant_blob_writer_free(writer)` for a writer neither finished nor aborted (it abandons) | The library allocates what it frees, as in the rest of the header. A finished or aborted handle is invalid; a second call on it is a use-after-free in C, so the header says so and the test for it runs under AddressSanitizer |
+| Python | a context manager: `with blob.write_stream(key, atomic=False) as w: w.write(b"..")`; leaving the block normally finishes, leaving it by an exception aborts; `finish()` and `abort()` are also callable | Python callers expect `with`; an exception must not publish a half value |
+| Node | `const w = await blob.writeStream(key, { atomic })`, `await w.write(buf)`, `await w.finish()`, `await w.abort()`; no `Symbol.asyncDispose` finishing by itself: disposal aborts | JavaScript has no scope exit that is safe to publish on, so only the explicit `finish` publishes and the default is the safe one |
+
+Rules that hold in all three:
+
+1. **A write that was neither finished nor aborted publishes nothing.** The test: write chunks, drop the handle (C: `..._free`; Python: an exception in the `with`; Node: `abort` or no call and a closed store), then read the key and require its old value. The known-bad control is a binding whose drop finishes: it must fail that test.
+2. **Chunk order and size are the caller's.** A chunk may be empty. A very large chunk is the caller's memory, not the library's; the bounded-memory test of the Rust side (`0.13.5`) is not repeated per language.
+3. **One writer per handle, calls in order.** A second concurrent `write` on the same writer is refused with `invalidArgument`, not queued.
+4. **Capability.** `needs` must name `blob.write_stream` (and `blob.write_stream.atomic` for `atomic`); a backend without it refuses the open, as for `blob.read_range`.
+
+Cost: C about 150 lines plus a `tests/` program; Python and Node about 60 each. `read_range_if` is a one-line addition in each (it takes the `tag` a `stat` returned) and is not a design question; it waits only for a consumer.
+
+### 7.2 Go and .NET
+
+Neither needs PersistAnt changes: both can call `persistant-c` through its C header (cgo in Go, `DllImport` in .NET). So the C ABI is the base, and what a new language needs from it is stability, not features.
+
+What would have to hold before anyone builds either:
+
+- **The header is a contract.** Today it is hand-written and kept in step by hand (its own comment says so). A language over it needs a version number in the library (`persistant_abi_version()`) and a test that fails when a signature in `persistant.h` and in `src/lib.rs` differ. Neither exists.
+- **Ownership is only in comments.** Each language would copy the rules "the library frees what it allocates" into its wrapper by reading the header. A mistake is a leak or a double free, found only under a sanitizer.
+- **Distribution is not decided.** A Go module or a NuGet package is a new publication channel, and publishing is the PM's (section 5, item 3). Without it, a Go or .NET program would build the library itself.
+- **No consumer asks.** The survey (`docs/CONSUMERS.md`) names no Go or .NET project. Per portfolio rule 6.31 that sets the work's rank, not whether it is done: it comes after the rows a consumer needs, and the ABI version and signature-match test is its first step.
+
+Recommendation: do 7.1 for the C ABI only when a consumer needs a streamed write from C, Python or Node (none does today), and do the ABI version and signature-match test first if Go or .NET is ever asked for, since every later language depends on it.
+
+Not checked: the line counts above are estimates from the size of the existing `read_range` and blob code, not a trial.
