@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.8 — capant 0.1.27; UPGRADING headings name the real versions (docs and a dependency bump)
+
+`capant` goes from 0.1.20 to 0.1.27 (the only dependency behind; no code change was needed, the capant view and gate tests are run before this merges). `docs/UPGRADING.md`: the headings that said "Next breaking release" and "The release after 0.20.0" now say 0.30.0, 0.29.0, 0.25.0 and 0.21.0, in descending order.
+
+## 0.30.7 — DESIGN-BINDINGS 7.2 points at the Go and .NET wrapper check (docs only)
+
+`docs/DESIGN-BINDINGS.md` 7.2 now names `scripts/wrapper-check/`: a Go caller and a .NET caller of the built C library that check `persistant_abi_version()` against the header, run on Windows with per-user toolchains and not in CI. Documentation only; nothing public changes.
+
 ## 0.30.6 — Go and .NET callers of persistant-c check the ABI version (scripts only)
 
 `scripts/wrapper-check/run.py <persistant_c.dll>` runs a Go program and a .NET program that each load the built C library and compare `persistant_abi_version()` with `PERSISTANT_ABI_VERSION` in `persistant.h`; a wrong expected number must fail each, and a missing Go or .NET fails the check instead of skipping it. Run locally on Windows with per-user toolchains (CireSnave approved the install in the lane session, 2026-12-16); not in CI. Verified: both callers read 1 and refused 2, and a toolchain directory with no Go fails the check. Nothing public changes.
