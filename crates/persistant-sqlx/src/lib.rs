@@ -8,13 +8,6 @@
 //! Failures are classified from the server's SQLSTATE into [`persistant_relational::RelError`].
 
 #![warn(missing_docs)]
-// With none of `postgres`, `mysql` and `sqlite` there is no driver, so the shared helpers have no caller; that
-// build is only checked to compile.
-#![cfg_attr(
-    not(any(feature = "postgres", feature = "mysql", feature = "sqlite")),
-    allow(dead_code, unused_imports, unused_macros)
-)]
-
 #[cfg(feature = "postgres")]
 pub mod advisory;
 #[cfg(feature = "postgres")]
