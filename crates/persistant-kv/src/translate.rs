@@ -390,4 +390,47 @@ mod tests {
         );
         assert_eq!(bound, del);
     }
+    /// Parity, the scans: the statement behind every scan and `count` (`list_query`), per dialect. PostgreSQL's
+    /// `ORDER BY k` sorts NULLs last, and UniSQL spells that out: `NULLS LAST` on SQLite (which needs SQLite
+    /// 3.30) and `(k IS NULL), k` on MySQL and MariaDB. `k` is never NULL, so the extra term changes no
+    /// result. The same scans against live SQLite, compared with a model: `persistant-sqlx/tests/kv_scan_parity.rs`.
+    #[test]
+    fn scans_translate_to_the_pinned_text() {
+        let (sql, params) = crate::on_relational::list_query("k, v", "a", Some("ab"), 2);
+        const NOW_SQLITE: &str = "CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)";
+        const NOW_MYSQL: &str = "CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)";
+        let (got, bound) = Translator::new(Dialect::Sqlite)
+            .unwrap()
+            .prepare(&sql, &params)
+            .unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "SELECT \"k\", \"v\" FROM \"persistant_kv\" WHERE (((\"k\" >= ?1) AND ((\"expires_ms\" IS NULL) OR \
+                 (\"expires_ms\" > {NOW_SQLITE}))) AND (\"k\" < ?2)) AND (\"k\" > ?3) ORDER BY \"k\" NULLS LAST LIMIT ?4"
+            )
+        );
+        assert_eq!(bound, params);
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(&sql, &params)
+                .unwrap();
+            assert_eq!(
+                got,
+                format!(
+                    "SELECT `k`, `v` FROM `persistant_kv` WHERE (((`k` >= ?) AND ((`expires_ms` IS NULL) OR \
+                     (`expires_ms` > {NOW_MYSQL}))) AND (`k` < ?)) AND (`k` > ?) ORDER BY (`k` IS NULL), `k` LIMIT ?"
+                ),
+                "{d}"
+            );
+            assert_eq!(bound, params, "{d}: every parameter is used once, in order");
+        }
+        // PostgreSQL passes through unchanged.
+        let (got, _) = Translator::new(Dialect::Postgres)
+            .unwrap()
+            .prepare(&sql, &params)
+            .unwrap();
+        assert_eq!(got, sql);
+    }
 }

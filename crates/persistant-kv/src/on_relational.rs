@@ -148,7 +148,12 @@ fn upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
 /// dialects need no lock.
 /// The one statement behind every scan: `cols` of the live rows under `prefix`, after `after`,
 /// at most `limit + 1` of them (the extra row says there is another page).
-fn list_query(cols: &str, prefix: &str, after: Option<&str>, limit: usize) -> (String, Vec<Value>) {
+pub(crate) fn list_query(
+    cols: &str,
+    prefix: &str,
+    after: Option<&str>,
+    limit: usize,
+) -> (String, Vec<Value>) {
     let mut sql = format!(
         "SELECT {cols} FROM persistant_kv WHERE k >= $1 AND (expires_ms IS NULL OR expires_ms > {NOW})"
     );
