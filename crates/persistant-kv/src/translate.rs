@@ -152,4 +152,359 @@ mod tests {
             assert_eq!(ddl(&d).unwrap().as_deref(), Some(want), "{d}");
         }
     }
+
+    /// ROADMAP row 59, the SQLite gap pinned: what UniSQL writes for the key-value table on SQLite, against
+    /// the hand-written statement in `ddl`. Read with SQLite 3.53.4 (2026-12-15), the differences are:
+    /// 1. `STRICT` (needs SQLite 3.37; a STRICT table refuses a TEXT value in a BLOB column, which the
+    ///    hand-written table accepts);
+    /// 2. `k` is `NOT NULL`: in the hand-written table `k BLOB PRIMARY KEY` accepts NULL, and two NULL keys
+    ///    are two rows (SQLite's own rule for a non-STRICT table), so this one is a behaviour change;
+    /// 3. identifiers are quoted, and `PRIMARY KEY (k)` is a table constraint: no effect on behaviour.
+    ///
+    /// The adapter binds bytes and never a NULL key, so none of these is reachable through it. If UniSQL
+    /// gains an option to omit `STRICT`, this test names what is left to decide. Test only: nothing
+    /// public changes, and `ddl` still returns the hand-written statement.
+    #[test]
+    fn unisql_sqlite_ddl_differs_from_the_hand_written_one_only_as_documented() {
+        let source = "CREATE TABLE IF NOT EXISTS persistant_kv (\
+                      k BYTEA PRIMARY KEY, v BYTEA NOT NULL, expires_ms BIGINT)";
+        let theirs =
+            unisql::translate_str(source, "postgres", "sqlite", &Options::default()).unwrap();
+        assert_eq!(
+            theirs,
+            "CREATE TABLE IF NOT EXISTS \"persistant_kv\" (\"k\" BLOB NOT NULL, \"v\" BLOB NOT NULL, \
+             \"expires_ms\" INTEGER, PRIMARY KEY (\"k\")) STRICT"
+        );
+        let hand = ddl(&Dialect::Sqlite).unwrap().unwrap();
+        assert_eq!(
+            hand,
+            "CREATE TABLE IF NOT EXISTS persistant_kv (\
+             k BLOB PRIMARY KEY, v BLOB NOT NULL, expires_ms INTEGER)"
+        );
+        // Same columns and types, once the three differences are undone (the known-bad control: with the
+        // normalisation left out the two texts differ, so the comparison can fail).
+        let normalised = theirs
+            .replace('"', "")
+            .replace(" STRICT", "")
+            .replace("k BLOB NOT NULL", "k BLOB")
+            .replace(", PRIMARY KEY (k))", ")")
+            .replace("k BLOB,", "k BLOB PRIMARY KEY,");
+        assert_ne!(theirs, hand);
+        assert_eq!(normalised, hand);
+    }
+    /// Parity, `get` (ROADMAP row 59 follow-up): the statement `KvOnRelational::get` sends, per dialect,
+    /// pinned; PostgreSQL is passed through unchanged. The text is what UniSQL 0.36.2 writes. The same
+    /// statement run against live SQLite, beside an independent hand-written one, is
+    /// `persistant-sqlx/tests/kv_get_parity.rs`. The known-bad control: a source statement with another
+    /// key column translates to different text, so the pin can fail.
+    #[test]
+    fn get_translates_to_the_pinned_text_per_dialect() {
+        let sql = crate::on_relational::get_sql();
+        let key = [Value::Bytes(vec![1])];
+        let want = [
+            (Dialect::Postgres, sql.clone(), vec![Value::Bytes(vec![1])]),
+            (
+                Dialect::Sqlite,
+                "SELECT \"v\" FROM \"persistant_kv\" WHERE (\"k\" = ?1) AND ((\"expires_ms\" IS NULL) OR \
+                 (\"expires_ms\" > CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)))"
+                    .to_string(),
+                vec![Value::Bytes(vec![1])],
+            ),
+        ];
+        for (d, text, params) in want {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(&sql, &key)
+                .unwrap();
+            assert_eq!((got, bound), (text, params), "{d}");
+        }
+        let mysql = "SELECT `v` FROM `persistant_kv` WHERE (`k` = ?) AND ((`expires_ms` IS NULL) OR \
+                     (`expires_ms` > CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)))";
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(&sql, &key)
+                .unwrap();
+            assert_eq!(got, mysql, "{d}");
+            assert_eq!(bound, vec![Value::Bytes(vec![1])], "{d}");
+        }
+        let other = sql.replace("WHERE k = $1", "WHERE v = $1");
+        let (changed, _) = Translator::new(Dialect::Sqlite)
+            .unwrap()
+            .prepare(&other, &key)
+            .unwrap();
+        assert!(changed.contains("(\"v\" = ?1)"), "control: {changed}");
+    }
+    /// Parity, `put`: the upsert per dialect, pinned. MySQL and MariaDB use `$3` twice, so the ttl is bound
+    /// twice, in placeholder order (`Translation::param_order`). The live SQLite comparison is
+    /// `persistant-sqlx/tests/kv_put_parity.rs`.
+    #[test]
+    fn put_translates_to_the_pinned_text_per_dialect() {
+        let sql = crate::on_relational::put_sql();
+        let params = [Value::Bytes(vec![1]), Value::Bytes(vec![2]), Value::Int(5)];
+        let (got, bound) = Translator::new(Dialect::Postgres)
+            .unwrap()
+            .prepare(&sql, &params)
+            .unwrap();
+        assert_eq!(
+            (got.as_str(), bound.as_slice()),
+            (sql.as_str(), params.as_slice())
+        );
+        let (got, bound) = Translator::new(Dialect::Sqlite)
+            .unwrap()
+            .prepare(&sql, &params)
+            .unwrap();
+        assert_eq!(
+            got,
+            "INSERT INTO \"persistant_kv\" (\"k\", \"v\", \"expires_ms\") VALUES (?1, ?2, CASE WHEN ?3 < 0 THEN NULL \
+             ELSE CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER) + ?3 END) ON CONFLICT (\"k\") DO UPDATE SET \
+             \"v\" = EXCLUDED.\"v\", \"expires_ms\" = EXCLUDED.\"expires_ms\""
+        );
+        assert_eq!(bound, params);
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(&sql, &params)
+                .unwrap();
+            assert_eq!(
+                got,
+                "INSERT INTO `persistant_kv` (`k`, `v`, `expires_ms`) VALUES (?, ?, CASE WHEN ? < 0 THEN NULL ELSE \
+                 CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED) + ? END) ON DUPLICATE KEY UPDATE `v` = VALUES(`v`), \
+                 `expires_ms` = VALUES(`expires_ms`)",
+                "{d}"
+            );
+            assert_eq!(
+                bound,
+                vec![
+                    Value::Bytes(vec![1]),
+                    Value::Bytes(vec![2]),
+                    Value::Int(5),
+                    Value::Int(5)
+                ],
+                "{d}: the ttl is bound once per placeholder"
+            );
+        }
+    }
+    /// Parity, `delete`: the statement per dialect, pinned (PostgreSQL passes through). Live SQLite:
+    /// `persistant-sqlx/tests/kv_delete_parity.rs`.
+    #[test]
+    fn delete_translates_to_the_pinned_text_per_dialect() {
+        let sql = crate::on_relational::DELETE_SQL;
+        let key = [Value::Bytes(vec![1])];
+        let cases = [
+            (Dialect::Postgres, sql),
+            (
+                Dialect::Sqlite,
+                "DELETE FROM \"persistant_kv\" WHERE \"k\" = ?1",
+            ),
+            (Dialect::MySql, "DELETE FROM `persistant_kv` WHERE `k` = ?"),
+            (
+                Dialect::MariaDb,
+                "DELETE FROM `persistant_kv` WHERE `k` = ?",
+            ),
+        ];
+        for (d, want) in cases {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(sql, &key)
+                .unwrap();
+            assert_eq!(got, want, "{d}");
+            assert_eq!(bound, key, "{d}");
+        }
+    }
+    /// Parity, the conditional writes: the statements per dialect, pinned, read with UniSQL 0.36.2. The
+    /// `put_if_absent` upsert has no MySQL form: UniSQL refuses it and names the allowance it would need
+    /// (`upsert_where_as_if`), which is why `KvOnRelational` claims a key in two steps there; this pins the
+    /// refusal, so a UniSQL release that translates it shows up here. Live SQLite:
+    /// `persistant-sqlx/tests/kv_conditional_parity.rs`.
+    #[test]
+    fn conditional_writes_translate_to_the_pinned_text() {
+        use crate::on_relational::{
+            compare_and_delete_sql, compare_and_swap_sql, put_if_absent_sql,
+        };
+        const NOW_SQLITE: &str = "CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)";
+        const NOW_MYSQL: &str = "CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)";
+        let b = |i: u8| Value::Bytes(vec![i]);
+        let sqlite = Translator::new(Dialect::Sqlite).unwrap();
+        let mysql = Translator::new(Dialect::MySql).unwrap();
+
+        let (got, bound) = sqlite
+            .prepare(&put_if_absent_sql(), &[b(0), b(1), Value::Int(7)])
+            .unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "INSERT INTO \"persistant_kv\" (\"k\", \"v\", \"expires_ms\") VALUES (?1, ?2, CASE WHEN ?3 < 0 THEN \
+                 NULL ELSE {NOW_SQLITE} + ?3 END) ON CONFLICT (\"k\") DO UPDATE SET \"v\" = EXCLUDED.\"v\", \
+                 \"expires_ms\" = EXCLUDED.\"expires_ms\" WHERE (\"persistant_kv\".\"expires_ms\" IS NOT NULL) AND \
+                 (\"persistant_kv\".\"expires_ms\" <= {NOW_SQLITE})"
+            )
+        );
+        assert_eq!(bound, vec![b(0), b(1), Value::Int(7)]);
+        let refused = mysql
+            .prepare(&put_if_absent_sql(), &[b(0), b(1), Value::Int(7)])
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("upsert_where_as_if"),
+            "MySQL put_if_absent: {refused}"
+        );
+
+        let swap = [b(0), b(1), b(2), Value::Int(7)];
+        let (got, bound) = sqlite.prepare(&compare_and_swap_sql(), &swap).unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "UPDATE \"persistant_kv\" SET \"v\" = ?3, \"expires_ms\" = CASE WHEN ?4 < 0 THEN NULL ELSE {NOW_SQLITE} + ?4 \
+                 END WHERE ((\"k\" = ?1) AND (\"v\" = ?2)) AND ((\"expires_ms\" IS NULL) OR (\"expires_ms\" > {NOW_SQLITE}))"
+            )
+        );
+        assert_eq!(bound, swap);
+        let (got, bound) = mysql.prepare(&compare_and_swap_sql(), &swap).unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "UPDATE `persistant_kv` SET `v` = ?, `expires_ms` = CASE WHEN ? < 0 THEN NULL ELSE {NOW_MYSQL} + ? END \
+                 WHERE ((`k` = ?) AND (`v` = ?)) AND ((`expires_ms` IS NULL) OR (`expires_ms` > {NOW_MYSQL}))"
+            )
+        );
+        // `?` is positional: v, ttl (twice: the test and the sum), k, expected.
+        assert_eq!(bound, vec![b(2), Value::Int(7), Value::Int(7), b(0), b(1)]);
+
+        let del = [b(0), b(1)];
+        let (got, bound) = sqlite.prepare(&compare_and_delete_sql(), &del).unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "DELETE FROM \"persistant_kv\" WHERE ((\"k\" = ?1) AND (\"v\" = ?2)) AND ((\"expires_ms\" IS NULL) OR \
+                 (\"expires_ms\" > {NOW_SQLITE}))"
+            )
+        );
+        assert_eq!(bound, del);
+        let (got, bound) = mysql.prepare(&compare_and_delete_sql(), &del).unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "DELETE FROM `persistant_kv` WHERE ((`k` = ?) AND (`v` = ?)) AND ((`expires_ms` IS NULL) OR \
+                 (`expires_ms` > {NOW_MYSQL}))"
+            )
+        );
+        assert_eq!(bound, del);
+    }
+    /// Parity, the scans: the statement behind every scan and `count` (`list_query`), per dialect. PostgreSQL's
+    /// `ORDER BY k` sorts NULLs last, and UniSQL spells that out: `NULLS LAST` on SQLite (which needs SQLite
+    /// 3.30) and `(k IS NULL), k` on MySQL and MariaDB. `k` is never NULL, so the extra term changes no
+    /// result. The same scans against live SQLite, compared with a model: `persistant-sqlx/tests/kv_scan_parity.rs`.
+    #[test]
+    fn scans_translate_to_the_pinned_text() {
+        let (sql, params) = crate::on_relational::list_query("k, v", "a", Some("ab"), 2);
+        const NOW_SQLITE: &str = "CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)";
+        const NOW_MYSQL: &str = "CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)";
+        let (got, bound) = Translator::new(Dialect::Sqlite)
+            .unwrap()
+            .prepare(&sql, &params)
+            .unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "SELECT \"k\", \"v\" FROM \"persistant_kv\" WHERE (((\"k\" >= ?1) AND ((\"expires_ms\" IS NULL) OR \
+                 (\"expires_ms\" > {NOW_SQLITE}))) AND (\"k\" < ?2)) AND (\"k\" > ?3) ORDER BY \"k\" NULLS LAST LIMIT ?4"
+            )
+        );
+        assert_eq!(bound, params);
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(&sql, &params)
+                .unwrap();
+            assert_eq!(
+                got,
+                format!(
+                    "SELECT `k`, `v` FROM `persistant_kv` WHERE (((`k` >= ?) AND ((`expires_ms` IS NULL) OR \
+                     (`expires_ms` > {NOW_MYSQL}))) AND (`k` < ?)) AND (`k` > ?) ORDER BY (`k` IS NULL), `k` LIMIT ?"
+                ),
+                "{d}"
+            );
+            assert_eq!(bound, params, "{d}: every parameter is used once, in order");
+        }
+        // PostgreSQL passes through unchanged.
+        let (got, _) = Translator::new(Dialect::Postgres)
+            .unwrap()
+            .prepare(&sql, &params)
+            .unwrap();
+        assert_eq!(got, sql);
+    }
+    /// Parity, `claim_two_step` (the MySQL and MariaDB `put_if_absent`): the two statements, pinned. MySQL's `?` is
+    /// positional, so the parameters come in placeholder order, not `$n` order: the reclaim binds
+    /// `[value, ttl, ttl, key]`, the insert `[key, value, ttl, ttl]`. A mix-up here stores a value under the wrong
+    /// key or an expiry that is the key's bytes, and only a server shows it; this pins the order. No live run:
+    /// `kv_on_mysql` and the `mariadb` CI job run the claim against real servers.
+    #[test]
+    fn the_two_step_claim_binds_its_parameters_in_placeholder_order() {
+        use crate::on_relational::{claim_insert_sql, claim_reclaim_sql};
+        const NOW: &str = "CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)";
+        let (k, v, ttl) = (Value::Bytes(vec![0]), Value::Bytes(vec![1]), Value::Int(7));
+        let params = [k.clone(), v.clone(), ttl.clone()];
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let tr = Translator::new(d.clone()).unwrap();
+            let (got, bound) = tr.prepare(&claim_reclaim_sql(), &params).unwrap();
+            assert_eq!(
+                got,
+                format!(
+                    "UPDATE `persistant_kv` SET `v` = ?, `expires_ms` = CASE WHEN ? < 0 THEN NULL ELSE {NOW} + ? END \
+                     WHERE ((`k` = ?) AND (`expires_ms` IS NOT NULL)) AND (`expires_ms` <= {NOW})"
+                ),
+                "{d}"
+            );
+            assert_eq!(
+                bound,
+                vec![v.clone(), ttl.clone(), ttl.clone(), k.clone()],
+                "{d}: reclaim order"
+            );
+            let (got, bound) = tr.prepare(&claim_insert_sql(), &params).unwrap();
+            assert_eq!(
+                got,
+                format!(
+                    "INSERT INTO `persistant_kv` (`k`, `v`, `expires_ms`) VALUES (?, ?, CASE WHEN ? < 0 THEN NULL \
+                     ELSE {NOW} + ? END)"
+                ),
+                "{d}"
+            );
+            assert_eq!(
+                bound,
+                vec![k.clone(), v.clone(), ttl.clone(), ttl.clone()],
+                "{d}: insert order"
+            );
+            // Control: the two orders differ, so a test that bound both alike would fail one of them.
+            assert_ne!(
+                tr.prepare(&claim_reclaim_sql(), &params).unwrap().1,
+                tr.prepare(&claim_insert_sql(), &params).unwrap().1
+            );
+        }
+    }
+    /// Parity, `batch`'s `Require` read: the pinned `get` statement plus `FOR UPDATE` on the server dialects, so the
+    /// precondition holds the row's lock until the batch commits; SQLite has no row locks and no suffix. `batch` and
+    /// `batch_in` build their put, put-if-absent and delete from the same functions the single-key tests pin.
+    #[test]
+    fn the_batch_require_read_locks_the_row_on_server_dialects() {
+        use crate::on_relational::{get_sql, lock_suffix};
+        let p = [Value::Bytes(vec![0])];
+        let pg = "SELECT v FROM persistant_kv WHERE k = $1 AND (expires_ms IS NULL OR expires_ms > CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)) FOR UPDATE";
+        let my = "SELECT `v` FROM `persistant_kv` WHERE (`k` = ?) AND ((`expires_ms` IS NULL) OR (`expires_ms` > CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED))) FOR UPDATE";
+        for (d, want) in [
+            (Dialect::Postgres, pg),
+            (Dialect::MySql, my),
+            (Dialect::MariaDb, my),
+        ] {
+            let tr = Translator::new(d.clone()).unwrap();
+            let (got, bound) = tr
+                .prepare(&format!("{}{}", get_sql(), lock_suffix(&d)), &p)
+                .unwrap();
+            assert_eq!(got, want, "{d}");
+            assert_eq!(bound, p.to_vec(), "{d}");
+        }
+        assert_eq!(lock_suffix(&Dialect::Sqlite), "");
+        // Control: without the suffix the text differs, so the pin is not matching a prefix.
+        let tr = Translator::new(Dialect::MySql).unwrap();
+        assert_ne!(tr.prepare(&get_sql(), &p).unwrap().0, my);
+    }
 }
