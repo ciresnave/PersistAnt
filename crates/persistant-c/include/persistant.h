@@ -25,6 +25,13 @@
 extern "C" {
 #endif
 
+/* The version of this ABI. A binding written for a number compares it with persistant_abi_version() before any other
+ * call and refuses a library that reports another. It rises when a signature, a struct layout or a persistant_status
+ * value changes so that an older caller would misread it; a new function, or a new status an older caller maps to
+ * PERSISTANT_UNKNOWN, does not raise it. tests/header_matches_library.rs keeps this file and src/ in step. */
+#define PERSISTANT_ABI_VERSION 1
+uint32_t persistant_abi_version(void);
+
 /* A newer library may return a value not listed here: treat it as PERSISTANT_UNKNOWN. */
 typedef enum persistant_status {
     PERSISTANT_OK = 0,
