@@ -312,4 +312,82 @@ mod tests {
             assert_eq!(bound, key, "{d}");
         }
     }
+    /// Parity, the conditional writes: the statements per dialect, pinned, read with UniSQL 0.36.2. The
+    /// `put_if_absent` upsert has no MySQL form: UniSQL refuses it and names the allowance it would need
+    /// (`upsert_where_as_if`), which is why `KvOnRelational` claims a key in two steps there; this pins the
+    /// refusal, so a UniSQL release that translates it shows up here. Live SQLite:
+    /// `persistant-sqlx/tests/kv_conditional_parity.rs`.
+    #[test]
+    fn conditional_writes_translate_to_the_pinned_text() {
+        use crate::on_relational::{
+            compare_and_delete_sql, compare_and_swap_sql, put_if_absent_sql,
+        };
+        const NOW_SQLITE: &str = "CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)";
+        const NOW_MYSQL: &str = "CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)";
+        let b = |i: u8| Value::Bytes(vec![i]);
+        let sqlite = Translator::new(Dialect::Sqlite).unwrap();
+        let mysql = Translator::new(Dialect::MySql).unwrap();
+
+        let (got, bound) = sqlite
+            .prepare(&put_if_absent_sql(), &[b(0), b(1), Value::Int(7)])
+            .unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "INSERT INTO \"persistant_kv\" (\"k\", \"v\", \"expires_ms\") VALUES (?1, ?2, CASE WHEN ?3 < 0 THEN \
+                 NULL ELSE {NOW_SQLITE} + ?3 END) ON CONFLICT (\"k\") DO UPDATE SET \"v\" = EXCLUDED.\"v\", \
+                 \"expires_ms\" = EXCLUDED.\"expires_ms\" WHERE (\"persistant_kv\".\"expires_ms\" IS NOT NULL) AND \
+                 (\"persistant_kv\".\"expires_ms\" <= {NOW_SQLITE})"
+            )
+        );
+        assert_eq!(bound, vec![b(0), b(1), Value::Int(7)]);
+        let refused = mysql
+            .prepare(&put_if_absent_sql(), &[b(0), b(1), Value::Int(7)])
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("upsert_where_as_if"),
+            "MySQL put_if_absent: {refused}"
+        );
+
+        let swap = [b(0), b(1), b(2), Value::Int(7)];
+        let (got, bound) = sqlite.prepare(&compare_and_swap_sql(), &swap).unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "UPDATE \"persistant_kv\" SET \"v\" = ?3, \"expires_ms\" = CASE WHEN ?4 < 0 THEN NULL ELSE {NOW_SQLITE} + ?4 \
+                 END WHERE ((\"k\" = ?1) AND (\"v\" = ?2)) AND ((\"expires_ms\" IS NULL) OR (\"expires_ms\" > {NOW_SQLITE}))"
+            )
+        );
+        assert_eq!(bound, swap);
+        let (got, bound) = mysql.prepare(&compare_and_swap_sql(), &swap).unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "UPDATE `persistant_kv` SET `v` = ?, `expires_ms` = CASE WHEN ? < 0 THEN NULL ELSE {NOW_MYSQL} + ? END \
+                 WHERE ((`k` = ?) AND (`v` = ?)) AND ((`expires_ms` IS NULL) OR (`expires_ms` > {NOW_MYSQL}))"
+            )
+        );
+        // `?` is positional: v, ttl (twice: the test and the sum), k, expected.
+        assert_eq!(bound, vec![b(2), Value::Int(7), Value::Int(7), b(0), b(1)]);
+
+        let del = [b(0), b(1)];
+        let (got, bound) = sqlite.prepare(&compare_and_delete_sql(), &del).unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "DELETE FROM \"persistant_kv\" WHERE ((\"k\" = ?1) AND (\"v\" = ?2)) AND ((\"expires_ms\" IS NULL) OR \
+                 (\"expires_ms\" > {NOW_SQLITE}))"
+            )
+        );
+        assert_eq!(bound, del);
+        let (got, bound) = mysql.prepare(&compare_and_delete_sql(), &del).unwrap();
+        assert_eq!(
+            got,
+            format!(
+                "DELETE FROM `persistant_kv` WHERE ((`k` = ?) AND (`v` = ?)) AND ((`expires_ms` IS NULL) OR \
+                 (`expires_ms` > {NOW_MYSQL}))"
+            )
+        );
+        assert_eq!(bound, del);
+    }
 }

@@ -98,14 +98,14 @@ pub(crate) fn put_sql() -> String {
 
 /// Inserts, or reclaims an expired row; a live row makes the `DO UPDATE`'s `WHERE` false, so no row
 /// is affected. Not for MySQL and MariaDB (see `claim_two_step`).
-fn put_if_absent_sql() -> String {
+pub(crate) fn put_if_absent_sql() -> String {
     format!(
         "{put} WHERE persistant_kv.expires_ms IS NOT NULL AND persistant_kv.expires_ms <= {NOW}",
         put = put_sql()
     )
 }
 
-fn compare_and_swap_sql() -> String {
+pub(crate) fn compare_and_swap_sql() -> String {
     format!(
         "UPDATE persistant_kv \
          SET v = $3, expires_ms = CASE WHEN $4 < 0 THEN NULL ELSE {NOW} + $4 END \
@@ -113,7 +113,7 @@ fn compare_and_swap_sql() -> String {
     )
 }
 
-fn compare_and_delete_sql() -> String {
+pub(crate) fn compare_and_delete_sql() -> String {
     format!(
         "DELETE FROM persistant_kv \
          WHERE k = $1 AND v = $2 AND (expires_ms IS NULL OR expires_ms > {NOW})"
