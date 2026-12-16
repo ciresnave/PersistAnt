@@ -8,20 +8,21 @@ use persistant::capability::{Config, Lookup, Matrix};
 fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
     let m = Matrix::parse(include_str!("../matrix/sqlx-sqlite.tsv"))
         .expect("the checked-in matrix parses");
-    // Rows are recorded per bundled SQLite version and the older ones stay (a lockfile that still
-    // resolves 3.51.3 is served); every version carries the same set.
+    // Rows are recorded for the bundled SQLite version of this release only (0.30.0 dropped the older
+    // ones: a lockfile that still resolves 3.51.3 gets no row, so the provider is unmet until the consumer
+    // updates; `an_older_bundled_sqlite_gets_no_row` below pins that).
     // Each also records `kv.in_relational_transaction` and `rel.skip_locked` (off) on `sqlite` and
     // `sqlite-full`, `storage.no_plaintext_at_rest` (off) on both and on the secure profile, and
     // `rel.trigger` (on) on both, and `rel.error.not_null` (on) and `rel.error.unavailable` (off: no
     // server connection to kill) on both.
-    const VERSIONS: [(&str, usize); 2] = [("3.51.3", 126), ("3.54.1", 126)];
+    const VERSIONS: [(&str, usize); 1] = [("3.54.1", 126)];
     for (v, per_os) in VERSIONS {
         let n = m.rows().iter().filter(|r| r.version.ends_with(v)).count();
         assert_eq!(n, 3 * per_os, "rows recorded for SQLite {v}");
     }
     assert_eq!(
         m.rows().len(),
-        3 * (126 + 126),
+        3 * 126,
         "no other SQLite version is recorded"
     );
     // Each operating system recorded its own share of every version: a file whose rows were all
@@ -36,7 +37,7 @@ fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
             assert_eq!(n, per_os, "rows recorded for SQLite {v} on {os}");
         }
     }
-    // Composition of 3.51.3's 312 rows (before the leaves named above): per SQLite version, three operating systems (linux, windows, macos) each recording: twenty-four kv/lock leaves on each of sqlite and sqlite-full (plus kv.bounded_call set on each), and nineteen relational leaves (thirteen contract, six migration) on each of them are certified, and storage.secure_delete once on the opt-in secure profile, and text.index once on each of them, and kv.delete_erased and text.index.erased once on each of them (off, wrong: stale in-page fragments of earlier writes stay) and once on the opt-in secure profile (on)
+    // Composition of 3.54.1's 378 rows (before the leaves named above): per SQLite version, three operating systems (linux, windows, macos) each recording: twenty-four kv/lock leaves on each of sqlite and sqlite-full (plus kv.bounded_call set on each), and nineteen relational leaves (thirteen contract, six migration) on each of them are certified, and storage.secure_delete once on the opt-in secure profile, and text.index once on each of them, and kv.delete_erased and text.index.erased once on each of them (off, wrong: stale in-page fragments of earlier writes stay) and once on the opt-in secure profile (on)
     for r in m.rows() {
         // kv.bounded_call is recorded per call bound: off with none configured (`call_bound=unset`),
         // on when the backend was certified through `Bounded` (`call_bound=set`).
@@ -116,6 +117,27 @@ fn the_recorded_sqlite_rows_are_all_on_and_read_by_the_gate() {
     );
     assert_eq!(
         m.lookup(&first.subject, &first.backend, "0.0-not-certified", &actual),
+        Lookup::NoRow
+    );
+}
+
+/// The promise that older bundled SQLite versions stay in the file is gone (0.30.0, Breaking): a lock that
+/// resolves 3.51.3 finds no row, which the registry reports as unmet, never as a silent answer from another
+/// version's evidence. The control: the recorded version is `On` for the same leaf and backend.
+#[test]
+fn an_older_bundled_sqlite_gets_no_row() {
+    let m = Matrix::parse(include_str!("../matrix/sqlx-sqlite.tsv")).unwrap();
+    let first = &m.rows()[0];
+    let actual = Config::new().with("dialect", "sqlite");
+    let (major_minor, _) = first.version.split_once('+').unwrap();
+    let older = format!("{major_minor}+3.51.3");
+    assert_eq!(
+        m.lookup(&first.subject, &first.backend, &first.version, &actual),
+        Lookup::On,
+        "control"
+    );
+    assert_eq!(
+        m.lookup(&first.subject, &first.backend, &older, &actual),
         Lookup::NoRow
     );
 }

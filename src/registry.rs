@@ -2558,6 +2558,15 @@ mod version_key_tests {
             "{text}"
         );
         assert!(text.contains("kv.get unverified("), "{text}");
+        // An older bundled SQLite than the recorded one (3.51.3, whose rows 0.30.0 dropped): no row either.
+        let older = concat!(
+            env!("CARGO_PKG_VERSION_MAJOR"),
+            ".",
+            env!("CARGO_PKG_VERSION_MINOR"),
+            "+3.51.3"
+        );
+        let text = try_version(older).unwrap_err();
+        assert!(text.contains(&format!("no row for {older}")), "{text}");
         // The provider keeps its name: callers match on it.
         assert!(text.contains("[sqlite:"), "{text}");
     }
