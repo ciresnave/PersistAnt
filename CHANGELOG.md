@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.5 — C header ownership rules are checked by a test (tests and docs only)
+
+`crates/persistant-c/tests/header_ownership.rs` reads `include/persistant.h` as text and checks that every out-parameter that hands the caller something to free (`char **`, `persistant_buf *`, `persistant_T **`) has a release function in one table, that each release function is declared as `void f(T)`, and that the header's rules comment names them. Four known-bad copies of the header (a new handle with no release function, a removed release function, a release function returning `int`, a name missing from the comment) each fail it. `docs/DESIGN-BINDINGS.md` 7.2 says what it covers and what it does not (no sanitizer run). Nothing public changes.
+
 ## 0.30.4 — `delete_erased` shares the pinned `delete` statement; ROADMAP row 59 says which side moves (tests and docs only)
 
 `KvOnRelational::delete_erased` now sends the crate-private `DELETE_SQL` constant that `delete` sends, instead of its own copy of the text, so the per-dialect pin in `translate.rs` (`delete_translates_to_the_pinned_text_per_dialect`) covers it too; the statement is unchanged. ROADMAP row 59 records which side moves for each of the three SQLite DDL differences between UniSQL's output and the hand-written table. Verified: `persistant-kv` lib tests and the `kv_delete_parity` SQLite test pass; no server run here.
