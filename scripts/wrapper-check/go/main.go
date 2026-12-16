@@ -14,6 +14,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "rel" {
+		os.Exit(rel(os.Args[2:]))
+	}
 	if len(os.Args) != 3 {
 		fmt.Fprintln(os.Stderr, "usage: wrapcheck <persistant_c.dll> <expected ABI version>")
 		os.Exit(2)

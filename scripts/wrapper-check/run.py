@@ -8,7 +8,7 @@
 Build the library first (`cargo build -p persistant-c`). The toolchains are per-user, in DIR (default
 `$PERSISTANT_TOOLCHAINS`, else `C:/Projects/PersistAnt-toolchains`): `go-extract/go/bin` and `dotnet`. PATH is set here
 only; nothing system-wide is touched. A missing tool FAILS the check, it is never skipped. Controls: a wrong
-expected version must make each caller fail, or the check says nothing. Standard library only; Windows (the Go caller
+expected version, and a wrong expected row id, must make each caller fail, or the check says nothing. Standard library only; Windows (the Go caller
 uses syscall.NewLazyDLL, so it needs no C compiler).
 """
 import os
@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HEADER = os.path.join(ROOT, "crates", "persistant-c", "include", "persistant.h")
@@ -78,9 +79,24 @@ def main():
         # Control: a wrong expectation must fail.
         if run(cmd + [str(want + 1)], cwd, env) == 0:
             failed.append(f"{name}: control failed, a wrong expected version was accepted")
+    # The relational calls (open, dialect, execute with parameters, query, rows) on a new SQLite file: each caller
+    # inserts id 42 and a text with a non-ASCII letter, reads them back, and must find the id it was told to expect.
+    # Control: told to expect 43, each must fail.
+    with tempfile.TemporaryDirectory() as tmp:
+        n = 0
+        for name, cmd, cwd in callers:
+            tail = {"go": ["go", "run", ".", "rel"], "dotnet": ["dotnet", "run", "--", "rel"]}[name]
+            for expect, must_pass in (("42", True), ("43", False)):
+                n += 1
+                db = os.path.join(tmp, f"rel{n}.db")
+                code = run(tail + [dll, db, expect], cwd, env)
+                if must_pass and code != 0:
+                    failed.append(f"{name} rel: the relational calls did not read id {expect}")
+                if not must_pass and code == 0:
+                    failed.append(f"{name} rel: control failed, a wrong expected id was accepted")
     if failed:
         sys.exit("FAIL: " + "; ".join(failed))
-    print("wrapper-check: ok (go and dotnet both read the header's ABI version; both refused a wrong one)")
+    print("wrapper-check: ok (go and dotnet both read the header's ABI version and the relational calls on SQLite; both refused a wrong expectation)")
 
 
 if __name__ == "__main__":
