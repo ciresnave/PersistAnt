@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.3 — the expiry/count parity test no longer shares a database file between parallel tests (test only)
+
+`persistant-sqlx/tests/kv_expiry_count_parity.rs` named its temporary database by the clock in nanoseconds; on macOS the clock ticks in microseconds, so two of its three parallel tests could pick the same file and the second `INSERT` failed with a unique violation (seen on #320's macOS SQLite job, which is not a required check, after #319 merged). The name now also carries a per-process counter. Nothing public changes.
+
 ## 0.30.2 — UniSQL parity pins for `ttl_remaining`, `purge_expired` and `count` (tests only)
 
 The statements behind `KvOnRelational::ttl_remaining`, `purge_expired` and `count` are now named functions (`ttl_remaining_sql`, `purge_expired_sql`, `count_query`; crate-private, same text as before) and are pinned per dialect: PostgreSQL unchanged, SQLite and MySQL/MariaDB as UniSQL 0.36.2 writes them, with a known-bad control. `persistant-sqlx/tests/kv_expiry_count_parity.rs` runs each translated statement on live SQLite beside an independent hand-written one over the same rows (live, expired, no-expiry, binary key, two prefixes). Mutations seen red: the TTL comparison reversed, the purge comparison reversed, the count's upper bound dropped. No MySQL or MariaDB server run here; the translated text is pinned only.
