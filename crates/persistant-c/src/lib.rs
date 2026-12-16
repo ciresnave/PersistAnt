@@ -299,6 +299,19 @@ fn parse_options(options: &str) -> Result<(String, Endpoint, ProviderNeeds), Fai
     Ok((backend, endpoint, ProviderNeeds::new(needs, durability)))
 }
 
+/// The version of this C ABI: `PERSISTANT_ABI_VERSION` in the header. A binding in another language (Go, .NET) reads
+/// it before anything else and refuses a library whose number it was not written for. It rises when a function
+/// signature, a struct layout or a `persistant_status` value changes in a way an older caller would misread; adding a
+/// function or a status value an older caller can treat as `PERSISTANT_UNKNOWN` does not raise it. `tests/header_matches_library.rs`
+/// fails when the header and this crate disagree on a signature, a struct field, a status number or this number.
+pub const ABI_VERSION: u32 = 1;
+
+/// The ABI version this library was built with (`PERSISTANT_ABI_VERSION`). Cannot fail, allocates nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn persistant_abi_version() -> u32 {
+    ABI_VERSION
+}
+
 /// # Safety
 /// See the module docs.
 #[unsafe(no_mangle)]

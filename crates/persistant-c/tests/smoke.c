@@ -258,6 +258,9 @@ int main(int argc, char **argv) {
     persistant_kv_close(NULL);
     persistant_string_free(NULL);
 
+    /* The header and the library were built together. */
+    CHECK(persistant_abi_version() == PERSISTANT_ABI_VERSION);
+
     char directory[1024];
     snprintf(directory, sizeof directory, "%s.files", argv[1]);
     blob_calls(directory);
