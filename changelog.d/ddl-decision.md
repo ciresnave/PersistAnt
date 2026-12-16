@@ -1,0 +1,3 @@
+kind: `delete_erased` shares the pinned `delete` statement; ROADMAP row 59 says which side moves (tests and docs only)
+---
+`KvOnRelational::delete_erased` now sends the crate-private `DELETE_SQL` constant that `delete` sends, instead of its own copy of the text, so the per-dialect pin in `translate.rs` (`delete_translates_to_the_pinned_text_per_dialect`) covers it too; the statement is unchanged. ROADMAP row 59 records which side moves for each of the three SQLite DDL differences between UniSQL's output and the hand-written table. Verified: `persistant-kv` lib tests and the `kv_delete_parity` SQLite test pass; no server run here.
