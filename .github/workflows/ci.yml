@@ -605,7 +605,8 @@ jobs:
       - name: Compare with the checked-in file
         run: |
           # Rows are recorded per OpenDAL version (older ones stay: a lockfile that still resolves
-          # them is served); compare only the rows of the version this run built.
+          # them is served); compare only the rows of the version this run built. This differs from the
+          # SQLite compare, which keeps the bundled version only (0.30.0; ROADMAP row 69 aligns them).
           { head -n 1 matrix/opendal.tsv; awk -F'	' 'NR==FNR{v[$4]=1;next} ($4 in v)' <(tail -n +2 generated/opendal.tsv) <(tail -n +2 matrix/opendal.tsv); } > generated/checked-in-opendal.tsv
           diff -u generated/checked-in-opendal.tsv generated/opendal.tsv
 
