@@ -1,3 +1,0 @@
-kind: Go and .NET callers of persistant-c check the ABI version (scripts only)
----
-`scripts/wrapper-check/run.py <persistant_c.dll>` runs a Go program and a .NET program that each load the built C library and compare `persistant_abi_version()` with `PERSISTANT_ABI_VERSION` in `persistant.h`; a wrong expected number must fail each, and a missing Go or .NET fails the check instead of skipping it. Run locally on Windows with per-user toolchains (CireSnave approved the install in the lane session, 2026-12-16); not in CI. Verified: both callers read 1 and refused 2, and a toolchain directory with no Go fails the check. Nothing public changes.
