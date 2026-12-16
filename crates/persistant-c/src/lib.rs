@@ -11,7 +11,7 @@
 
 mod rel;
 
-use persistant::blob::{BlobBackend, BlobError, Entry};
+use persistant::blob::{BlobBackend, BlobError, BlobSink, Entry};
 use persistant::capability::choose::Durability;
 use persistant::capability::provider::{DurabilityShortfall, ProviderNeeds, Unmet};
 use persistant::capability::{CapabilityId, Lookup};
@@ -44,6 +44,7 @@ pub enum Status {
     Unsupported = 21,
     Corrupt = 22,
     TimedOut = 23,
+    Changed = 24,
     UniqueViolation = 30,
     ForeignKeyViolation = 31,
     CheckViolation = 32,
@@ -63,6 +64,11 @@ pub struct Kv {
 /// An open blob store (`persistant_blob`).
 pub struct Blob {
     handle: registry::Handle,
+}
+
+/// A streamed write in progress (`persistant_blob_writer`). `None` once it is finished or aborted.
+pub struct BlobWriter {
+    sink: Option<Box<dyn BlobSink>>,
 }
 
 /// `persistant_buf`.
@@ -113,6 +119,7 @@ fn blob_error(e: BlobError) -> Failure {
     let (status, kind) = match e {
         BlobError::Backend(_) | BlobError::Io { .. } => (Status::Backend, "backend"),
         BlobError::Unsupported(_) => (Status::Unsupported, "unsupported"),
+        BlobError::Changed(_) => (Status::Changed, "changed"),
         _ => (Status::Unknown, "unknown"),
     };
     failure(status, kind, message, json!({}))
@@ -511,6 +518,155 @@ pub unsafe extern "C" fn persistant_blob_read_range(
             }
             Ok(())
         })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_read_range_if(
+    blob: *const Blob,
+    key: *const c_char,
+    offset: u64,
+    len: u64,
+    tag: *const c_char,
+    value: *mut Buf,
+    found: *mut bool,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if value.is_null() || found.is_null() {
+                return Err(invalid("value or found is NULL"));
+            }
+            value.write(Buf {
+                data: std::ptr::null_mut(),
+                len: 0,
+            });
+            *found = false;
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            let tag = text(tag, "tag")?;
+            if let Some(v) = block(async {
+                store
+                    .read_range_if(key, offset, len, tag)
+                    .await
+                    .map_err(blob_error)
+            })? {
+                value.write(buf(v));
+                *found = true;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_write_stream(
+    blob: *const Blob,
+    key: *const c_char,
+    atomic: bool,
+    out: *mut *mut BlobWriter,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            *out = std::ptr::null_mut();
+            let store = blob_store(blob)?;
+            let key = text(key, "key")?;
+            let sink = block(async {
+                if atomic {
+                    store.write_stream_atomic(key).await
+                } else {
+                    store.write_stream(key).await
+                }
+                .map_err(blob_error)
+            })?;
+            *out = Box::into_raw(Box::new(BlobWriter { sink: Some(sink) }));
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_writer_write(
+    writer: *mut BlobWriter,
+    value: *const u8,
+    len: usize,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let writer = writer.as_mut().ok_or_else(|| invalid("writer is NULL"))?;
+            let chunk: &[u8] = if len == 0 {
+                &[]
+            } else if value.is_null() {
+                return Err(invalid("value is NULL and len is not 0"));
+            } else {
+                std::slice::from_raw_parts(value, len)
+            };
+            let sink = writer
+                .sink
+                .as_mut()
+                .ok_or_else(|| invalid("the writer is already finished or aborted"))?;
+            block(async { sink.write(chunk).await.map_err(blob_error) })
+        })
+    }
+}
+
+/// Takes the writer's sink and frees the writer: `finish` and `abort` consume the handle.
+unsafe fn take_sink(writer: *mut BlobWriter) -> Result<Box<dyn BlobSink>, Failure> {
+    if writer.is_null() {
+        return Err(invalid("writer is NULL"));
+    }
+    unsafe { Box::from_raw(writer) }
+        .sink
+        .ok_or_else(|| invalid("the writer is already finished or aborted"))
+}
+
+/// # Safety
+/// See the module docs. The writer is freed whatever the result.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_writer_finish(
+    writer: *mut BlobWriter,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let sink = take_sink(writer)?;
+            block(async { sink.finish().await.map_err(blob_error) })
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs. The writer is freed whatever the result.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_writer_abort(
+    writer: *mut BlobWriter,
+    error: *mut *mut c_char,
+) -> Status {
+    unsafe {
+        guard(error, || {
+            let sink = take_sink(writer)?;
+            block(async { sink.abort().await.map_err(blob_error) })
+        })
+    }
+}
+
+/// # Safety
+/// See the module docs. Frees a writer that was neither finished nor aborted: nothing is published.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn persistant_blob_writer_free(writer: *mut BlobWriter) {
+    if !writer.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(writer) })));
     }
 }
 

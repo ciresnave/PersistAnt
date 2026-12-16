@@ -49,7 +49,8 @@ static void expect_absent(const persistant_kv *kv, const char *key) {
 
 #define BLOB_NEEDS                                                                      \
     "\"needs\":[\"blob.read\",\"blob.write\",\"blob.delete\",\"blob.stat\",\"blob.list\","  \
-    "\"blob.create_exclusive\",\"blob.replace_atomic\",\"blob.append\",\"blob.read_range\"]"
+    "\"blob.create_exclusive\",\"blob.replace_atomic\",\"blob.append\",\"blob.read_range\","  \
+    "\"blob.write_stream\",\"blob.write_stream.atomic\"]"
 
 static void expect_blob(const persistant_blob *blob, const char *key, const char *want) {
     persistant_buf value;
@@ -124,6 +125,41 @@ static void blob_calls(const char *directory) {
     persistant_buf_free(value);
     CHECK(persistant_blob_read_range(blob, "absent", 0, 5, &value, &found, &error) == PERSISTANT_OK);
     CHECK(!found && value.data == NULL && value.len == 0);
+
+    /* A streamed write: nothing is visible before the finish; an abort and a free leave the old value; the
+     * atomic form publishes at the finish too; read_range_if has no version token to use on this backend. */
+    persistant_blob_writer *writer = NULL;
+    CHECK(persistant_blob_write(blob, "w", (const uint8_t *)"old", 3, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_write_stream(blob, "w", false, &writer, &error) == PERSISTANT_OK);
+    CHECK(writer != NULL);
+    CHECK(persistant_blob_writer_write(writer, (const uint8_t *)"new ", 4, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_writer_write(writer, NULL, 0, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_writer_write(writer, (const uint8_t *)"value", 5, &error) == PERSISTANT_OK);
+    expect_blob(blob, "w", "old");
+    CHECK(persistant_blob_writer_finish(writer, &error) == PERSISTANT_OK);
+    expect_blob(blob, "w", "new value");
+
+    CHECK(persistant_blob_write_stream(blob, "w", false, &writer, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_writer_write(writer, (const uint8_t *)"half", 4, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_writer_abort(writer, &error) == PERSISTANT_OK);
+    expect_blob(blob, "w", "new value");
+    CHECK(persistant_blob_write_stream(blob, "w", true, &writer, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_writer_write(writer, (const uint8_t *)"half", 4, &error) == PERSISTANT_OK);
+    persistant_blob_writer_free(writer);
+    expect_blob(blob, "w", "new value");
+    persistant_blob_writer_free(NULL);
+
+    CHECK(persistant_blob_write_stream(blob, "w2", true, &writer, &error) == PERSISTANT_OK);
+    CHECK(persistant_blob_writer_write(writer, (const uint8_t *)"x", 1, &error) == PERSISTANT_OK);
+    refused(persistant_blob_writer_write(writer, NULL, 3, &error), PERSISTANT_INVALID_ARGUMENT, "value is NULL");
+    CHECK(persistant_blob_writer_finish(writer, &error) == PERSISTANT_OK);
+    expect_blob(blob, "w2", "x");
+    refused(persistant_blob_writer_finish(NULL, &error), PERSISTANT_INVALID_ARGUMENT, "writer is NULL");
+    refused(persistant_blob_writer_write(NULL, NULL, 0, &error), PERSISTANT_INVALID_ARGUMENT, "writer is NULL");
+    refused(persistant_blob_write_stream(NULL, "k", false, &writer, &error), PERSISTANT_INVALID_ARGUMENT, "blob is NULL");
+
+    refused(persistant_blob_read_range_if(blob, "w", 0, 3, "no-such-tag", &value, &found, &error),
+            PERSISTANT_UNSUPPORTED, "unsupported");
 
     /* A listing pages in key order: two of three, then the rest. */
     CHECK(persistant_blob_write(blob, "p/2", NULL, 0, &error) == PERSISTANT_OK);
