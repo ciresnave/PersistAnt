@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.6 — Go and .NET callers of persistant-c check the ABI version (scripts only)
+
+`scripts/wrapper-check/run.py <persistant_c.dll>` runs a Go program and a .NET program that each load the built C library and compare `persistant_abi_version()` with `PERSISTANT_ABI_VERSION` in `persistant.h`; a wrong expected number must fail each, and a missing Go or .NET fails the check instead of skipping it. Run locally on Windows with per-user toolchains (CireSnave approved the install in the lane session, 2026-12-16); not in CI. Verified: both callers read 1 and refused 2, and a toolchain directory with no Go fails the check. Nothing public changes.
+
 ## 0.30.5 — C header ownership rules are checked by a test (tests and docs only)
 
 `crates/persistant-c/tests/header_ownership.rs` reads `include/persistant.h` as text and checks that every out-parameter that hands the caller something to free (`char **`, `persistant_buf *`, `persistant_T **`) has a release function in one table, that each release function is declared as `void f(T)`, and that the header's rules comment names them. Four known-bad copies of the header (a new handle with no release function, a removed release function, a release function returning `int`, a name missing from the comment) each fail it. `docs/DESIGN-BINDINGS.md` 7.2 says what it covers and what it does not (no sanitizer run). Nothing public changes.

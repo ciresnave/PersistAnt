@@ -2,3 +2,5 @@
 HANDOFF.md
 supertool
 crates/persistant-node/persistant.node
+/scripts/wrapper-check/dotnet/bin/
+/scripts/wrapper-check/dotnet/obj/
