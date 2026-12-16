@@ -780,7 +780,7 @@ fn specs() -> Vec<Spec> {
             notes: &[
                 "Opens from a connection URL (`mysql://...` or `mariadb://...`); pass it as a secret. A MySQL server behind this id is refused: use `mysql`.",
                 "Offered on the server versions the recorded matrix covers, and on a newer patch of one (the series is `major.minor`: 8.4.12 after 8.4.11), which opens as `unverified patch of verified <version>` (`Handle::version_notes`). A new minor or major or an older patch is refused at open with the nearest recorded version.",
-                "No durability class is declared for MariaDB (no power-loss run exists for it), so a need above Volatile does not list it.",
+                "Declares `Process`, verified by killing a client after acknowledged writes (MariaDB 11.4). No power-loss run exists for MariaDB, so a need for `Machine` does not list it.",
             ],
         });
     }

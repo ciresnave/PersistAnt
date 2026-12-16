@@ -67,6 +67,13 @@ pub fn declared_durability(backend: &str) -> Option<Declared> {
             "InnoDB defaults (innodb_flush_log_at_trx_commit=1); verified: guest power loss on ext4 (Hyper-V), run 39178436801; disk full STALLS, it does NOT fail loud: the client gets no answer and no error while the server logs 'Disk is full ... Waiting for someone to free space' (a caller needs its own timeout); the 7118 keys acknowledged before kept once space was freed (run 39325665814); UNVERIFIED: host power loss, NTFS, disk cache, torn sectors, remote stores",
             m,
         ),
+        // Process only: the harness killed a client after acknowledged writes (`--test durability_mysql`, CI job
+        // `mariadb`, MariaDB 11.4). No power-loss run exists for MariaDB, so it is not declared Machine.
+        "kv-on-relational:mariadb" => d(
+            Durability::Process,
+            "InnoDB defaults; verified: a client process killed after acknowledged writes loses none (durability_mysql against MariaDB 11.4, CI job mariadb). UNVERIFIED: guest power loss, disk full, a server crash; so the class is Process and not Machine",
+            p,
+        ),
         _ => None,
     }
 }
@@ -179,6 +186,8 @@ mod tests {
             "kv-on-blob:opendal-fs",
             // The default open does not assert synchronous=FULL, so it is not Machine.
             "kv-on-relational:sqlite",
+            // Process was verified by killing a client; no power-loss run exists for MariaDB.
+            "kv-on-relational:mariadb",
         ] {
             let d = declared_durability(b).expect(b);
             assert!(
@@ -187,6 +196,21 @@ mod tests {
             );
             assert!(d.class <= Durability::Process, "{b}: declared too high");
         }
+    }
+
+    #[test]
+    fn mariadb_declares_process_verified_by_a_killed_client_and_not_machine() {
+        let d = declared_durability("kv-on-relational:mariadb").expect("declared");
+        assert_eq!(
+            (d.class, d.verified),
+            (Durability::Process, Some(Durability::Process))
+        );
+        // Controls: MySQL, whose power-cut run exists, is Machine; the id is exact, not a prefix match.
+        assert_eq!(
+            declared_durability("kv-on-relational:mysql").unwrap().class,
+            Durability::Machine
+        );
+        assert!(declared_durability("kv-on-relational:mariadb-full").is_none());
     }
 
     #[test]

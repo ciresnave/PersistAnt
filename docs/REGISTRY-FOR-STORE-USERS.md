@@ -31,9 +31,9 @@ the feature of each backend you want an operator to be able to pick; upgrading a
 
 **`mysql` and `mariadb` are separate ids, and each refuses the other's server.** A MariaDB server opened as `mysql` fails with
 `OpenError::ServerMismatch` ("the server is `kv-on-relational:mariadb`"); open it as `mariadb`, which takes `mysql://` or `mariadb://`
-URLs. This is intended, not a defect. `mariadb` declares no durability class (no power-loss run exists for it), so a need above
-`Volatile` does not list it (the refusal says "durability unknown"); a consumer that needs `Process` or `Machine` on MariaDB asks for
-that class: it is queued (ROADMAP.md, queue item 14), and a consumer that needs it moves it up.
+URLs. This is intended, not a defect. `mariadb` declares `Process`, verified by killing a client after acknowledged writes (MariaDB 11.4,
+`--test durability_mysql` in the CI job `mariadb`). No power-loss run exists for it, so a need for `Machine` does not list it (the
+refusal says the class is too low); that run needs a guest image with MariaDB and waits for the PM (ROADMAP.md, queue item 14).
 
 ## What each `Need` becomes
 

@@ -187,8 +187,8 @@ class PostgresTest(ServerTests, Refusals):
 @unittest.skipUnless(os.environ.get("PERSISTANT_TEST_MYSQL_URL"), "no PERSISTANT_TEST_MYSQL_URL")
 class MysqlTest(ServerTests, Refusals):
     backend = "mariadb" if os.environ.get("PERSISTANT_TEST_MYSQL_FLAVOR") == "mariadb" else "mysql"
-    # MariaDB declares its durability unknown, so a stronger need does not open it.
-    durability = "volatile"
+    # MySQL and MariaDB both declare `process` (MariaDB: verified by a killed client).
+    durability = "process"
     url_name = "PERSISTANT_TEST_MYSQL_URL"
     values_columns = "id bigint PRIMARY KEY, b boolean, i bigint, f double, t varchar(64), y blob"
 

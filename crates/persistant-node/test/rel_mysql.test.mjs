@@ -10,8 +10,8 @@ if (!url && process.env.PERSISTANT_REQUIRE_MYSQL) throw new Error("PERSISTANT_TE
 const flavor = process.env.PERSISTANT_TEST_MYSQL_FLAVOR === "mariadb" ? "mariadb" : "mysql";
 const options = { skip: !url && "no PERSISTANT_TEST_MYSQL_URL", timeout: 60_000 };
 
-// `volatile`: MariaDB declares its durability unknown, so a stronger need does not open it.
-const open = () => openRel(flavor, { needs: ["rel.values", "rel.transaction"], durability: "volatile", url });
+// `process`: MySQL and MariaDB both declare it (MariaDB verified by a killed client).
+const open = () => openRel(flavor, { needs: ["rel.values", "rel.transaction"], durability: "process", url });
 
 const refused = (kind) => (e) => e instanceof PersistAntError && e.kind === kind;
 
