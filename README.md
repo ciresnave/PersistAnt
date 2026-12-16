@@ -130,7 +130,9 @@ show that a program refuses a weaker production backend. Wrappers nest.
    prefix is a directory scan plus a filter (memory bounded by `limit`, time not). `create_if_absent`
    is native or refused: on `fs` it is refused when `atomic_write_dir` is set, because OpenDAL's
    atomic path checks then renames and two creators can both pass. So on `fs` a program cannot have
-   both atomic replace and exclusive create from OpenDAL 0.59.4: declaring both is refused at open.
+   both atomic replace and exclusive create from OpenDAL 0.60: declaring both is refused at open. (The blob driver
+   behind the registry's `fs` backend, `persistant::opendal_driver`, does create exclusively under `atomic_write_dir`
+   itself, since 0.9.41; the matrix rows `blob.create_exclusive` for `opendal-fs` with `atomic_write_dir=set` are `yes`.)
 2. **Atomic replace.** OpenDAL's `fs` service writes atomically only when `atomic_write_dir` is configured;
    PersistAnt refuses `fs` without it when atomic replace is declared, and tests the real service.
 3. **Typed records with schema versions**, and **test fakes**: in-memory, capability-masking and
@@ -216,8 +218,14 @@ unchanged; these features, all off by default, re-export the rest under one modu
   database, leases, contract tests.
 - `relational` as `persistant::relational`: a deliberately small database trait and typed errors.
 - `opendal-driver` as `persistant::opendal_driver`: the blob driver and `ProcessLock`.
-- `sqlx-driver` as `persistant::sqlx_driver`: PostgreSQL over sqlx. **Needs Rust 1.95**, as does every
+- `sqlx-driver` as `persistant::sqlx_driver`: SQLite, MySQL and MariaDB over sqlx. PostgreSQL is its own feature since
+  0.30.0: `registry-postgres` (or `persistant-sqlx/postgres`); see `docs/UPGRADING.md`. **Needs Rust 1.95**, as does every
   crate here (OpenDAL 0.60 is 1.95).
+- `registry-redis` (Redis and Valkey) and `registry-tokio-postgres` (PostgreSQL over `tokio-postgres`) add the
+  `redis`, `valkey` and `tokio-postgres` backends to the registry; `all-backends` is every one.
+- `sql-macros` (`persistant::sql!`, checked and translated SQL), `sql-uuid`, `sql-jiff` and `sql-json` (typed values),
+  `sqlx-query` (`sqlx_query!` and kin), `record-schema` (the JSON Schema of a `Record`), `text-index` (a text index
+  over any key-value backend with atomic batches) and the `*-tracing` features: see `Cargo.toml` for what each turns on.
 
 Nothing here is on by derivation: a capability is on for a backend and version only where a
 recorded test says so (`matrix/*.tsv`).
@@ -226,8 +234,8 @@ recorded test says so (`matrix/*.tsv`).
 
 Backend names for `registry::open_named(name, &endpoint, &needs)`: `memory` and `fs` (blob and key-value
 over blob; no locks, no leases), `fs-durable` (Unix and Windows: `fs` with directories synced; Machine for the blob and key-value leaves, scoped as in
-`docs/REGISTRY-FOR-STORE-USERS.md`), `sqlite`, `sqlite-full` and `sqlite-secure`, `postgres`, `mysql`,
-`mariadb` (relational, and key-value and leases over it). A name whose backend cannot give a requested
+`docs/REGISTRY-FOR-STORE-USERS.md`), `sqlite`, `sqlite-full` and `sqlite-secure`, `postgres`, `tokio-postgres`, `mysql`,
+`mariadb` (relational, and key-value and leases over it), and `redis` and `valkey` (key-value and leases). A name whose backend cannot give a requested
 capability is refused at the open, with the unmet ids.
 
 - **Endpoint:** `Endpoint::None` (`memory`), `Endpoint::path(dir_or_file)` (`fs`, `sqlite*`) or
