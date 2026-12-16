@@ -98,13 +98,12 @@ int main(int argc, char **argv) {
     const char *backend = argv[1];
     bool sqlite = strcmp(backend, "sqlite") == 0;
     bool postgres = strcmp(backend, "postgres") == 0;
-    bool mariadb = strcmp(backend, "mariadb") == 0;
 
     char options[1200];
-    /* MariaDB declares its durability unknown, so a stronger need does not open it. */
+    /* Every server here declares at least `Process`. */
     snprintf(options, sizeof options,
              "{\"backend\":\"%s\",\"needs\":[\"rel.values\",\"rel.transaction\"],\"durability\":\"%s\",\"%s\":\"%s\"}",
-             backend, mariadb ? "volatile" : "process", sqlite ? "path" : "url", argv[2]);
+             backend, "process", sqlite ? "path" : "url", argv[2]);
     persistant_rel *rel = NULL;
     OK(persistant_rel_open(options, &rel, &error));
     CHECK(rel != NULL && error == NULL);

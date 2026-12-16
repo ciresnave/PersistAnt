@@ -34,6 +34,7 @@ pub fn declared_durability(backend: &str) -> Option<Declared> {
     // Run 39178436801 (main 02f86a7): a Hyper-V guest powered off after 300 acknowledged key-value
     // writes, five cycles each, nothing lost; the synchronous=OFF control lost every key.
     let m = Some(Durability::Machine);
+    let p = Some(Durability::Process);
     match backend {
         "sqlite" => d(
             Durability::Process,
@@ -54,6 +55,13 @@ pub fn declared_durability(backend: &str) -> Option<Declared> {
             Durability::Machine,
             "InnoDB defaults (innodb_flush_log_at_trx_commit=1); verified for acknowledged key-value writes: guest power loss on ext4 (Hyper-V), run 39178436801; disk full STALLS, it does NOT fail loud: the client gets no answer and no error (run 39325665814), so a caller needs a call bound (kv.bounded_call / call_bound); not exercised: multi-statement transactions, DDL, host power loss, NTFS, disk cache, torn sectors",
             m,
+        ),
+        // Process: a client killed after acknowledged key-value writes lost none (`durability_mysql` on MariaDB 11.4,
+        // CI job `mariadb`). No power-loss run exists for MariaDB, so it is not Machine.
+        "mariadb" => d(
+            Durability::Process,
+            "InnoDB defaults; verified for acknowledged key-value writes against a killed client (MariaDB 11.4, CI job mariadb); not exercised: guest power loss, disk full, a server crash, multi-statement transactions",
+            p,
         ),
         _ => None,
     }

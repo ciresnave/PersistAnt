@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.10 — MariaDB declares the `Process` durability class
+
+`kv-on-relational:mariadb` (registry id `mariadb`) now declares `Process` in `persistant-kv` and `persistant-relational`, where it declared nothing and so was refused by any need above `Volatile`. The evidence is `persistant-sqlx/tests/durability_mysql.rs`, which kills a client process after it acknowledged writes and requires every key afterwards; the CI job `mariadb` now runs it against MariaDB 11.4 (it already ran against MySQL). It is not `Machine`: no power-loss run exists for MariaDB, and that run needs a guest image with MariaDB. A need for `Process` that named MariaDB and was refused now opens it; the binding tests (C, Node, Python) ask for `process` on MySQL and MariaDB alike. This text is true only when the PR's own `mariadb` job is green; the declaration was written before that run.
+
 ## 0.29.9 — Bindings: streamed blob writes and `read_range_if` in Python, Node and C
 
 The blob kind of the three bindings gains the two calls they lacked. A streamed write opens a writer on a key: `Blob.write_stream(key, atomic=False)` in Python (a context manager: leaving it normally finishes, an exception aborts), `writeStream(key, {atomic})` in Node (`write`, `finish`, `abort`, and `await using` aborts), and `persistant_blob_write_stream` with `persistant_blob_writer_write`, `_finish`, `_abort` and `_free` in C (`finish` and `abort` consume the writer; a second call at once on one writer is refused with `invalidArgument` in Python and Node). `read_range_if` (Python `read_range_if`, Node `readRangeIf`, C `persistant_blob_read_range_if`) reads a byte range only while the stored value still has a given tag; a value that changed is the new error kind `changed` (`PERSISTANT_CHANGED = 24` in C, `"changed"` in Node's `ErrorKind`). The registry refuses a backend without the capability when the store is opened, as for every other call.
