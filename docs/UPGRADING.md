@@ -46,6 +46,21 @@ Scope of the claim: six operations (`create_exclusive`, `write`, `replace_atomic
 
 ## Breaking releases
 
+### Next breaking release: PostgreSQL is its own feature
+
+`sqlx`'s `postgres` driver is no longer compiled into every build of `persistant-sqlx`; a build for files, SQLite or MySQL
+no longer carries `sqlx-postgres`. `PgBackend`, `PgTx`, `TestDb`, `persistant_sqlx::native` and `persistant_sqlx::advisory` now
+need the feature `postgres` (`dump` and `bridge` switch it on themselves). What to change:
+
+- Depending on `persistant-sqlx` directly: add `features = ["postgres"]` if you use any of those.
+- Depending on `persistant` with `sqlx-driver` only and naming `persistant::sqlx_driver::PgBackend`: turn on
+  `registry-postgres` (which enables `persistant-sqlx/postgres`) or depend on `persistant-sqlx` with `postgres` yourself.
+- `registry-sqlite` and `registry-mysql` no longer pull `sqlx-postgres`; nothing to change unless you relied on that.
+- `persistant-migrate` and `persistant-tokio-postgres` enable the feature for themselves.
+- SQLite certification rows exist for the bundled SQLite of this release only (3.54.1). If your lockfile still resolves an older `libsqlite3-sys` (SQLite 3.51.3), the registry finds no row and reports the SQLite provider unmet until you update `libsqlite3-sys`; older versions are no longer served.
+
+No stored data changes. `tests/driver_features.rs` measures which feature pulls which driver, with a mutation seen red.
+
 ### The `unisql` 0.36 and OpenDAL 0.60 release: minimum Rust 1.95
 
 Every crate requires Rust 1.95. If you pass your own `opendal` types to PersistAnt, move to `opendal` 0.60 too

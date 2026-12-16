@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+#[cfg(feature = "postgres")]
 use crate::{PgBackend, classify};
+#[cfg(feature = "postgres")]
 use persistant_relational::{ConnectionSecret, RelError};
+#[cfg(feature = "postgres")]
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use std::path::PathBuf;
+#[cfg(feature = "postgres")]
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -38,6 +42,7 @@ pub enum TlsPolicy {
 
 /// Whether the connection string itself says which TLS mode it wants (`sslmode` or `ssl-mode`, the
 /// two spellings sqlx reads, percent-encoded or not).
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 pub(crate) fn names_tls_mode(url: &str) -> bool {
     let url = url.split('#').next().unwrap_or_default();
     let Some((_, query)) = url.split_once('?') else {
@@ -50,6 +55,7 @@ pub(crate) fn names_tls_mode(url: &str) -> bool {
 }
 
 /// Percent-decoding, as the URL query is read: a `%` not followed by two hex digits stays.
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 fn decode(s: &str) -> Vec<u8> {
     let b = s.as_bytes();
     let hex = |i: usize| b.get(i).and_then(|&c| (c as char).to_digit(16));
@@ -147,6 +153,7 @@ impl ConnectOptions {
 
 /// The sqlx connect options for `secret` under `options`' TLS policy and application name: shared by
 /// the pool ([`PgBackend::connect_with`]) and the single connection (`native::PgSession`).
+#[cfg(feature = "postgres")]
 pub(crate) fn pg_connect_options(
     secret: &ConnectionSecret,
     options: &ConnectOptions,
@@ -181,6 +188,7 @@ pub(crate) fn pg_connect_options(
     }
 }
 
+#[cfg(feature = "postgres")]
 impl PgBackend {
     /// Connect with an explicit TLS policy and pool bounds, to a connection string held as a
     /// [`ConnectionSecret`] (resolved here, never printed).

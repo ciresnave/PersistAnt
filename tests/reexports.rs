@@ -60,6 +60,14 @@ async fn opendal_driver_memory_service_works_next_to_the_store() {
 #[cfg(feature = "sqlx-driver")]
 #[test]
 fn sqlx_driver_type_is_reachable() {
-    // Compile-time reachability only: a connection needs a server (see persistant-sqlx's tests).
+    // Compile-time reachability only: a connection needs a server (see persistant-sqlx's tests). The
+    // driver types are behind their own features; `sqlx-driver` alone carries the shared ones.
+    fn _name(_: Option<persistant::sqlx_driver::TlsPolicy>) {}
+}
+
+// `PgBackend` needs PostgreSQL's feature (since the split of ROADMAP row 68): `registry-postgres` turns it on.
+#[cfg(feature = "registry-postgres")]
+#[test]
+fn the_postgresql_driver_is_reachable_with_its_feature() {
     fn _name(_: Option<persistant::sqlx_driver::PgBackend>) {}
 }

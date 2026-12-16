@@ -12,8 +12,11 @@
 //! implements it for each backend, and `persistant_relational::migrate_conformance` decides what the
 //! implementation actually promises.
 
+#[cfg(feature = "postgres")]
 use crate::{PgBackend, classify};
-use persistant_relational::{MigrateError, MigrateReport, Migrates, Migration, RelError};
+use persistant_relational::{MigrateError, Migration, RelError};
+#[cfg(any(feature = "postgres", feature = "mysql"))]
+use persistant_relational::{MigrateReport, Migrates};
 use sqlx::SqlSafeStr;
 use sqlx::migrate::{Migration as SqlxMigration, MigrationType, Migrator};
 
@@ -136,6 +139,10 @@ fn migrator_checksum(m: &Migration) -> Vec<u8> {
         .unwrap_or_default()
 }
 
+#[cfg_attr(
+    not(any(feature = "postgres", feature = "mysql", feature = "sqlite")),
+    allow(dead_code)
+)]
 /// sqlx's migration error as a typed one; `classify` is the backend's own error classification.
 pub(crate) fn map_error(
     e: sqlx::migrate::MigrateError,
@@ -157,10 +164,18 @@ pub(crate) fn map_error(
     }
 }
 
+#[cfg_attr(
+    not(any(feature = "postgres", feature = "mysql", feature = "sqlite")),
+    allow(dead_code)
+)]
 pub(crate) fn backend_error(e: sqlx::Error) -> MigrateError {
     MigrateError::Backend(e.to_string())
 }
 
+#[cfg_attr(
+    not(any(feature = "postgres", feature = "mysql", feature = "sqlite")),
+    allow(unused_macros)
+)]
 /// Run the migrations on one connection taken from the pool and report what **this run** applied.
 /// sqlx holds a session advisory lock for the length of a run and does **not** release it when a
 /// migration fails, so the pooled connection would keep it and the next run, on another connection, would
@@ -267,6 +282,10 @@ macro_rules! run_on_own_connection {
 #[cfg(any(feature = "mysql", feature = "sqlite"))]
 pub(crate) use run_on_own_connection;
 
+#[cfg_attr(
+    not(any(feature = "postgres", feature = "mysql", feature = "sqlite")),
+    allow(dead_code)
+)]
 /// The versions the ledger says succeeded, read on `conn`; empty if there is no ledger. `exists` is a
 /// statement that returns 1 when the ledger table is there and 0 when it is not.
 pub(crate) async fn ledger<C>(
@@ -296,6 +315,7 @@ where
     .map_err(backend_error)
 }
 
+#[cfg(feature = "postgres")]
 impl Migrates for PgBackend {
     async fn migrate(&self, migrations: &[Migration]) -> Result<MigrateReport, MigrateError> {
         run_on_own_connection!(
@@ -322,6 +342,7 @@ impl Migrates for PgBackend {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl PgBackend {
     /// Apply `migrations` in version order, skipping those already applied, in the ledger
     /// `_sqlx_migrations` of the connection's current schema. See [`Migrates::migrate`].
@@ -436,6 +457,7 @@ impl PgBackend {
     }
 }
 
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 /// Run `migrations` on the scratch backend `b` and, if asked, read its catalog stamped with what was
 /// applied. `ledger` reads the scratch backend's own ledger (it needs the backend's concrete type).
 pub(crate) async fn scratch_run<B, L>(

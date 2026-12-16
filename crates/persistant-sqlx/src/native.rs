@@ -20,7 +20,8 @@ pub use copy::{CopyFormat, CopyIn, CopyInSink, CopyOut, CopyOutStream};
 mod copy_conformance;
 pub use copy_conformance::certify_bulk_copy;
 
-use crate::{PgBackend, PgTx, bind, classify, decode};
+use crate::pg::{bind, decode};
+use crate::{PgBackend, PgTx, classify};
 use persistant_relational::{Isolation, RelError, Row, Value};
 
 /// PostgreSQL's `NAMEDATALEN - 1`: the longest identifier, in bytes.
