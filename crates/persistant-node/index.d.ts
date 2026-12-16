@@ -27,11 +27,20 @@ export interface Page {
   next: string | null;
 }
 
+export interface BlobWriter {
+  write(chunk: Buffer): Promise<void>;
+  finish(): Promise<void>;
+  abort(): Promise<void>;
+  [Symbol.asyncDispose](): Promise<void>;
+}
+
 export interface Blob {
   read(key: string): Promise<Buffer | null>;
   /** The bytes `[offset, offset + length)`, or `null` if the key is absent; a range past the end returns the bytes that exist. `needs` must name `blob.read_range`. Numbers are converted to BigInt (a negative or non-integer is refused). */
   readRange(key: string, offset: number | bigint, length: number | bigint): Promise<Buffer | null>;
   write(key: string, value: Buffer): Promise<void>;
+  /** Begin writing `key` in chunks. Only `finish()` publishes the value; `abort()`, `await using` disposal, or dropping the writer leaves the key as it was. Name `blob.write_stream` (and `blob.write_stream.atomic` for `atomic`) in `needs`, so a backend without it is refused at the open. One call at a time: a second concurrent call is refused with `invalidArgument`. */
+  writeStream(key: string, options?: { atomic?: boolean }): Promise<BlobWriter>;
   delete(key: string): Promise<void>;
   /** `true` if this call created the key; `false` if it was there and nothing changed. */
   createExclusive(key: string, value: Buffer): Promise<boolean>;

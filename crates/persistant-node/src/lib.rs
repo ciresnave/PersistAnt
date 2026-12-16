@@ -9,7 +9,7 @@ pub mod rel;
 use futures_util::FutureExt;
 use napi::bindgen_prelude::{BigInt, Buffer};
 use napi_derive::napi;
-use persistant::blob::{BlobBackend, BlobError, Entry};
+use persistant::blob::{BlobBackend, BlobError, BlobSink, Entry};
 use persistant::capability::choose::Durability;
 use persistant::capability::provider::{DurabilityShortfall, ProviderNeeds, Unmet};
 use persistant::capability::{CapabilityId, Lookup};
@@ -261,6 +261,93 @@ pub async fn blob_read_range(
         Ok(value.map(Buffer::from))
     })
     .await
+}
+
+enum WriterState {
+    Open(Box<dyn BlobSink>),
+    /// A call is running on the sink; a second one is refused, not queued.
+    Busy,
+    Done,
+}
+
+/// A streamed write in progress. Only `finish` publishes; `abort`, or dropping the writer, leaves the
+/// key as it was.
+#[napi]
+pub struct BlobWriter {
+    state: std::sync::Mutex<WriterState>,
+}
+
+impl BlobWriter {
+    /// Takes the sink out for one call, leaving `Busy`.
+    fn take(&self) -> napi::Result<Box<dyn BlobSink>> {
+        let mut state = self.state.lock().expect("writer state");
+        match std::mem::replace(&mut *state, WriterState::Busy) {
+            WriterState::Open(sink) => Ok(sink),
+            WriterState::Busy => Err(invalid("another call on this writer is still running")),
+            WriterState::Done => {
+                *state = WriterState::Done;
+                Err(invalid("this writer is already finished or aborted"))
+            }
+        }
+    }
+
+    fn set(&self, next: WriterState) {
+        *self.state.lock().expect("writer state") = next;
+    }
+}
+
+/// Begin a streamed write of `key` (`blob.write_stream`; `atomic` asks for `blob.write_stream.atomic`).
+#[napi]
+pub async fn blob_write_stream(blob: &Blob, key: String, atomic: bool) -> napi::Result<BlobWriter> {
+    guard(async {
+        let store = store(blob)?;
+        let sink = if atomic {
+            store.write_stream_atomic(&key).await
+        } else {
+            store.write_stream(&key).await
+        }
+        .map_err(blob_error)?;
+        Ok(BlobWriter {
+            state: std::sync::Mutex::new(WriterState::Open(sink)),
+        })
+    })
+    .await
+}
+
+#[napi]
+pub async fn writer_write(writer: &BlobWriter, chunk: Buffer) -> napi::Result<()> {
+    let chunk = chunk.to_vec();
+    let mut sink = writer.take()?;
+    let done = guard(async {
+        let r = sink.write(&chunk).await;
+        Ok((sink, r))
+    })
+    .await;
+    match done {
+        Ok((sink, result)) => {
+            writer.set(WriterState::Open(sink));
+            result.map_err(blob_error)
+        }
+        // A panic loses the sink: the writer is finished.
+        Err(e) => {
+            writer.set(WriterState::Done);
+            Err(e)
+        }
+    }
+}
+
+#[napi]
+pub async fn writer_finish(writer: &BlobWriter) -> napi::Result<()> {
+    let sink = writer.take()?;
+    writer.set(WriterState::Done);
+    guard(async { sink.finish().await.map_err(blob_error) }).await
+}
+
+#[napi]
+pub async fn writer_abort(writer: &BlobWriter) -> napi::Result<()> {
+    let sink = writer.take()?;
+    writer.set(WriterState::Done);
+    guard(async { sink.abort().await.map_err(blob_error) }).await
 }
 
 #[napi]
