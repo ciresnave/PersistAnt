@@ -196,3 +196,7 @@ required-features = ["registry-sqlite"]
 capant = "0.1.20"
 tempfile = "3.27.0"
 tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros"] }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

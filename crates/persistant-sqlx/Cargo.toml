@@ -187,3 +187,7 @@ required-features = ["mysql"]
 [[example]]
 name = "pitr_probe"
 required-features = ["mysql"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

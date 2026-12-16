@@ -10,6 +10,7 @@
 //! is scanned and filtered, and the cost is a scan of that tree per page.
 
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod crash;
 mod delete_erased;

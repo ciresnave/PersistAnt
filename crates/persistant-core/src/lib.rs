@@ -11,6 +11,7 @@
 //! - [`vocabulary::SEED`]: the seed ids with their written contracts (all off until tested).
 
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod adapter;
 pub mod atomic_file;

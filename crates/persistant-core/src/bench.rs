@@ -217,7 +217,7 @@ pub enum Outcome {
 /// One recorded fact: a workload on a backend in an environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeedRow {
-    /// [`Workload::id`].
+    /// The backend crate's `Workload::id`.
     pub workload: String,
     /// Backend name, as in the capability matrix.
     pub backend: String,
@@ -423,7 +423,7 @@ pub struct Left {
 /// ones. The environment is part of the answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comparison {
-    /// [`Workload::id`].
+    /// The backend crate's `Workload::id`.
     pub workload: String,
     /// [`Environment::comparable_key`]: this ordering holds here and nowhere else.
     pub environment: String,
