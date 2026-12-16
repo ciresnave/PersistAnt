@@ -31,6 +31,12 @@
     opendal-fs-sync-kv                                            MEASURED, the same way: the
                        key-value store (KvOnBlob) over that store, cut during put (kv.durability.machine)
 
+  With -RedisBinary (machine_vm_redis, the guest's apt redis-server):
+    redis       appendonly yes, appendfsync always     must HOLD every acknowledged key
+    redis-off   appendonly yes, appendfsync no         the KNOWN-BAD CONTROL: must LOSE in at least one cycle
+  (Valkey is not cut: its AOF is the same code; say so if that ever stops being true.) NOT RUN as of this
+  writing: the image needs rebuilding for redis-server (guest-user-data.yaml), and the first run is the test.
+
   Each cycle uses a fresh database, so keys from an earlier cycle cannot satisfy a later check. The
   host learns of an acknowledgement when the line `acked N` arrives over SSH, so what it checks is
   "every key the host had seen acknowledged"; more may have been acknowledged in the guest.
@@ -55,6 +61,12 @@ param(
     [string[]]$BlobBackends = @('std-synced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete', 'opendal-fs-sync-append', 'opendal-fs-sync-kv'),
     [int]$BlobCycles = 3,
     [int]$BlobControlCycles = 3,
+    # Redis: the Linux machine_vm_redis binary (crates/persistant-redis/examples/machine_vm_redis.rs). Empty = no Redis
+    # step. `redis` is the server with appendonly yes + appendfsync always (must HOLD); `redis-off` is appendfsync no
+    # (the KNOWN-BAD CONTROL: must LOSE in at least one cycle, or the Redis step proves nothing).
+    [string]$RedisBinary = '',
+    [int]$RedisCycles = 3,
+    [int]$RedisControlCycles = 3,
     [int]$Cycles = 5,
     [int]$ControlCycles = 4,
     [int]$AckTarget = 300,
@@ -167,6 +179,7 @@ function Wait-Database([string]$Backend) {
     $probe = switch ($Backend) {
         'postgres' { 'pg_isready -q -h 127.0.0.1' }
         'mysql' { 'mysqladmin --protocol=tcp -h 127.0.0.1 -upa -ppa-test-only ping --silent' }
+        { $_ -in 'redis', 'redis-off' } { 'redis-cli -h 127.0.0.1 ping | grep -q PONG' }
         default { 'true' }
     }
     $deadline = (Get-Date).AddSeconds(180)
@@ -178,7 +191,10 @@ function Wait-Database([string]$Backend) {
 }
 
 $BlobSet = @('std-synced', 'std-unsynced', 'opendal-fs', 'opendal-fs-atomic', 'opendal-fs-create', 'opendal-fs-sync-write', 'opendal-fs-sync-replace', 'opendal-fs-sync-delete', 'opendal-fs-sync-append', 'opendal-fs-sync-kv')
-function Get-Tool([string]$Backend) { if ($Backend -in $BlobSet) { 'machine_vm_blob' } else { 'machine_vm' } }
+$RedisSet = @('redis', 'redis-off')
+function Get-Tool([string]$Backend) {
+    if ($Backend -in $BlobSet) { 'machine_vm_blob' } elseif ($Backend -in $RedisSet) { 'machine_vm_redis' } else { 'machine_vm' }
+}
 
 function Get-Spec([string]$Backend, [string]$Name) {
     if ($Backend -in $BlobSet) { return "/var/lib/pa/$Name" }
@@ -186,6 +202,7 @@ function Get-Spec([string]$Backend, [string]$Name) {
         { $_ -in 'sqlite', 'sqlite-off' } { "/var/lib/pa/$Name.db" }
         'postgres' { "postgres://pa:pa-test-only@127.0.0.1/$Name" }
         'mysql' { "mysql://pa:pa-test-only@127.0.0.1/$Name" }
+        { $_ -in 'redis', 'redis-off' } { 'redis://127.0.0.1:6379' }
     }
 }
 
@@ -196,8 +213,18 @@ function Initialize-Store([string]$Backend, [string]$Name) {
         { $_ -in 'sqlite', 'sqlite-off' } { "rm -f /var/lib/pa/$Name.db*; sync" }
         'postgres' { "sudo -u postgres psql -qc 'DROP DATABASE IF EXISTS $Name' -c 'CREATE DATABASE $Name' && sync" }
         'mysql' { "sudo mysql -e 'DROP DATABASE IF EXISTS $Name; CREATE DATABASE $Name;' && sync" }
+        { $_ -in 'redis', 'redis-off' } {
+            # The setting is made persistent (CONFIG REWRITE) because the server comes back from the cut with
+            # its config file, not this session's CONFIG SET. Only the flush and the rewrite below happen with
+            # the setting in force; the writes under test come after, so only they are at risk.
+            $fsync = if ($Backend -eq 'redis') { 'always' } else { 'no' }
+            "sudo redis-cli CONFIG SET appendonly yes >/dev/null && sudo redis-cli CONFIG SET appendfsync $fsync >/dev/null && " +
+            'sudo redis-cli FLUSHALL >/dev/null && sudo redis-cli BGREWRITEAOF >/dev/null; ' +
+            'until sudo redis-cli INFO persistence | grep -q aof_rewrite_in_progress:0; do sleep 0.3; done; ' +
+            'sudo redis-cli CONFIG REWRITE >/dev/null && sync'
+        }
     }
-    if ($Backend -in 'sqlite-off', 'std-unsynced') { $cmd += '; sudo mount -o remount,commit=3600 /' }
+    if ($Backend -in 'sqlite-off', 'std-unsynced', 'redis-off') { $cmd += '; sudo mount -o remount,commit=3600 /' }
     $r = Invoke-Guest $cmd
     if ($r.Code -ne 0) { throw "could not prepare $Backend store $Name`: $($r.Out)" }
 }
@@ -340,6 +367,18 @@ try {
         if ($r.Code -ne 0 -and $r.Out -notmatch 'usage') { throw "machine_vm_blob does not run in the guest: $($r.Out)" }
     }
 
+    if ($RedisBinary) {
+        $ErrorActionPreference = 'Continue'
+        & scp @SshOpts $RedisBinary "pa@${Guest}:/tmp/machine_vm_redis" 2>&1 | Out-Null
+        $scpCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($scpCode -ne 0) { throw 'could not copy machine_vm_redis into the guest' }
+        $r = Invoke-Guest 'sudo install -m 755 /tmp/machine_vm_redis /usr/local/bin/machine_vm_redis && sync && machine_vm_redis 2>&1 | head -1'
+        if ($r.Code -ne 0 -and $r.Out -notmatch 'usage') { throw "machine_vm_redis does not run in the guest: $($r.Out)" }
+        $r = Invoke-Guest 'redis-cli -h 127.0.0.1 ping'
+        if ($r.Code -ne 0 -or $r.Out -notmatch 'PONG') { throw "no redis-server in the guest (rebuild the image, guest-user-data.yaml lists it): $($r.Out)" }
+    }
+
     # --- power cuts -------------------------------------------------------------------------------
     $plan = @()
     foreach ($b in $Backends) { for ($i = 1; $i -le $Cycles; $i++) { $plan += , @($b, $i, 'hold') } }
@@ -351,8 +390,13 @@ try {
         }
         for ($i = 1; $i -le $BlobControlCycles; $i++) { $plan += , @('std-unsynced', $i, 'control') }
     }
+    if ($RedisBinary) {
+        for ($i = 1; $i -le $RedisCycles; $i++) { $plan += , @('redis', $i, 'hold') }
+        for ($i = 1; $i -le $RedisControlCycles; $i++) { $plan += , @('redis-off', $i, 'control') }
+    }
     $controlLost = 0
     $blobControlLost = 0
+    $redisControlLost = 0
     foreach ($step in $plan) {
         $backend, $i, $role = $step
         $name = "c_$($backend.Replace('-', '_'))_$i"
@@ -369,7 +413,7 @@ try {
             elseif ($c.Code -eq 1) { Add-Result 'powercut' $backend $i 'LOST (blob.durable not shown)' $c.Out }
             else { $failures.Add("$backend cycle ${i}: checker exit $($c.Code): $($c.Out)"); Add-Result 'powercut' $backend $i 'ERROR' $c.Out }
         } elseif ($role -eq 'control') {
-            if ($c.Code -eq 1) { if ($backend -eq 'std-unsynced') { $blobControlLost++ } else { $controlLost++ }; Add-Result 'powercut' $backend $i 'LOST (as the control must)' $c.Out }
+            if ($c.Code -eq 1) { if ($backend -eq 'std-unsynced') { $blobControlLost++ } elseif ($backend -eq 'redis-off') { $redisControlLost++ } else { $controlLost++ }; Add-Result 'powercut' $backend $i 'LOST (as the control must)' $c.Out }
             elseif ($c.Code -eq 0) { Add-Result 'powercut' $backend $i 'held (control did not lose)' $c.Out }
             else { $failures.Add("control $backend cycle ${i}: checker exit $($c.Code): $($c.Out)"); Add-Result 'powercut' $backend $i 'ERROR' $c.Out }
         } elseif ($c.Code -eq 0) {
@@ -381,6 +425,9 @@ try {
     }
     if ($BlobBinary -and $BlobControlCycles -gt 0 -and $blobControlLost -eq 0) {
         $failures.Add("the known-bad blob control (std-unsynced) lost nothing in $BlobControlCycles cycles: the harness cannot show a loss, so no blob result above counts")
+    }
+    if ($RedisBinary -and $RedisControlCycles -gt 0 -and $redisControlLost -eq 0) {
+        $failures.Add("the known-bad Redis control (redis-off, appendfsync no) lost nothing in $RedisControlCycles cycles: the harness cannot show a loss, so no Redis result above counts")
     }
     # The matrix rows of this run (ROADMAP row 4): built by the guest binary from the counts read off
     # the results above, so the rule (both controls, every cycle) lives in one tested function
