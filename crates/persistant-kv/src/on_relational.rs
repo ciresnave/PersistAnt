@@ -79,7 +79,7 @@ fn key_value(key: &str) -> Value {
     Value::Bytes(key.as_bytes().to_vec())
 }
 
-const DELETE_SQL: &str = "DELETE FROM persistant_kv WHERE k = $1";
+pub(crate) const DELETE_SQL: &str = "DELETE FROM persistant_kv WHERE k = $1";
 
 pub(crate) fn get_sql() -> String {
     format!(

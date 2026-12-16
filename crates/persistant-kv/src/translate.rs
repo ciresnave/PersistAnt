@@ -285,4 +285,31 @@ mod tests {
             );
         }
     }
+    /// Parity, `delete`: the statement per dialect, pinned (PostgreSQL passes through). Live SQLite:
+    /// `persistant-sqlx/tests/kv_delete_parity.rs`.
+    #[test]
+    fn delete_translates_to_the_pinned_text_per_dialect() {
+        let sql = crate::on_relational::DELETE_SQL;
+        let key = [Value::Bytes(vec![1])];
+        let cases = [
+            (Dialect::Postgres, sql),
+            (
+                Dialect::Sqlite,
+                "DELETE FROM \"persistant_kv\" WHERE \"k\" = ?1",
+            ),
+            (Dialect::MySql, "DELETE FROM `persistant_kv` WHERE `k` = ?"),
+            (
+                Dialect::MariaDb,
+                "DELETE FROM `persistant_kv` WHERE `k` = ?",
+            ),
+        ];
+        for (d, want) in cases {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(sql, &key)
+                .unwrap();
+            assert_eq!(got, want, "{d}");
+            assert_eq!(bound, key, "{d}");
+        }
+    }
 }
