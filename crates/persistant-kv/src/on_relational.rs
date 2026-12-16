@@ -891,10 +891,7 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
     async fn delete_erased(&self, key: &str) -> Result<(), KvError> {
         let (sql, params) = self
             .tr
-            .prepare(
-                "DELETE FROM persistant_kv WHERE k = $1",
-                &[Value::Bytes(key.as_bytes().to_vec())],
-            )
+            .prepare(DELETE_SQL, &[key_value(key)])
             .map_err(err)?;
         self.db.execute_erased(&sql, &params).await.map_err(err)?;
         Ok(())
