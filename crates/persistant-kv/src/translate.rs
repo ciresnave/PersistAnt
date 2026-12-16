@@ -433,4 +433,52 @@ mod tests {
             .unwrap();
         assert_eq!(got, sql);
     }
+    /// Parity, `claim_two_step` (the MySQL and MariaDB `put_if_absent`): the two statements, pinned. MySQL's `?` is
+    /// positional, so the parameters come in placeholder order, not `$n` order: the reclaim binds
+    /// `[value, ttl, ttl, key]`, the insert `[key, value, ttl, ttl]`. A mix-up here stores a value under the wrong
+    /// key or an expiry that is the key's bytes, and only a server shows it; this pins the order. No live run:
+    /// `kv_on_mysql` and the `mariadb` CI job run the claim against real servers.
+    #[test]
+    fn the_two_step_claim_binds_its_parameters_in_placeholder_order() {
+        use crate::on_relational::{claim_insert_sql, claim_reclaim_sql};
+        const NOW: &str = "CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED)";
+        let (k, v, ttl) = (Value::Bytes(vec![0]), Value::Bytes(vec![1]), Value::Int(7));
+        let params = [k.clone(), v.clone(), ttl.clone()];
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let tr = Translator::new(d.clone()).unwrap();
+            let (got, bound) = tr.prepare(&claim_reclaim_sql(), &params).unwrap();
+            assert_eq!(
+                got,
+                format!(
+                    "UPDATE `persistant_kv` SET `v` = ?, `expires_ms` = CASE WHEN ? < 0 THEN NULL ELSE {NOW} + ? END \
+                     WHERE ((`k` = ?) AND (`expires_ms` IS NOT NULL)) AND (`expires_ms` <= {NOW})"
+                ),
+                "{d}"
+            );
+            assert_eq!(
+                bound,
+                vec![v.clone(), ttl.clone(), ttl.clone(), k.clone()],
+                "{d}: reclaim order"
+            );
+            let (got, bound) = tr.prepare(&claim_insert_sql(), &params).unwrap();
+            assert_eq!(
+                got,
+                format!(
+                    "INSERT INTO `persistant_kv` (`k`, `v`, `expires_ms`) VALUES (?, ?, CASE WHEN ? < 0 THEN NULL \
+                     ELSE {NOW} + ? END)"
+                ),
+                "{d}"
+            );
+            assert_eq!(
+                bound,
+                vec![k.clone(), v.clone(), ttl.clone(), ttl.clone()],
+                "{d}: insert order"
+            );
+            // Control: the two orders differ, so a test that bound both alike would fail one of them.
+            assert_ne!(
+                tr.prepare(&claim_reclaim_sql(), &params).unwrap().1,
+                tr.prepare(&claim_insert_sql(), &params).unwrap().1
+            );
+        }
+    }
 }

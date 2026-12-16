@@ -96,6 +96,23 @@ pub(crate) fn put_sql() -> String {
     )
 }
 
+/// `claim_two_step`, first statement: reclaim an expired row (an `UPDATE`, which counts rows matched).
+pub(crate) fn claim_reclaim_sql() -> String {
+    format!(
+        "UPDATE persistant_kv SET v = $2, \
+         expires_ms = CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END \
+         WHERE k = $1 AND expires_ms IS NOT NULL AND expires_ms <= {NOW}"
+    )
+}
+
+/// `claim_two_step`, second statement: a plain `INSERT`, whose duplicate-key error means the key is live.
+pub(crate) fn claim_insert_sql() -> String {
+    format!(
+        "INSERT INTO persistant_kv (k, v, expires_ms) \
+         VALUES ($1, $2, CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END)"
+    )
+}
+
 /// Inserts, or reclaims an expired row; a live row makes the `DO UPDATE`'s `WHERE` false, so no row
 /// is affected. Not for MySQL and MariaDB (see `claim_two_step`).
 pub(crate) fn put_if_absent_sql() -> String {
@@ -384,11 +401,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
         let reclaimed = self
             .tx_exec(
                 tx,
-                &format!(
-                    "UPDATE persistant_kv SET v = $2, \
-                     expires_ms = CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END \
-                     WHERE k = $1 AND expires_ms IS NOT NULL AND expires_ms <= {NOW}"
-                ),
+                &claim_reclaim_sql(),
                 &[
                     Value::Bytes(key.as_bytes().to_vec()),
                     Value::Bytes(value.to_vec()),
@@ -402,10 +415,7 @@ impl<R: RelationalBackend> KvOnRelational<R> {
         match self
             .tx_exec(
                 tx,
-                &format!(
-                    "INSERT INTO persistant_kv (k, v, expires_ms) \
-                     VALUES ($1, $2, CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END)"
-                ),
+                &claim_insert_sql(),
                 &[
                     Value::Bytes(key.as_bytes().to_vec()),
                     Value::Bytes(value.to_vec()),
