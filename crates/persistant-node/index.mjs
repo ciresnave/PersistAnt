@@ -42,7 +42,26 @@ export async function openBlob(backend, { needs, durability, path, url, urlEnv }
     read: (key) => call(() => native.blobRead(blob, key)),
     readRange: (key, offset, length) =>
       call(() => native.blobReadRange(blob, key, BigInt(offset), BigInt(length))),
+    readRangeIf: (key, offset, length, tag) =>
+      call(() => native.blobReadRangeIf(blob, key, BigInt(offset), BigInt(length), tag)),
     write: (key, value) => call(() => native.blobWrite(blob, key, value)),
+    writeStream: async (key, { atomic = false } = {}) => {
+      const writer = await call(() => native.blobWriteStream(blob, key, atomic));
+      let ended = false;
+      const end = (work) => {
+        ended = true;
+        return call(work);
+      };
+      return {
+        write: (chunk) => call(() => native.writerWrite(writer, chunk)),
+        // Only `finish` publishes. Disposal aborts: a scope exit is not a safe place to publish.
+        finish: () => end(() => native.writerFinish(writer)),
+        abort: () => end(() => native.writerAbort(writer)),
+        [Symbol.asyncDispose]: async () => {
+          if (!ended) await end(() => native.writerAbort(writer));
+        },
+      };
+    },
     delete: (key) => call(() => native.blobDelete(blob, key)),
     createExclusive: (key, value) => call(() => native.blobCreateExclusive(blob, key, value)),
     replaceAtomic: (key, value) => call(() => native.blobReplaceAtomic(blob, key, value)),

@@ -157,7 +157,7 @@ is passing an integer through a float, which the 2^53 + 1 case must catch.
 
 ## 7. Streamed writes, and a base for other languages
 
-Design only. Read at PersistAnt `d6be1f7` on the working branch (0.29.6 plus unmerged work): ranged reads are bound in the C ABI, Python and Node (`persistant_blob_read_range`, `Blob.read_range`, `readRange`); streamed writes and `read_range_if` are bound nowhere.
+Streamed writes (7.1) and `read_range_if` are **built** in the C ABI, Python and Node on the working branch (0.29.6 plus unmerged work), as 7.1 describes: C `persistant_blob_write_stream` with `persistant_blob_writer_{write,finish,abort,free}`, Python `Blob.write_stream` (a context manager), Node `blob.writeStream` (disposal aborts); `persistant_blob_read_range_if`, `read_range_if`, `readRangeIf`; and a new error kind `changed` (C `PERSISTANT_CHANGED`). Tests: a write publishes only at the finish, and an abort, an exception, a disposal or a free publishes nothing (each with a mutation seen red in Python and Node); the C functions were run through the built library with `ctypes`, and `smoke.c` has not been compiled where this was written (CI is its first run). `read_range_if` is tested only for its refusal: no registry backend has a version token (`blob.read_range.consistent` is `no` for `fs` and `memory` in `matrix/`), so the `changed` path is covered by `persistant-blob`'s own conformance test and is not exercised through a binding. Not built: Go and .NET (7.2).
 
 ### 7.1 Streamed writes
 
@@ -176,7 +176,7 @@ Rules that hold in all three:
 3. **One writer per handle, calls in order.** A second concurrent `write` on the same writer is refused with `invalidArgument`, not queued.
 4. **Capability.** `needs` must name `blob.write_stream` (and `blob.write_stream.atomic` for `atomic`); a backend without it refuses the open, as for `blob.read_range`.
 
-Cost: C about 150 lines plus a `tests/` program; Python and Node about 60 each. `read_range_if` is a one-line addition in each (it takes the `tag` a `stat` returned) and is not a design question; it waits only for a consumer.
+Cost (estimate made before building; built at about this size).
 
 ### 7.2 Go and .NET
 
@@ -189,6 +189,6 @@ What would have to hold before anyone builds either:
 - **Distribution is not decided.** A Go module or a NuGet package is a new publication channel, and publishing is the PM's (section 5, item 3). Without it, a Go or .NET program would build the library itself.
 - **No consumer asks.** The survey (`docs/CONSUMERS.md`) names no Go or .NET project. Per portfolio rule 6.31 that sets the work's rank, not whether it is done: it comes after the rows a consumer needs, and the ABI version and signature-match test is its first step.
 
-Recommendation: do 7.1 for the C ABI only when a consumer needs a streamed write from C, Python or Node (none does today), and do the ABI version and signature-match test first if Go or .NET is ever asked for, since every later language depends on it.
+Recommendation: 7.1 is done. For Go or .NET (7.2), do the ABI version and signature-match test first, since every later language depends on it; it ranks after the other open rows, and is not parked for want of a consumer.
 
-Not checked: the line counts above are estimates from the size of the existing `read_range` and blob code, not a trial.
+Not checked: that the registry refuses a missing capability at the open and not per call is read from behaviour (a stream on an `fs` store opened without `blob.write_stream` still works); the doc comments that say `needs` "must" name `blob.read_range` or `blob.write_stream` mean "should, so a backend without it is refused at the open".

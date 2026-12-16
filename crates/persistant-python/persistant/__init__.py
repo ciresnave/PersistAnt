@@ -49,8 +49,36 @@ class Kv:
             self._native.delete(key)
 
 
+class BlobWriter:
+    """A streamed write in progress, from `Blob.write_stream`. Only `finish` (or leaving a `with` block without
+    an exception) publishes; `abort`, an exception, or dropping the writer leaves the key as it was. One call at
+    a time: a second concurrent call is refused with `invalidArgument`."""
+
+    def __init__(self, native):
+        self._native = native
+
+    def write(self, chunk: bytes) -> None:
+        with _library_errors():
+            self._native.write(chunk)
+
+    def finish(self) -> None:
+        with _library_errors():
+            self._native.finish()
+
+    def abort(self) -> None:
+        with _library_errors():
+            self._native.abort()
+
+    def __enter__(self) -> "BlobWriter":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        with _library_errors():
+            return self._native.__exit__(exc_type, exc, tb)
+
+
 class Blob:
-    """An open blob store, whole values only. Made by `open_blob`."""
+    """An open blob store: whole values, ranged reads and streamed writes. Made by `open_blob`."""
 
     def __init__(self, native):
         self._native = native
@@ -61,13 +89,28 @@ class Blob:
 
     def read_range(self, key: str, offset: int, length: int) -> bytes | None:
         """The bytes `[offset, offset + length)` of `key`, or `None` if it is absent. A range past the end
-        returns the bytes that exist. `needs` must name `blob.read_range`; a negative number is refused."""
+        returns the bytes that exist. Name `blob.read_range` in `needs`, so a backend that cannot is refused at the open;
+        a negative number is refused."""
         with _library_errors():
             return self._native.read_range(key, offset, length)
+
+    def read_range_if(self, key: str, offset: int, length: int, tag: str) -> bytes | None:
+        """As `read_range`, but only if the stored value still has `tag` (the `tag` of `stat`); a value replaced
+        since raises a `PersistAntError` of kind `changed`. A backend with no version token raises `unsupported`
+        (none of the registry's backends has one today). Name `blob.read_range.consistent` in `needs`."""
+        with _library_errors():
+            return self._native.read_range_if(key, offset, length, tag)
 
     def write(self, key: str, value: bytes) -> None:
         with _library_errors():
             self._native.write(key, value)
+
+    def write_stream(self, key: str, atomic: bool = False) -> "BlobWriter":
+        """Begin writing `key` in chunks. Use it as `with blob.write_stream(key) as w: w.write(chunk)`: leaving
+        the block normally publishes the value, leaving it by an exception publishes nothing. Name `blob.write_stream` (and
+        `blob.write_stream.atomic` for `atomic`) in `needs`, so that a backend without it is refused at the open."""
+        with _library_errors():
+            return BlobWriter(self._native.write_stream(key, atomic))
 
     def delete(self, key: str) -> None:
         with _library_errors():

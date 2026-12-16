@@ -9,7 +9,7 @@
  *    is not NULL, *error is a JSON object with at least "kind" and "message" (an unmet open also has
  *    "providers"); free it with persistant_string_free. On PERSISTANT_OK *error is NULL.
  *  - What the library allocates, the library frees: persistant_kv_close, persistant_blob_close,
- *    persistant_rel_close, persistant_tx_free, persistant_rows_free, persistant_buf_free,
+ *    persistant_rel_close, persistant_blob_writer_free, persistant_tx_free, persistant_rows_free, persistant_buf_free,
  *    persistant_string_free. Never free() any of it.
  *  - A handle may be used from several threads at once. Close it once, after the last call on it.
  *  - Calls block. Do not call from inside an async runtime of the same process's Rust code.
@@ -43,6 +43,7 @@ typedef enum persistant_status {
     PERSISTANT_UNSUPPORTED = 21,
     PERSISTANT_CORRUPT = 22,
     PERSISTANT_TIMED_OUT = 23,
+    PERSISTANT_CHANGED = 24,
     /* relational calls (also PERSISTANT_BACKEND, _UNSUPPORTED and _TIMED_OUT) */
     PERSISTANT_UNIQUE_VIOLATION = 30,
     PERSISTANT_FOREIGN_KEY_VIOLATION = 31,
@@ -58,6 +59,8 @@ typedef enum persistant_status {
 typedef struct persistant_kv persistant_kv;
 
 typedef struct persistant_blob persistant_blob;
+
+typedef struct persistant_blob_writer persistant_blob_writer;
 
 typedef struct persistant_buf {
     uint8_t *data;
@@ -82,7 +85,7 @@ persistant_status persistant_kv_put(const persistant_kv *kv, const char *key, co
 persistant_status persistant_kv_delete(const persistant_kv *kv, const char *key, char **error);
 
 /* A blob store. `options` as for persistant_kv_open, and "needs" must name a "blob.*" capability.
- * Whole-value calls, and a ranged read (persistant_blob_read_range); streamed writes are not bound. In every write, `value` may be
+ * Whole-value calls, a ranged read (persistant_blob_read_range) and streamed writes (persistant_blob_write_stream). In every write, `value` may be
  * NULL when `len` is 0. */
 persistant_status persistant_blob_open(const char *options, persistant_blob **out, char **error);
 
@@ -92,9 +95,32 @@ persistant_status persistant_blob_read(const persistant_blob *blob, const char *
 
 /* The bytes [offset, offset + len) of a key, as persistant_blob_read otherwise: a key that is not there is
  * PERSISTANT_OK with *found false. A range past the end returns the bytes that exist (possibly none). "needs"
- * must name blob.read_range, and a backend that cannot read a range answers PERSISTANT_UNSUPPORTED. */
+ * should name blob.read_range, so that a backend that cannot read a range is refused at the open; a call it cannot
+ * serve answers PERSISTANT_UNSUPPORTED. */
 persistant_status persistant_blob_read_range(const persistant_blob *blob, const char *key, uint64_t offset,
                                              uint64_t len, persistant_buf *value, bool *found, char **error);
+
+/* As persistant_blob_read_range, only if the stored value still has `tag` (the "tag" of persistant_blob_stat); a
+ * value replaced since answers PERSISTANT_CHANGED. A backend with no version token answers PERSISTANT_UNSUPPORTED
+ * (none of the registry's backends has one today). "needs" must name blob.read_range.consistent. */
+persistant_status persistant_blob_read_range_if(const persistant_blob *blob, const char *key, uint64_t offset,
+                                                uint64_t len, const char *tag, persistant_buf *value, bool *found,
+                                                char **error);
+
+/* A streamed write of `key`: nothing is visible at the key until persistant_blob_writer_finish. `atomic` asks for
+ * blob.write_stream.atomic (a reader sees the whole old value or the whole new one); "needs" names the capability.
+ * On success *out is a writer: call persistant_blob_writer_write any number of times (one call at a time, never
+ * from two threads), then exactly one of persistant_blob_writer_finish (publishes), persistant_blob_writer_abort
+ * (the key is as it was) or persistant_blob_writer_free (the same as abort, without a result). finish and abort
+ * free the writer whatever their result: do not use or free it afterwards. A writer that is dropped without any
+ * of the three leaks; one that is freed publishes nothing. */
+persistant_status persistant_blob_write_stream(const persistant_blob *blob, const char *key, bool atomic,
+                                               persistant_blob_writer **out, char **error);
+persistant_status persistant_blob_writer_write(persistant_blob_writer *writer, const uint8_t *value, size_t len,
+                                               char **error);
+persistant_status persistant_blob_writer_finish(persistant_blob_writer *writer, char **error);
+persistant_status persistant_blob_writer_abort(persistant_blob_writer *writer, char **error);
+void persistant_blob_writer_free(persistant_blob_writer *writer);
 
 persistant_status persistant_blob_write(const persistant_blob *blob, const char *key, const uint8_t *value,
                                         size_t len, char **error);

@@ -19,6 +19,8 @@ const needs = [
   "blob.replace_atomic",
   "blob.append",
   "blob.read_range",
+  "blob.write_stream",
+  "blob.write_stream.atomic",
 ];
 
 const fs = () => {
@@ -41,6 +43,61 @@ test("read_range: the middle, past the end, absent, and refused offsets", async 
   assert.deepEqual(await blob.readRange("r", 2n ** 53n + 1n, 1), Buffer.alloc(0));
   await assert.rejects(() => blob.readRange("r", -1, 2), refused("invalidArgument"));
   await assert.rejects(() => blob.readRange("r", 0, 2n ** 64n), refused("invalidArgument"));
+});
+
+test("a streamed write publishes only when finished", async () => {
+  const blob = await fs();
+  await blob.write("s", Buffer.from("old"));
+  const w = await blob.writeStream("s");
+  await w.write(Buffer.from("new "));
+  await w.write(Buffer.from("value"));
+  assert.deepEqual(await blob.read("s"), Buffer.from("old")); // nothing visible before the finish
+  await w.finish();
+  assert.deepEqual(await blob.read("s"), Buffer.from("new value"));
+  const a = await blob.writeStream("fresh", { atomic: true });
+  await a.write(Buffer.alloc(0));
+  await a.write(Buffer.from("x"));
+  await a.finish();
+  assert.deepEqual(await blob.read("fresh"), Buffer.from("x"));
+});
+
+test("an abort, a disposal or a drop publishes nothing", async () => {
+  const blob = await fs();
+  await blob.write("s", Buffer.from("old"));
+  const w = await blob.writeStream("s");
+  await w.write(Buffer.from("half"));
+  await w.abort();
+  assert.deepEqual(await blob.read("s"), Buffer.from("old"));
+  {
+    await using d = await blob.writeStream("s"); // disposal aborts: it never publishes
+    await d.write(Buffer.from("half"));
+  }
+  assert.deepEqual(await blob.read("s"), Buffer.from("old"));
+  const dropped = await blob.writeStream("s");
+  await dropped.write(Buffer.from("half")); // never finished, never aborted
+  assert.deepEqual(await blob.read("s"), Buffer.from("old"));
+  assert.deepEqual((await blob.list("")).entries.map((e) => e.key), ["s"]); // no staging file listed
+});
+
+test("a finished writer refuses more", async () => {
+  const blob = await fs();
+  const w = await blob.writeStream("s");
+  await w.write(Buffer.from("a"));
+  await w.finish();
+  await assert.rejects(() => w.write(Buffer.from("b")), refused("invalidArgument"));
+  await assert.rejects(() => w.finish(), refused("invalidArgument"));
+  await assert.rejects(() => w.abort(), refused("invalidArgument"));
+  assert.deepEqual(await blob.read("s"), Buffer.from("a"));
+});
+
+test("readRangeIf is refused where there is no version token", async () => {
+  // No registry backend has `blob.read_range.consistent` (the matrix says `no` for fs and memory), so the
+  // positive and `changed` paths are covered by persistant-blob's own conformance test, not here.
+  const blob = await fs();
+  await blob.write("r", Buffer.from("0123456789"));
+  const entry = await blob.stat("r");
+  await assert.rejects(() => blob.readRangeIf("r", 0, 3, entry.tag ?? "none"), refused("unsupported"));
+  await assert.rejects(() => blob.readRangeIf("r", -1, 3, "t"), refused("invalidArgument"));
 });
 
 test("write, read, stat and delete", async () => {
