@@ -95,7 +95,8 @@ persistant_status persistant_blob_read(const persistant_blob *blob, const char *
 
 /* The bytes [offset, offset + len) of a key, as persistant_blob_read otherwise: a key that is not there is
  * PERSISTANT_OK with *found false. A range past the end returns the bytes that exist (possibly none). "needs"
- * must name blob.read_range, and a backend that cannot read a range answers PERSISTANT_UNSUPPORTED. */
+ * should name blob.read_range, so that a backend that cannot read a range is refused at the open; a call it cannot
+ * serve answers PERSISTANT_UNSUPPORTED. */
 persistant_status persistant_blob_read_range(const persistant_blob *blob, const char *key, uint64_t offset,
                                              uint64_t len, persistant_buf *value, bool *found, char **error);
 

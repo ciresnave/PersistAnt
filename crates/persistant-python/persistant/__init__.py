@@ -78,7 +78,7 @@ class BlobWriter:
 
 
 class Blob:
-    """An open blob store, whole values only. Made by `open_blob`."""
+    """An open blob store: whole values, ranged reads and streamed writes. Made by `open_blob`."""
 
     def __init__(self, native):
         self._native = native
@@ -89,7 +89,8 @@ class Blob:
 
     def read_range(self, key: str, offset: int, length: int) -> bytes | None:
         """The bytes `[offset, offset + length)` of `key`, or `None` if it is absent. A range past the end
-        returns the bytes that exist. `needs` must name `blob.read_range`; a negative number is refused."""
+        returns the bytes that exist. Name `blob.read_range` in `needs`, so a backend that cannot is refused at the open;
+        a negative number is refused."""
         with _library_errors():
             return self._native.read_range(key, offset, length)
 

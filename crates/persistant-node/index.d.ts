@@ -36,7 +36,7 @@ export interface BlobWriter {
 
 export interface Blob {
   read(key: string): Promise<Buffer | null>;
-  /** The bytes `[offset, offset + length)`, or `null` if the key is absent; a range past the end returns the bytes that exist. `needs` must name `blob.read_range`. Numbers are converted to BigInt (a negative or non-integer is refused). */
+  /** The bytes `[offset, offset + length)`, or `null` if the key is absent; a range past the end returns the bytes that exist. Name `blob.read_range` in `needs`, so a backend that cannot is refused at the open. Numbers are converted to BigInt (a negative or non-integer is refused). */
   readRange(key: string, offset: number | bigint, length: number | bigint): Promise<Buffer | null>;
   /** As `readRange`, only if the stored value still has `tag` (the `tag` of `stat`); a value replaced since fails with kind `changed`. A backend with no version token fails with `unsupported` (none of the registry's backends has one today). Name `blob.read_range.consistent` in `needs`. */
   readRangeIf(key: string, offset: number | bigint, length: number | bigint, tag: string): Promise<Buffer | null>;
