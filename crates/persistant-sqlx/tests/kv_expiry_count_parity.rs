@@ -23,12 +23,16 @@ const REF_COUNT: &str = "SELECT count(*) FROM persistant_kv WHERE k >= ?1 AND k 
      AND (expires_ms IS NULL OR expires_ms > ?3)";
 
 fn fresh_path() -> std::path::PathBuf {
+    // The clock alone is not unique: on macOS its resolution is a microsecond, so tests that start together
+    // (the three here run in parallel) can read the same value and share one database file.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let n = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "persistant-expiryparity-{}-{n}.db",
+        "persistant-expiryparity-{}-{n}-{seq}.db",
         std::process::id()
     ))
 }
@@ -128,11 +132,7 @@ async fn ttl_remaining_matches_the_reference() {
 
 #[tokio::test]
 async fn purge_expired_matches_the_reference() {
-    let (pa, pb) = (fresh_path(), {
-        let mut q = fresh_path();
-        q.set_extension("b.db");
-        q
-    });
+    let (pa, pb) = (fresh_path(), fresh_path());
     let (raw_a, kv) = fill(&pa).await;
     let (raw_b, _kv_b) = fill(&pb).await;
     let before = keys(&raw_a).await.len();
