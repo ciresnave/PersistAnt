@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.4 — `delete_erased` shares the pinned `delete` statement; ROADMAP row 59 says which side moves (tests and docs only)
+
+`KvOnRelational::delete_erased` now sends the crate-private `DELETE_SQL` constant that `delete` sends, instead of its own copy of the text, so the per-dialect pin in `translate.rs` (`delete_translates_to_the_pinned_text_per_dialect`) covers it too; the statement is unchanged. ROADMAP row 59 records which side moves for each of the three SQLite DDL differences between UniSQL's output and the hand-written table. Verified: `persistant-kv` lib tests and the `kv_delete_parity` SQLite test pass; no server run here.
+
 ## 0.30.3 — the expiry/count parity test no longer shares a database file between parallel tests (test only)
 
 `persistant-sqlx/tests/kv_expiry_count_parity.rs` named its temporary database by the clock in nanoseconds; on macOS the clock ticks in microseconds, so two of its three parallel tests could pick the same file and the second `INSERT` failed with a unique violation (seen on #320's macOS SQLite job, which is not a required check, after #319 merged). The name now also carries a per-process counter. Nothing public changes.
