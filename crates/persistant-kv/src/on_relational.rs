@@ -88,7 +88,7 @@ pub(crate) fn get_sql() -> String {
     )
 }
 
-fn put_sql() -> String {
+pub(crate) fn put_sql() -> String {
     format!(
         "INSERT INTO persistant_kv (k, v, expires_ms) \
          VALUES ($1, $2, CASE WHEN $3 < 0 THEN NULL ELSE {NOW} + $3 END) \

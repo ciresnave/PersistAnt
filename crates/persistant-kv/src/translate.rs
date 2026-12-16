@@ -235,4 +235,54 @@ mod tests {
             .unwrap();
         assert!(changed.contains("(\"v\" = ?1)"), "control: {changed}");
     }
+    /// Parity, `put`: the upsert per dialect, pinned. MySQL and MariaDB use `$3` twice, so the ttl is bound
+    /// twice, in placeholder order (`Translation::param_order`). The live SQLite comparison is
+    /// `persistant-sqlx/tests/kv_put_parity.rs`.
+    #[test]
+    fn put_translates_to_the_pinned_text_per_dialect() {
+        let sql = crate::on_relational::put_sql();
+        let params = [Value::Bytes(vec![1]), Value::Bytes(vec![2]), Value::Int(5)];
+        let (got, bound) = Translator::new(Dialect::Postgres)
+            .unwrap()
+            .prepare(&sql, &params)
+            .unwrap();
+        assert_eq!(
+            (got.as_str(), bound.as_slice()),
+            (sql.as_str(), params.as_slice())
+        );
+        let (got, bound) = Translator::new(Dialect::Sqlite)
+            .unwrap()
+            .prepare(&sql, &params)
+            .unwrap();
+        assert_eq!(
+            got,
+            "INSERT INTO \"persistant_kv\" (\"k\", \"v\", \"expires_ms\") VALUES (?1, ?2, CASE WHEN ?3 < 0 THEN NULL \
+             ELSE CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER) + ?3 END) ON CONFLICT (\"k\") DO UPDATE SET \
+             \"v\" = EXCLUDED.\"v\", \"expires_ms\" = EXCLUDED.\"expires_ms\""
+        );
+        assert_eq!(bound, params);
+        for d in [Dialect::MySql, Dialect::MariaDb] {
+            let (got, bound) = Translator::new(d.clone())
+                .unwrap()
+                .prepare(&sql, &params)
+                .unwrap();
+            assert_eq!(
+                got,
+                "INSERT INTO `persistant_kv` (`k`, `v`, `expires_ms`) VALUES (?, ?, CASE WHEN ? < 0 THEN NULL ELSE \
+                 CAST(UNIX_TIMESTAMP(SYSDATE(3)) * 1000 AS SIGNED) + ? END) ON DUPLICATE KEY UPDATE `v` = VALUES(`v`), \
+                 `expires_ms` = VALUES(`expires_ms`)",
+                "{d}"
+            );
+            assert_eq!(
+                bound,
+                vec![
+                    Value::Bytes(vec![1]),
+                    Value::Bytes(vec![2]),
+                    Value::Int(5),
+                    Value::Int(5)
+                ],
+                "{d}: the ttl is bound once per placeholder"
+            );
+        }
+    }
 }
