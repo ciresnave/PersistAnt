@@ -386,3 +386,36 @@ async fn main() -> ExitCode {
     }
     run(&cmd, &db, &migrations).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_failure_has_its_own_exit_code() {
+        let codes = [
+            code(&MigrateError::ChecksumMismatch { version: 1 }),
+            code(&MigrateError::NewerThanProgram { version: 1 }),
+            code(&MigrateError::Dirty { version: 1 }),
+            code(&MigrateError::Failed {
+                version: 1,
+                error: RelError::Backend("x".to_string()),
+            }),
+            code(&MigrateError::Backend("x".to_string())),
+        ];
+        assert_eq!(codes, [3, 4, 5, 6, 7]);
+    }
+
+    #[tokio::test]
+    async fn both_postgres_spellings_are_tried_and_an_unknown_scheme_is_refused() {
+        for url in ["postgres://h:notaport/none", "postgresql://h:notaport/none"] {
+            let e = connect(url)
+                .await
+                .err()
+                .expect("a malformed port fails while parsing, with no network");
+            assert!(e.starts_with("cannot connect"), "{url}: {e}");
+        }
+        let e = connect("ftp://x").await.err().unwrap();
+        assert!(e.contains("URL scheme"), "{e}");
+    }
+}
