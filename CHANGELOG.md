@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.12 — Redis power-cut harness written, not run (scripts and an example only)
+
+`scripts/machine-durability/run.ps1 -RedisBinary` now has a Redis step: `redis` (`appendonly yes`, `appendfsync always`, must HOLD every acknowledged key) and `redis-off` (`appendfsync no`, the known-bad control, must LOSE in at least one cycle or the step fails), with a new guest example `crates/persistant-redis/examples/machine_vm_redis.rs` (the same keys and values as `machine_vm`) and `redis-server` in `guest-user-data.yaml`. **Nothing was run**: the base image needs rebuilding and a person runs it first; the workflow does not pass `-RedisBinary` yet, so no push triggers it. No `kv.durability.machine` claim for Redis is made or changed. Nothing public changes.
+
 ## 0.30.11 — CI runs the Node.js, Python and C bindings on Windows and macOS, and the Go and .NET callers of persistant-c (CI and scripts only)
 
 New CI jobs `bindings-os` (Node.js and Python on windows-latest and macos-latest, the C smoke program with sanitizers on macOS) and `wrapper-check` (the Go and .NET callers of the built `persistant_c.dll` on windows-latest, with Go and .NET 11 from the setup actions). The existing binding jobs and their names are unchanged (branch protection requires them). `scripts/wrapper-check/run.py` now prefers the per-user toolchain directory only when it exists, so a runner with Go and .NET on PATH works. Nothing public changes.
