@@ -182,3 +182,24 @@ impl<T: RelationalTx> RelationalTx for BoundedTx<T> {
         within(self.bound, self.inner.rollback()).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bound_is_a_positive_whole_number_of_milliseconds() {
+        assert_eq!(parse_bound("1500"), Some(Duration::from_millis(1500)));
+        assert_eq!(parse_bound(" 7 "), Some(Duration::from_millis(7)));
+        assert_eq!(parse_bound("1"), Some(Duration::from_millis(1)));
+        for none in ["0", "", "-5", "1.5", "soon", "1500ms"] {
+            assert_eq!(parse_bound(none), None, "{none:?}");
+        }
+    }
+
+    #[test]
+    fn the_environment_variable_is_read_by_the_name_the_caller_gives() {
+        let name = "PERSISTANT_TEST_CALL_BOUND_SURELY_UNSET";
+        assert_eq!(call_bound_from_env(name), None);
+    }
+}

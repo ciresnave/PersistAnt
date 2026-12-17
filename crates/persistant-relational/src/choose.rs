@@ -112,6 +112,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mariadb_is_process_with_a_basis_because_no_power_cut_ran_on_it() {
+        let d = declared_durability("mariadb").expect("mariadb");
+        assert_eq!(d.class, Durability::Process);
+        assert!(d.verified.is_none() || d.verified == Some(Durability::Process));
+        assert!(d.basis.contains("MariaDB"), "{}", d.basis);
+    }
+
+    #[test]
     fn machine_is_verified_only_where_the_power_cut_harness_ran() {
         for b in ["sqlite-full", "postgres", "mysql"] {
             let d = declared_durability(b).expect(b);

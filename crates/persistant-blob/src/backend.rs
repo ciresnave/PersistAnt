@@ -292,3 +292,50 @@ pub trait BlobBackend: Send + Sync {
         async { Err(BlobError::Unsupported("write_stream_atomic".to_string())) }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MemoryBlob;
+
+    #[test]
+    fn only_an_io_error_reports_a_kind() {
+        let io = BlobError::Io {
+            kind: std::io::ErrorKind::PermissionDenied,
+            message: "no".into(),
+        };
+        assert_eq!(io.io_kind(), Some(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(BlobError::Backend("x".into()).io_kind(), None);
+        assert_eq!(BlobError::Unsupported("x".into()).io_kind(), None);
+        assert_eq!(BlobError::Changed("x".into()).io_kind(), None);
+    }
+
+    #[test]
+    fn a_backend_that_says_nothing_advertises_no_ceiling() {
+        struct Plain(MemoryBlob);
+        impl BlobBackend for Plain {
+            fn backend(&self) -> &str {
+                self.0.backend()
+            }
+            fn version(&self) -> &str {
+                self.0.version()
+            }
+            async fn read(&self, k: &str) -> Result<Option<Vec<u8>>, BlobError> {
+                self.0.read(k).await
+            }
+            async fn write(&self, k: &str, b: Vec<u8>) -> Result<(), BlobError> {
+                self.0.write(k, b).await
+            }
+            async fn delete(&self, k: &str) -> Result<(), BlobError> {
+                self.0.delete(k).await
+            }
+            async fn stat(&self, k: &str) -> Result<Option<Entry>, BlobError> {
+                self.0.stat(k).await
+            }
+            async fn list(&self, p: &str, a: Option<&str>, l: usize) -> Result<Page, BlobError> {
+                self.0.list(p, a, l).await
+            }
+        }
+        assert_eq!(Plain(MemoryBlob::new()).max_value_size(), None);
+    }
+}
