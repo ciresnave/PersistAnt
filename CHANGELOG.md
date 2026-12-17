@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.30.14 — the Go and .NET callers of persistant-c also make the relational calls on SQLite (scripts only)
+
+`scripts/wrapper-check/run.py` now has each of the Go and .NET callers open a new SQLite file through `persistant_rel_open`, create a table, insert a row with an integer and a text parameter, query it and read both values back through `persistant_rows_value` (the `persistant_value` struct crosses by pointer), and compare the id with the one it was told to expect; told a wrong one, each must fail. No library change; nothing public changes.
+
+## 0.30.13 — ROADMAP row 39 no longer says "unreleased"; the OpenDAL matrix comments say how they differ from SQLite (docs and comments only)
+
+`ROADMAP.md` row 39: the text-index steps are released (they said "unreleased at writing"); the prefix queries are 0.28.0. A comment in `tests/checked_in_matrix_opendal.rs` and the OpenDAL compare step of `ci.yml` now say that older OpenDAL rows stay, unlike SQLite since 0.30.0, and point at row 69. No behaviour change.
+
+## 0.30.12 — Redis power-cut harness written, not run (scripts and an example only)
+
+`scripts/machine-durability/run.ps1 -RedisBinary` now has a Redis step: `redis` (`appendonly yes`, `appendfsync always`, must HOLD every acknowledged key) and `redis-off` (`appendfsync no`, the known-bad control, must LOSE in at least one cycle or the step fails), with a new guest example `crates/persistant-redis/examples/machine_vm_redis.rs` (the same keys and values as `machine_vm`) and `redis-server` in `guest-user-data.yaml`. **Nothing was run**: the base image needs rebuilding and a person runs it first; the workflow does not pass `-RedisBinary` yet, so no push triggers it. No `kv.durability.machine` claim for Redis is made or changed. Nothing public changes.
+
+## 0.30.11 — CI runs the Node.js, Python and C bindings on Windows and macOS, and the Go and .NET callers of persistant-c (CI and scripts only)
+
+New CI jobs `bindings-os` (Node.js and Python on windows-latest and macos-latest, the C smoke program with sanitizers on macOS) and `wrapper-check` (the Go and .NET callers of the built `persistant_c.dll` on windows-latest, with Go and .NET 11 from the setup actions). The existing binding jobs and their names are unchanged (branch protection requires them). `scripts/wrapper-check/run.py` now prefers the per-user toolchain directory only when it exists, so a runner with Go and .NET on PATH works. Nothing public changes.
+
+## 0.30.10 — README brought up to 0.30.x (docs only)
+
+`README.md`: the OpenDAL version in the `fs` create-if-absent paragraph is 0.60 (was 0.59.4) and says the registry's `fs` blob driver creates exclusively under `atomic_write_dir`; the feature list names `registry-redis`, `registry-tokio-postgres`, the SQL and record features and `text-index`; `sqlx-driver` no longer claims PostgreSQL (its own feature since 0.30.0); the backend names include `tokio-postgres`, `redis` and `valkey`. Nothing else changes.
+
 ## 0.30.9 — docs.rs builds with feature badges; CI builds the documentation with warnings as errors (docs and CI only)
 
 Every library crate now has `[package.metadata.docs.rs]` (`all-features`, `--cfg docsrs`) and `#![cfg_attr(docsrs, feature(doc_cfg))]`, so docs.rs shows which feature gates an item. A new CI job `docs` runs `cargo doc` on stable and as docs.rs builds it (nightly) with `-D warnings`; it found five broken intra-doc links, now fixed (a private constant in `persistant-opendal`, `Migrates::migrate` and `TlsPolicy::Require` in `persistant-sqlx`, `Workload::id` and a `durability` link in `persistant-core`). No code change.

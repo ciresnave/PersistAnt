@@ -5,10 +5,10 @@
 
     python scripts/wrapper-check/run.py <path to persistant_c.dll> [--toolchains DIR]
 
-Build the library first (`cargo build -p persistant-c`). The toolchains are per-user, in DIR (default
+Build the library first (`cargo build -p persistant-c`). The toolchains are per-user, in DIR when it exists (a CI runner has them on PATH) (default
 `$PERSISTANT_TOOLCHAINS`, else `C:/Projects/PersistAnt-toolchains`): `go-extract/go/bin` and `dotnet`. PATH is set here
 only; nothing system-wide is touched. A missing tool FAILS the check, it is never skipped. Controls: a wrong
-expected version must make each caller fail, or the check says nothing. Standard library only; Windows (the Go caller
+expected version, and a wrong expected row id, must make each caller fail, or the check says nothing. Standard library only; Windows (the Go caller
 uses syscall.NewLazyDLL, so it needs no C compiler).
 """
 import os
@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HEADER = os.path.join(ROOT, "crates", "persistant-c", "include", "persistant.h")
@@ -54,10 +55,13 @@ def main():
         sys.exit(f"{dll}: not a file (cargo build -p persistant-c first)")
     env = dict(os.environ)
     gobin = os.path.join(tc, "go-extract", "go", "bin")
-    env["PATH"] = os.pathsep.join([gobin, tc + "/dotnet", env["PATH"]])
+    # Per-user toolchains, when they exist, come first; on a CI runner Go and .NET are already on PATH.
+    local = [d for d in (gobin, os.path.join(tc, "dotnet")) if os.path.isdir(d)]
+    env["PATH"] = os.pathsep.join(local + [env["PATH"]])
     env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
     env["DOTNET_NOLOGO"] = "1"
-    env["DOTNET_ROOT"] = os.path.join(tc, "dotnet")
+    if os.path.isdir(os.path.join(tc, "dotnet")):
+        env["DOTNET_ROOT"] = os.path.join(tc, "dotnet")
     env["GOFLAGS"] = "-mod=mod"
     env["CGO_ENABLED"] = "0"
     want = header_version()
@@ -78,9 +82,24 @@ def main():
         # Control: a wrong expectation must fail.
         if run(cmd + [str(want + 1)], cwd, env) == 0:
             failed.append(f"{name}: control failed, a wrong expected version was accepted")
+    # The relational calls (open, dialect, execute with parameters, query, rows) on a new SQLite file: each caller
+    # inserts id 42 and a text with a non-ASCII letter, reads them back, and must find the id it was told to expect.
+    # Control: told to expect 43, each must fail.
+    with tempfile.TemporaryDirectory() as tmp:
+        n = 0
+        for name, cmd, cwd in callers:
+            tail = {"go": ["go", "run", ".", "rel"], "dotnet": ["dotnet", "run", "--", "rel"]}[name]
+            for expect, must_pass in (("42", True), ("43", False)):
+                n += 1
+                db = os.path.join(tmp, f"rel{n}.db")
+                code = run(tail + [dll, db, expect], cwd, env)
+                if must_pass and code != 0:
+                    failed.append(f"{name} rel: the relational calls did not read id {expect}")
+                if not must_pass and code == 0:
+                    failed.append(f"{name} rel: control failed, a wrong expected id was accepted")
     if failed:
         sys.exit("FAIL: " + "; ".join(failed))
-    print("wrapper-check: ok (go and dotnet both read the header's ABI version; both refused a wrong one)")
+    print("wrapper-check: ok (go and dotnet both read the header's ABI version and the relational calls on SQLite; both refused a wrong expectation)")
 
 
 if __name__ == "__main__":

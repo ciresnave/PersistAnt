@@ -6,6 +6,8 @@
 using System;
 using System.Runtime.InteropServices;
 
+if (args.Length > 0 && args[0] == "rel") return Rel.Run(args[1..]);
+
 if (args.Length != 2 || !uint.TryParse(args[1], out var want))
 {
     Console.Error.WriteLine("usage: wrapcheck <persistant_c.dll> <expected ABI version>");
