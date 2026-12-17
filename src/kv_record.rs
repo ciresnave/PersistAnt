@@ -94,3 +94,64 @@ where
         }
     }
 }
+
+/// Why [`put_record`] or [`get_record`] failed.
+#[derive(Debug)]
+pub enum RecordError {
+    /// The stored value is not a readable record of this type (corrupt, another kind, a schema
+    /// this program cannot read), or the record could not be encoded.
+    Record(Error),
+    /// The backend failed.
+    Kv(KvError),
+}
+
+impl fmt::Display for RecordError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RecordError::Record(e) => write!(f, "{e}"),
+            RecordError::Kv(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for RecordError {}
+
+/// Store `record` at `key` in the same envelope as [`Store::put_record`](crate::Store::put_record)
+/// (`kind`, `schema`, `data`), replacing what was there. With `ttl` the entry expires.
+///
+/// Unlike [`update_record`] this needs no compare-and-swap: it is `kv.put`, so it works on every
+/// key-value backend, `fs` included. A concurrent writer's value can be replaced without notice;
+/// use [`update_record`] where that matters and the backend offers it.
+///
+/// This moves the *typing* from `Store` to the registry's key-value handle, not the *data*: `Store`
+/// and the registry lay keys out differently on `fs`, so a directory written by one is not read by
+/// the other.
+pub async fn put_record<K, R>(
+    kv: &K,
+    key: &str,
+    ttl: Option<Duration>,
+    record: &R,
+) -> Result<(), RecordError>
+where
+    K: KvBackend,
+    R: Record,
+{
+    let bytes = store::encode_record(record).map_err(RecordError::Record)?;
+    kv.put(key, bytes, ttl).await.map_err(RecordError::Kv)
+}
+
+/// The record at `key`, `None` if absent or expired. An older schema goes through
+/// [`Record::upgrade`]; a newer one, or another kind, is refused, as with
+/// [`Store::get_record`](crate::Store::get_record).
+pub async fn get_record<K, R>(kv: &K, key: &str) -> Result<Option<R>, RecordError>
+where
+    K: KvBackend,
+    R: Record,
+{
+    match kv.get(key).await.map_err(RecordError::Kv)? {
+        Some(bytes) => store::decode_record(&bytes)
+            .map(Some)
+            .map_err(RecordError::Record),
+        None => Ok(None),
+    }
+}
