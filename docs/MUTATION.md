@@ -47,3 +47,13 @@ Justified, not killed:
 All nine killed: `snapshot_from_files` newline joining (`tests/cli_from_files.rs`), the exit codes 3 to 7 and
 both PostgreSQL URL spellings (`main.rs` tests), and the snapshot-only flags refused for the other
 subcommands (`tests/cli_basics.rs`).
+
+## persistant-c: not measurable by `cargo mutants`
+
+A run over `persistant-c` with `--all-features` caught 0 of the first 40 mutants it tested (the rest was stopped,
+with the same result expected): the crate is a `cdylib` with `test = false`, and the only `cargo test` over it
+(`tests/header_matches_library.rs`, `tests/header_ownership.rs`) reads the header and the source as text. What checks the
+behaviour is `tests/smoke.c` and `tests/rel.c` (compiled with sanitizers in the `C binding` CI job) and
+`scripts/wrapper-check` (Go and .NET callers); `cargo mutants` runs none of them, and this machine has no C compiler.
+Every mutant in `lib.rs` and `rel.rs` therefore survives here and says nothing. To measure the crate, the C and wrapper
+programs would have to be the test command (`cargo mutants --test-tool`-style wrapper script) on a host with a C compiler.
