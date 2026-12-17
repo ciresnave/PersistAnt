@@ -79,7 +79,7 @@ pub struct Declared {
     /// Why it is believed.
     pub basis: &'static str,
     /// The highest class a test has actually verified, if any. `Process` is verified by
-    /// [`durability`](crate::durability) (`kv.durability.process`: a writer killed after
+    /// the durability test (`kv.durability.process`: a writer killed after
     /// acknowledged writes, the store opened again). `Machine` is verified by `kv.durability.machine`
     /// (`scripts/machine-durability`: a Hyper-V guest powered off after acknowledged writes, booted, every
     /// acknowledged key checked), which says nothing about host power loss, NTFS or the disk's own cache.

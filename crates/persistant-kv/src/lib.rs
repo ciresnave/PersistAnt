@@ -33,6 +33,7 @@
 //! or `batch_atomic` on a blob store without compare-and-delete; see its docs.
 
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod backend;
 pub mod cas;
