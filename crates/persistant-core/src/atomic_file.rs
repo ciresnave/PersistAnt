@@ -95,3 +95,70 @@ fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
 }
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+
+    /// Hold `path` open with no sharing for `hold`, so a rename onto it is refused.
+    fn hold(path: &Path, hold: Duration) -> std::thread::JoinHandle<()> {
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(path)
+            .unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(hold);
+            drop(f);
+        })
+    }
+
+    fn pair(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("pa-rename-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        std::fs::write(&from, b"new").unwrap();
+        std::fs::write(&to, b"old").unwrap();
+        (dir, from, to)
+    }
+
+    #[test]
+    fn a_rename_refused_for_a_moment_is_retried_until_it_clears() {
+        let (dir, from, to) = pair("clears");
+        let holder = hold(&to, Duration::from_millis(200));
+        let started = Instant::now();
+        rename_retrying(&from, &to).unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(100), "it waited");
+        holder.join().unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_rename_refused_for_good_gives_up_with_the_error_after_about_half_a_second() {
+        let (dir, from, to) = pair("gives-up");
+        let holder = hold(&to, Duration::from_millis(1500));
+        let started = Instant::now();
+        let err = rename_retrying(&from, &to).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert!(
+            started.elapsed() >= Duration::from_millis(400),
+            "it retried"
+        );
+        holder.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn another_error_is_not_retried() {
+        let (dir, from, _) = pair("other");
+        let started = Instant::now();
+        let err = rename_retrying(&dir.join("missing"), &from.with_file_name("t")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert!(started.elapsed() < Duration::from_millis(300), "no retry");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

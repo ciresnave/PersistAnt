@@ -215,6 +215,27 @@ mod tests {
     }
 
     #[test]
+    fn same_variant_secrets_are_equal_only_when_their_payloads_are() {
+        let env = |n: &str| Secret::Env(n.to_string());
+        assert_eq!(env("A"), env("A"));
+        assert_ne!(env("A"), env("B"));
+        let file = |n: &str| Secret::File(PathBuf::from(n));
+        assert_eq!(file("a"), file("a"));
+        assert_ne!(file("a"), file("b"));
+        assert_eq!(Secret::literal("x"), Secret::literal("x"));
+        assert_ne!(Secret::literal("x"), Secret::literal("y"));
+        assert_ne!(env("a"), file("a"));
+        assert_ne!(file("a"), Secret::literal("a"));
+    }
+
+    #[test]
+    fn redacted_prints_exactly_the_marker_in_both_forms() {
+        let r = Redacted::new(SECRET);
+        assert_eq!(format!("{r}"), "<redacted>");
+        assert_eq!(format!("{r:?}"), "<redacted>");
+    }
+
+    #[test]
     fn a_file_secret_is_trimmed_and_unreadable_files_name_the_path_only() {
         let dir = std::env::temp_dir().join(format!("persistant-secret-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

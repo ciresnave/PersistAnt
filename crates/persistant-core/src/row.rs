@@ -161,3 +161,25 @@ pub struct Row {
     /// Columns this crate does not know (UniSQL writes `from`), kept so a rewrite loses nothing.
     pub extra: BTreeMap<String, String>,
 }
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn parse_errors_name_the_line_and_the_thing_wrong() {
+        assert!(ParseError::NoHeader.to_string().contains("no header"));
+        let t = ParseError::FieldCount {
+            line: 7,
+            want: 9,
+            got: 8,
+        }
+        .to_string();
+        assert!(
+            t.contains("line 7") && t.contains('8') && t.contains('9'),
+            "{t}"
+        );
+        let c = ParseError::MissingColumn("reason").to_string();
+        assert!(c.contains("reason"), "{c}");
+    }
+}

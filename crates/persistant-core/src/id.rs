@@ -91,6 +91,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn errors_and_ids_print_what_they_name() {
+        assert_eq!(CapabilityId::new("kv.put").unwrap().to_string(), "kv.put");
+        let bad_char = CapabilityId::new("kv.Put").unwrap_err().to_string();
+        assert!(bad_char.contains("byte 3"), "{bad_char}");
+        let empty = CapabilityId::new("").unwrap_err().to_string();
+        assert!(empty.contains("empty"), "{empty}");
+        let dot = CapabilityId::new("kv..put").unwrap_err().to_string();
+        assert!(dot.contains("'.'"), "{dot}");
+    }
+
+    #[test]
     fn accepts_the_ids_in_the_design_and_in_unisql() {
         for s in [
             "kv.prefix_list.exactly_once",

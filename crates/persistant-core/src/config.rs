@@ -96,6 +96,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn errors_name_the_offending_piece_or_key() {
+        let bad = Config::parse("novalue").unwrap_err().to_string();
+        assert!(bad.contains("novalue"), "{bad}");
+        let dup = Config::parse("a=1;a=2").unwrap_err().to_string();
+        assert!(dup.contains("\"a\"") && dup.contains("twice"), "{dup}");
+    }
+
+    #[test]
     fn round_trips_and_sorts() {
         let c = Config::parse("schema=none;collation=utf8mb4_bin").unwrap();
         assert_eq!(c.to_string(), "collation=utf8mb4_bin;schema=none");
