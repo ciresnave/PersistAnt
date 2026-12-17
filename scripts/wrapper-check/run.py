@@ -5,7 +5,7 @@
 
     python scripts/wrapper-check/run.py <path to persistant_c.dll> [--toolchains DIR]
 
-Build the library first (`cargo build -p persistant-c`). The toolchains are per-user, in DIR (default
+Build the library first (`cargo build -p persistant-c`). The toolchains are per-user, in DIR when it exists (a CI runner has them on PATH) (default
 `$PERSISTANT_TOOLCHAINS`, else `C:/Projects/PersistAnt-toolchains`): `go-extract/go/bin` and `dotnet`. PATH is set here
 only; nothing system-wide is touched. A missing tool FAILS the check, it is never skipped. Controls: a wrong
 expected version must make each caller fail, or the check says nothing. Standard library only; Windows (the Go caller
@@ -54,10 +54,13 @@ def main():
         sys.exit(f"{dll}: not a file (cargo build -p persistant-c first)")
     env = dict(os.environ)
     gobin = os.path.join(tc, "go-extract", "go", "bin")
-    env["PATH"] = os.pathsep.join([gobin, tc + "/dotnet", env["PATH"]])
+    # Per-user toolchains, when they exist, come first; on a CI runner Go and .NET are already on PATH.
+    local = [d for d in (gobin, os.path.join(tc, "dotnet")) if os.path.isdir(d)]
+    env["PATH"] = os.pathsep.join(local + [env["PATH"]])
     env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
     env["DOTNET_NOLOGO"] = "1"
-    env["DOTNET_ROOT"] = os.path.join(tc, "dotnet")
+    if os.path.isdir(os.path.join(tc, "dotnet")):
+        env["DOTNET_ROOT"] = os.path.join(tc, "dotnet")
     env["GOFLAGS"] = "-mod=mod"
     env["CGO_ENABLED"] = "0"
     want = header_version()
