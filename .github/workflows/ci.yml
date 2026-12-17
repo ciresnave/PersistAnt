@@ -793,6 +793,29 @@ jobs:
       - name: Compare with the checked-in file
         run: diff -u matrix/redis-${{ matrix.server }}.tsv generated/redis-${{ matrix.server }}.tsv
 
+  # The documentation builds without a warning, on stable with every feature, and the way docs.rs builds it
+  # (nightly, `--cfg docsrs`, every feature) so the feature badges on gated items render. The three binding crates
+  # (node, python, c) are not libraries to read on docs.rs and are left out.
+  docs:
+    name: cargo doc (stable, and as docs.rs builds it)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+      - name: cargo doc, every feature, warnings are errors
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps --all-features --workspace --exclude persistant-node --exclude persistant-python --exclude persistant-c
+      - name: Install Rust (nightly, as docs.rs does)
+        run: rustup toolchain install nightly --profile minimal
+      - name: cargo doc as docs.rs builds it
+        env:
+          RUSTDOCFLAGS: --cfg docsrs -D warnings
+        run: cargo +nightly doc --locked --no-deps --all-features --workspace --exclude persistant-node --exclude persistant-python --exclude persistant-c
+
   deny:
     name: cargo deny (advisories, licences, bans, sources)
     runs-on: ubuntu-latest

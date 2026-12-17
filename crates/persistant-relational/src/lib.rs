@@ -12,6 +12,7 @@
 //! resist it.
 
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod advisory;
 mod backend;

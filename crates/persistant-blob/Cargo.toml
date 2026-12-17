@@ -21,3 +21,7 @@ tracing = ["dep:tracing"]
 tokio = { version = "1.53.2", features = ["rt", "macros"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

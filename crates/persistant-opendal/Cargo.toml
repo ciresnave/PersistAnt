@@ -29,3 +29,7 @@ tokio = { version = "1.53.2", features = ["rt", "rt-multi-thread", "macros", "sy
 [[test]]
 name = "durability_fs"
 harness = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

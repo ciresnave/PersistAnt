@@ -37,6 +37,7 @@
 //!   after the client stopped waiting for it.
 
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub use persistant_core::{Redacted, Secret, SecretError, SecretSource};
 use persistant_kv::{BatchOp, KeyPage, KvBackend, KvError, ValuePage};
