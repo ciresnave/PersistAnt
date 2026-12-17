@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.14 — the Go and .NET callers of persistant-c also make the relational calls on SQLite (scripts only)
+
+`scripts/wrapper-check/run.py` now has each of the Go and .NET callers open a new SQLite file through `persistant_rel_open`, create a table, insert a row with an integer and a text parameter, query it and read both values back through `persistant_rows_value` (the `persistant_value` struct crosses by pointer), and compare the id with the one it was told to expect; told a wrong one, each must fail. No library change; nothing public changes.
+
 ## 0.30.13 — ROADMAP row 39 no longer says "unreleased"; the OpenDAL matrix comments say how they differ from SQLite (docs and comments only)
 
 `ROADMAP.md` row 39: the text-index steps are released (they said "unreleased at writing"); the prefix queries are 0.28.0. A comment in `tests/checked_in_matrix_opendal.rs` and the OpenDAL compare step of `ci.yml` now say that older OpenDAL rows stay, unlike SQLite since 0.30.0, and point at row 69. No behaviour change.
