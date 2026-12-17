@@ -40,3 +40,10 @@ Justified, not killed:
 | `owner_only_win.rs:41`, `:51` (`Drop` of `Handle`, `LocalAcl`) | A leaked token handle or ACL allocation; nothing a test can read without counting OS handles. |
 | `owner_only_win.rs:112:39` `\|` to `^` | The two flags are disjoint bits, so `\|` and `^` give the same value. |
 | `bench.rs:184:78` `n - 1` | The index is already at most `n - 1`; the `min` only guards. |
+| `provider.rs:367:39` guard `t == "untested"` to `true` | Unreachable: this crate reads only `missing`, `wrong` and `untested` as reasons, so no other `no` text reaches that arm. |
+
+## persistant-migrate: 87 mutants, 9 missed, 69 caught, 9 unviable
+
+All nine killed: `snapshot_from_files` newline joining (`tests/cli_from_files.rs`), the exit codes 3 to 7 and
+both PostgreSQL URL spellings (`main.rs` tests), and the snapshot-only flags refused for the other
+subcommands (`tests/cli_basics.rs`).

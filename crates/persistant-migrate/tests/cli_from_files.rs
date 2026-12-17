@@ -135,3 +135,35 @@ fn from_files_refuses_a_url_a_missing_dialect_and_scratch() {
     ]);
     assert_eq!(bad.status.code(), Some(2), "{}", stderr(&bad));
 }
+
+#[test]
+fn a_file_without_a_final_newline_does_not_swallow_the_next_one() {
+    let t = tempfile::tempdir().unwrap();
+    let m = t.path().join("migrations");
+    std::fs::create_dir(&m).unwrap();
+    // The first file ends in a comment and no newline: joined with nothing between, the next
+    // file's statement would be part of the comment.
+    write(&m, "1_note.up.sql", "-- the first file ends here");
+    write(
+        &m,
+        "2_things.up.sql",
+        "CREATE TABLE things (id INTEGER PRIMARY KEY);",
+    );
+    let file = t.path().join("schema.json");
+    let o = run(&[
+        "snapshot",
+        "--from-files",
+        "--dir",
+        m.to_str().unwrap(),
+        "--dialect",
+        "sqlite",
+        "--out",
+        file.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("1 tables, 2 migrations"),
+        "{}",
+        stdout(&o)
+    );
+}

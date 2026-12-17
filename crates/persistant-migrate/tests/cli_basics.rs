@@ -74,3 +74,25 @@ fn an_unknown_subcommand_is_refused_before_any_connection_even_with_a_url_set() 
         .unwrap();
     assert_eq!(o.status.code(), Some(2), "{o:?}");
 }
+
+#[test]
+fn the_snapshot_flags_belong_to_snapshot_alone() {
+    for cmd in ["up", "status", "verify-fresh"] {
+        for flags in [
+            &["--scratch"][..],
+            &["--check"][..],
+            &["--from-files"][..],
+            &["--dialect", "sqlite"][..],
+            &["--out", "x.json"][..],
+        ] {
+            let mut args = vec![cmd, "--dir", "x"];
+            args.extend_from_slice(flags);
+            let o = run(&args);
+            assert_eq!(o.status.code(), Some(2), "{args:?}: {o:?}");
+            assert!(
+                String::from_utf8_lossy(&o.stderr).contains("usage: persistant-migrate"),
+                "{args:?}"
+            );
+        }
+    }
+}

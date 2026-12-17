@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.17 — tests for the survivors of a cargo-mutants run over persistant-migrate; one more justified row in docs/MUTATION.md (tests and docs only)
+
+A `cargo mutants` run over `persistant-migrate` (87 mutants) missed nine. New tests pin the exit codes 3 to 7, both PostgreSQL URL spellings, the refusal of the snapshot-only flags by `up`, `status` and `verify-fresh`, and the newline joining of migration files that end without one. `docs/MUTATION.md` gains the `persistant-migrate` result and the one `persistant-core` survivor that cannot be reached. No library code changed.
+
 ## 0.30.16 — tests for the survivors of a first cargo-mutants run over persistant-core; docs/MUTATION.md lists the rest with reasons (tests and docs only)
 
 A first `cargo mutants` run over `persistant-core` found 77 changes the tests did not notice. New tests kill them (secret equality and redaction, the matrix text adapter, provider selection text and ranking, benchmark date and parsing helpers, the owner-only ACL on Windows, the rename retry); `docs/MUTATION.md` says how to run it and lists the survivors that stay, each with its reason. No library code changed.
