@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.30.11 — CI runs the Node.js, Python and C bindings on Windows and macOS, and the Go and .NET callers of persistant-c (CI and scripts only)
+
+New CI jobs `bindings-os` (Node.js and Python on windows-latest and macos-latest, the C smoke program with sanitizers on macOS) and `wrapper-check` (the Go and .NET callers of the built `persistant_c.dll` on windows-latest, with Go and .NET 11 from the setup actions). The existing binding jobs and their names are unchanged (branch protection requires them). `scripts/wrapper-check/run.py` now prefers the per-user toolchain directory only when it exists, so a runner with Go and .NET on PATH works. Nothing public changes.
+
+## 0.30.10 — README brought up to 0.30.x (docs only)
+
+`README.md`: the OpenDAL version in the `fs` create-if-absent paragraph is 0.60 (was 0.59.4) and says the registry's `fs` blob driver creates exclusively under `atomic_write_dir`; the feature list names `registry-redis`, `registry-tokio-postgres`, the SQL and record features and `text-index`; `sqlx-driver` no longer claims PostgreSQL (its own feature since 0.30.0); the backend names include `tokio-postgres`, `redis` and `valkey`. Nothing else changes.
+
+## 0.30.9 — docs.rs builds with feature badges; CI builds the documentation with warnings as errors (docs and CI only)
+
+Every library crate now has `[package.metadata.docs.rs]` (`all-features`, `--cfg docsrs`) and `#![cfg_attr(docsrs, feature(doc_cfg))]`, so docs.rs shows which feature gates an item. A new CI job `docs` runs `cargo doc` on stable and as docs.rs builds it (nightly) with `-D warnings`; it found five broken intra-doc links, now fixed (a private constant in `persistant-opendal`, `Migrates::migrate` and `TlsPolicy::Require` in `persistant-sqlx`, `Workload::id` and a `durability` link in `persistant-core`). No code change.
+
+## 0.30.8 — capant 0.1.27; UPGRADING headings name the real versions (docs and a dependency bump)
+
+`capant` goes from 0.1.20 to 0.1.27 (the only dependency behind; no code change was needed, the capant view and gate tests are run before this merges). `docs/UPGRADING.md`: the headings that said "Next breaking release" and "The release after 0.20.0" now say 0.30.0, 0.29.0, 0.25.0 and 0.21.0, in descending order.
+
 ## 0.30.7 — DESIGN-BINDINGS 7.2 points at the Go and .NET wrapper check (docs only)
 
 `docs/DESIGN-BINDINGS.md` 7.2 now names `scripts/wrapper-check/`: a Go caller and a .NET caller of the built C library that check `persistant_abi_version()` against the header, run on Windows with per-user toolchains and not in CI. Documentation only; nothing public changes.

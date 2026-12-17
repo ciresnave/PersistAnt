@@ -8,6 +8,7 @@
 //! Failures are classified from the server's SQLSTATE into [`persistant_relational::RelError`].
 
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #[cfg(feature = "postgres")]
 pub mod advisory;
 #[cfg(feature = "postgres")]

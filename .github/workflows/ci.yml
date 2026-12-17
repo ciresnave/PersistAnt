@@ -672,6 +672,70 @@ jobs:
       - name: The relational calls, on SQLite
         run: bash .github/scripts/c-rel.sh sqlite "$RUNNER_TEMP/rel.db"
 
+  # The bindings on the other two operating systems. The jobs above (and their names, which branch protection requires)
+  # stay on Ubuntu; these run the same builds and tests on Windows and macOS, and the C program on macOS only
+  # (`cc` with sanitizers; the Windows C library is covered by `wrapper-check`).
+  bindings-os:
+    name: Bindings on ${{ matrix.os }} (Node.js, Python, C)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Node.js binding, build the addon and run its tests
+        working-directory: crates/persistant-node
+        run: npm test
+      - name: Python binding, build the extension and run its tests
+        working-directory: crates/persistant-python
+        shell: bash
+        run: |
+          PY="$(command -v python3 || command -v python)"
+          "$PY" build.py
+          "$PY" -m unittest discover -s tests -t . -v
+      - name: C binding, build the library and run a C program against it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build -p persistant-c
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I crates/persistant-c/include crates/persistant-c/tests/smoke.c \
+            -L target/debug -lpersistant_c -o target/c-smoke
+          DYLD_LIBRARY_PATH=target/debug target/c-smoke "$RUNNER_TEMP/kv.db"
+
+  # The Go and .NET callers of the C library (scripts/wrapper-check): each loads the built persistant_c.dll and must
+  # read the header's ABI version (a wrong one must be refused, a missing tool fails). Windows only: the Go caller
+  # uses syscall.NewLazyDLL and the .NET one the .dll name. Go and .NET 11 come from the setup actions.
+  wrapper-check:
+    name: Go and .NET callers of persistant-c (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Build the library
+        run: cargo build --locked -p persistant-c
+      - name: Both callers read the header's ABI version and refuse a wrong one
+        shell: bash
+        run: python scripts/wrapper-check/run.py target/debug/persistant_c.dll
+
   redis:
     name: Key-value on ${{ matrix.server }}
     runs-on: ubuntu-latest
@@ -728,6 +792,29 @@ jobs:
       # `matrix/redis-<server>.tsv` is this artifact, unedited.
       - name: Compare with the checked-in file
         run: diff -u matrix/redis-${{ matrix.server }}.tsv generated/redis-${{ matrix.server }}.tsv
+
+  # The documentation builds without a warning, on stable with every feature, and the way docs.rs builds it
+  # (nightly, `--cfg docsrs`, every feature) so the feature badges on gated items render. The three binding crates
+  # (node, python, c) are not libraries to read on docs.rs and are left out.
+  docs:
+    name: cargo doc (stable, and as docs.rs builds it)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+      - name: cargo doc, every feature, warnings are errors
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps --all-features --workspace --exclude persistant-node --exclude persistant-python --exclude persistant-c
+      - name: Install Rust (nightly, as docs.rs does)
+        run: rustup toolchain install nightly --profile minimal
+      - name: cargo doc as docs.rs builds it
+        env:
+          RUSTDOCFLAGS: --cfg docsrs -D warnings
+        run: cargo +nightly doc --locked --no-deps --all-features --workspace --exclude persistant-node --exclude persistant-python --exclude persistant-c
 
   deny:
     name: cargo deny (advisories, licences, bans, sources)
