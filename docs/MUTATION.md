@@ -47,3 +47,35 @@ Justified, not killed:
 All nine killed: `snapshot_from_files` newline joining (`tests/cli_from_files.rs`), the exit codes 3 to 7 and
 both PostgreSQL URL spellings (`main.rs` tests), and the snapshot-only flags refused for the other
 subcommands (`tests/cli_basics.rs`).
+
+## persistant-c: not measurable by `cargo mutants`
+
+A run over `persistant-c` with `--all-features` caught 0 of the first 40 mutants it tested (the rest was stopped,
+with the same result expected): the crate is a `cdylib` with `test = false`, and the only `cargo test` over it
+(`tests/header_matches_library.rs`, `tests/header_ownership.rs`) reads the header and the source as text. What checks the
+behaviour is `tests/smoke.c` and `tests/rel.c` (compiled with sanitizers in the `C binding` CI job) and
+`scripts/wrapper-check` (Go and .NET callers); `cargo mutants` runs none of them, and this machine has no C compiler.
+Every mutant in `lib.rs` and `rel.rs` therefore survives here and says nothing. To measure the crate, the C and wrapper
+programs would have to be the test command (`cargo mutants --test-tool`-style wrapper script) on a host with a C compiler.
+
+## persistant-blob (`--all-features`): 533 mutants, 95 missed, 317 caught, 115 unviable, 6 timeouts (first pass)
+
+Run: `cargo mutants -p persistant-blob --all-features`, 4 hours. **Always pass `--all-features`**: a default-features run
+never compiles the feature-gated modules and reports every mutant in them as missed.
+
+Killed by tests: `backend.rs` `io_kind` and the default `max_value_size`; `choose.rs` `declared_durability_with`;
+`memory.rs` key layout, the tag hash, the pattern-listing defect and the streaming defects; `stats.rs`
+`OpCount::errors`; `Instrumented` and `Traced` forwarding and counts and `Workload::id` (`tests/wrappers.rs`).
+
+Justified, not killed:
+
+| Survivor | Why |
+|---|---|
+| `stream.rs:57` `ChunkReader::next` replaced by `Ok(Some(vec![]))`, `Ok(Some(vec![0]))`, `Ok(Some(vec![1]))` (3 timeouts) | Each is an **infinite-loop mutant**, not a slow test: `next` never returns `None`, so every reader loop over it never ends, and the run's timeout is what catches it. Read from the code, not by running each mutant alone. |
+| `stream.rs:80:29` `+=` to `*=` (timeout) | **Infinite-loop mutant**: `offset` stays 0, so `next` hands out the first chunk forever. Caught by the timeout. |
+| `stream.rs:116:23` guard `Interrupted` to `true` and `stream.rs:116:32` `==` to `!=` (2 timeouts) | **Infinite-loop mutants**: a source whose `read` keeps failing is retried forever (every error treated as `Interrupted`, or every error but `Interrupted`), so `copy_in_with_progress` never returns for a failing source. Caught by the timeout. |
+| `conformance.rs:90-94`, `:100` (`Leaf::trials`, `Leaf::defects`) | The text recorded in a row (`contenders=16;rounds=20;...`) and the list of known-bad defects per leaf. A test that repeats the literal text only restates it; the defects list is exercised end to end by `crates/persistant-blob`'s own known-bad runs. |
+| `conformance.rs:182`, `:192`, `:436`, `:448`, `:533`, `:562-568`, `:747`, `:766` (arithmetic and boundaries inside the conformance leaves: `*` to `+`, `%` to `/`, `>` to `>=`) | These size and index the trial values (rounds, payload sizes, range offsets). A mutant that changes them runs a different trial that still passes on a correct backend; telling them apart needs a backend wrong only for that size. |
+| `conformance.rs:258`, `:285`, `:290`, `:410`, `:608`, `:626`, `:678` (guard `== expected` to `true`) | The guard turns a wrong value into a counted "wrong" row instead of an error; with `true` a wrong value is accepted, which only a defective backend reveals, and `Defect` covers one defect per leaf, not one per comparison. |
+| `conformance.rs:340`, `:662`, `:711`, `:747`, `:878`, `contract.rs:18:38` | Boolean joins and comparisons in the leaf runner and the eligibility check; no backend in the tree makes the changed branch differ. |
+| `speed.rs:151`, `:169`, `:172`, `:175` | Which timed operation runs for a workload; the timings are not asserted, only that a number exists. |

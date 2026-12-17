@@ -100,6 +100,25 @@ mod tests {
     use persistant_core::Reason;
 
     #[test]
+    fn synced_directories_raise_only_opendal_fs_to_machine() {
+        let on = Config::new().with("sync_directories", "on");
+        let off = Config::new().with("sync_directories", "off");
+        let m = declared_durability_with("opendal-fs", &on).expect("opendal-fs");
+        assert_eq!(m.class, Durability::Machine);
+        assert!(m.verified.is_none());
+        for (backend, cfg, class) in [
+            ("opendal-fs", &off, Durability::Process),
+            ("opendal-fs", &Config::new(), Durability::Process),
+            ("opendal-memory", &on, Durability::Volatile),
+            ("memory", &on, Durability::Volatile),
+        ] {
+            let d = declared_durability_with(backend, cfg).expect(backend);
+            assert_eq!(d.class, class, "{backend} {cfg:?}");
+        }
+        assert!(declared_durability_with("elsewhere", &on).is_none());
+    }
+
+    #[test]
     fn no_blob_backend_is_marked_verified() {
         for b in ["memory", "opendal-memory", "opendal-fs"] {
             assert!(declared_durability(b).expect(b).verified.is_none(), "{b}");

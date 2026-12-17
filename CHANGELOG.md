@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.19 — tests for survivors of cargo-mutants runs over persistant-migrate, persistant-relational and persistant-blob; docs/MUTATION.md lists the rest (tests and docs only)
+
+New tests kill survivors of `cargo mutants` runs: the snapshot-only flags of `persistant-migrate`, `parse_bound` and MariaDB's declared durability in `persistant-relational`, and in `persistant-blob` the error kind, the default ceiling, `declared_durability_with`, the key layout, the tag hash, the pattern-listing and streaming defects, `OpCount::errors`, and the `Instrumented` and `Traced` wrappers. `docs/MUTATION.md` gains the `persistant-blob` result with its justified survivors by name, a note that `persistant-c` cannot be measured by `cargo mutants`, and the rule to pass `--all-features`. No library code changed.
+
 ## 0.30.18 — CI
 
 The `deny` job's cargo-deny action is repinned to the fix that restores the Docker action's `--all-features` default (coderipper 0.52.7); the job name, the checks and `deny.toml` are unchanged.
