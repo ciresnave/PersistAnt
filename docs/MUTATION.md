@@ -57,3 +57,23 @@ behaviour is `tests/smoke.c` and `tests/rel.c` (compiled with sanitizers in the 
 `scripts/wrapper-check` (Go and .NET callers); `cargo mutants` runs none of them, and this machine has no C compiler.
 Every mutant in `lib.rs` and `rel.rs` therefore survives here and says nothing. To measure the crate, the C and wrapper
 programs would have to be the test command (`cargo mutants --test-tool`-style wrapper script) on a host with a C compiler.
+
+## persistant-blob (`--all-features`): 533 mutants, 95 missed, 317 caught, 115 unviable, 6 timeouts
+
+Run: `cargo mutants -p persistant-blob --all-features`, 4 hours. **Always pass `--all-features`**: a default-features run
+never compiles the feature-gated modules and reports every mutant in them as missed.
+
+Killed by tests: `backend.rs` `io_kind` and the default `max_value_size`; `choose.rs` `declared_durability_with`;
+`memory.rs` key layout, the tag hash, the pattern-listing defect and the streaming defects; `stats.rs`
+`OpCount::errors`; `Instrumented` and `Traced` forwarding and counts and `Workload::id` (`tests/wrappers.rs`).
+
+Justified, not killed:
+
+| Survivor | Why |
+|---|---|
+| `stream.rs:57` `ChunkReader::next` replaced by `Ok(Some(vec![]))`, `vec![0]`, `vec![1]`; `stream.rs:80:29` `+=` to `*=`; `stream.rs:116:23` guard to `true`; `stream.rs:116:32` `==` to `!=` (the 6 timeouts) | The reader loops forever on a stream that never ends or on an `Interrupted` that is never retried; the run counts a hang as a timeout. The tests that read streams to the end pass only because the loop ends. |
+| `conformance.rs:90-94`, `:100` (`Leaf::trials`, `Leaf::defects`) | The text recorded in a row (`contenders=16;rounds=20;...`) and the list of known-bad defects per leaf. A test that repeats the literal text only restates it; the defects list is exercised end to end by `crates/persistant-blob`'s own known-bad runs. |
+| `conformance.rs:182`, `:192`, `:436`, `:448`, `:533`, `:562-568`, `:747`, `:766` (arithmetic and boundaries inside the conformance leaves: `*` to `+`, `%` to `/`, `>` to `>=`) | These size and index the trial values (rounds, payload sizes, range offsets). A mutant that changes them runs a different trial that still passes on a correct backend; telling them apart needs a backend wrong only for that size. |
+| `conformance.rs:258`, `:285`, `:290`, `:410`, `:608`, `:626`, `:678` (guard `== expected` to `true`) | The guard turns a wrong value into a counted "wrong" row instead of an error; with `true` a wrong value is accepted, which only a defective backend reveals, and `Defect` covers one defect per leaf, not one per comparison. |
+| `conformance.rs:340`, `:662`, `:711`, `:747`, `:878`, `contract.rs:18:38` | Boolean joins and comparisons in the leaf runner and the eligibility check; no backend in the tree makes the changed branch differ. |
+| `speed.rs:151`, `:169`, `:172`, `:175` | Which timed operation runs for a workload; the timings are not asserted, only that a number exists. |
