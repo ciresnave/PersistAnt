@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.20 — typed records with schema versions over any key-value backend: `put_record` and `get_record` (ROADMAP row 70)
+
+`persistant::put_record(kv, key, ttl, &record)` and `persistant::get_record::<_, R>(kv, key)` store and read a `Record` in the same `{kind, schema, data}` envelope as `Store::put_record`, over any `KvBackend`, so a program on the registry (`Handle::kv()`) has them on `fs` and `memory` too, where `update_record` (which needs compare-and-swap) is refused. An older schema goes through `Record::upgrade`; a newer one, another kind or damaged bytes are refused. Error type `RecordError`. It moves the typing, not the data: `Store` and the registry lay keys out differently on `fs`. `tests/kv_records.rs`: the bytes equal `Store`'s both ways, upgrade, the three refusals, a ttl with a no-ttl control, and a backend without compare-and-swap. `docs/REGISTRY-FOR-STORE-USERS.md` gains the row.
+
 ## 0.30.19 — tests for survivors of cargo-mutants runs over persistant-migrate, persistant-relational and persistant-blob; docs/MUTATION.md lists the rest (tests and docs only)
 
 New tests kill survivors of `cargo mutants` runs: the snapshot-only flags of `persistant-migrate`, `parse_bound` and MariaDB's declared durability in `persistant-relational`, and in `persistant-blob` the error kind, the default ceiling, `declared_durability_with`, the key layout, the tag hash, the pattern-listing and streaming defects, `OpCount::errors`, and the `Instrumented` and `Traced` wrappers. `docs/MUTATION.md` gains the `persistant-blob` result with its justified survivors by name, a note that `persistant-c` cannot be measured by `cargo mutants`, and the rule to pass `--all-features`. No library code changed.
