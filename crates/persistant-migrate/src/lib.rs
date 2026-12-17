@@ -8,6 +8,7 @@
 //! run**: [`Migrates`](persistant_relational::Migrates) has no undo.
 
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 use persistant_relational::Migration;
 use persistant_relational::catalog::{self, Snapshot};
