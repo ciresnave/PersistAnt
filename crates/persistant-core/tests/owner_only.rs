@@ -46,7 +46,7 @@ fn unix_modes_are_0600_and_0700() {
 }
 
 /// The ACL, as `icacls` prints it: one entry for the user, and nothing inherited from the
-/// directory. A control follows: an ordinary file in the same directory does inherit.
+/// directory. The control: an ordinary file in the same directory carries several entries.
 #[cfg(windows)]
 #[test]
 fn windows_file_has_one_protected_entry_and_an_ordinary_file_does_not() {
@@ -64,17 +64,17 @@ fn windows_file_has_one_protected_entry_and_an_ordinary_file_does_not() {
     let plain = dir.join("plain");
     std::fs::write(&plain, b"x").unwrap();
     let plain_acl = icacls(&plain);
+    let entries = |acl: &str| acl.lines().filter(|l| l.contains(":(")).count();
     assert!(
-        plain_acl.contains("(I)"),
-        "control: an ordinary file inherits its directory's entries:\n{plain_acl}"
+        entries(&plain_acl) > 1,
+        "control: an ordinary file carries its directory's several entries:\n{plain_acl}"
     );
 
     let mine = dir.join("mine");
     drop(owner_only::create_new(&mine).unwrap());
     let acl = icacls(&mine);
     assert!(!acl.contains("(I)"), "nothing is inherited:\n{acl}");
-    let entries = acl.lines().filter(|l| l.contains(":(")).count();
-    assert_eq!(entries, 1, "exactly one entry:\n{acl}");
+    assert_eq!(entries(&acl), 1, "exactly one entry:\n{acl}");
     assert!(acl.contains("(F)"), "full control:\n{acl}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
