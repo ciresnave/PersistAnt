@@ -295,3 +295,31 @@ fn a_local_target_is_printed_and_allowed() {
     }
     assert!(!persistant_migrate::describe_target("nonsense").local);
 }
+
+#[test]
+fn the_snapshot_flags_are_refused_by_status_even_when_everything_else_is_valid() {
+    // A real directory and a real database: if a flag were accepted, `status` would run and exit
+    // with its own code, not the usage code.
+    let t = tempfile::tempdir().unwrap();
+    let m = migrations(t.path());
+    let db = t.path().join("s.db");
+    let dir = m.to_str().unwrap();
+    let ok = run(&["status", "--dir", dir], &db);
+    assert_ne!(
+        ok.status.code(),
+        Some(2),
+        "control: plain status runs: {ok:?}"
+    );
+    for flags in [
+        &["--scratch"][..],
+        &["--check"][..],
+        &["--from-files"][..],
+        &["--dialect", "sqlite"][..],
+        &["--out", "x.json"][..],
+    ] {
+        let mut args = vec!["status", "--dir", dir];
+        args.extend_from_slice(flags);
+        let o = run(&args, &db);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {o:?}");
+    }
+}
