@@ -603,6 +603,87 @@ mod tests {
     }
 
     #[test]
+    fn leap_days_and_the_edges_of_months_and_years_are_right() {
+        for (days, want) in [
+            (-1, (1969, 12, 31)),
+            (11_016, (2000, 2, 29)),
+            (11_017, (2000, 3, 1)),
+            (19_782, (2024, 2, 29)),
+            (20_089, (2025, 1, 1)),
+            (20_453, (2025, 12, 31)),
+            (47_541, (2100, 3, 1)),
+        ] {
+            assert_eq!(civil_from_days(days), want, "day {days}");
+        }
+    }
+
+    #[test]
+    fn today_is_a_current_iso_date() {
+        let t = today_utc();
+        let parts: Vec<&str> = t.split('-').collect();
+        assert_eq!(parts.len(), 3, "{t}");
+        assert_eq!(
+            (parts[0].len(), parts[1].len(), parts[2].len()),
+            (4, 2, 2),
+            "{t}"
+        );
+        assert!(parts[0].parse::<u32>().unwrap() >= 2026, "{t}");
+    }
+
+    #[test]
+    fn the_data_file_values_lose_tabs_and_in_fields_the_separators() {
+        assert_eq!(clean("a\tb\nc\rd", true), "a b c d");
+        assert_eq!(clean("a;b=c", true), "a;b=c", "free text keeps ; and =");
+        assert_eq!(clean("a;b=c", false), "a b c", "a k=v field does not");
+        assert_eq!(clean("  x  ", true), "x");
+    }
+
+    #[test]
+    fn the_host_and_machine_descriptions_are_real_text() {
+        let h = host_snapshot();
+        assert!(
+            h == "unavailable" || h.starts_with("cpu_load_pct:") || h.starts_with("load1:"),
+            "{h}"
+        );
+        let m = machine();
+        let (model, cores) = m.rsplit_once(" x").expect("model then ` x<cores>`");
+        assert!(!model.is_empty(), "{m}");
+        assert!(cores.parse::<usize>().is_ok(), "{m}");
+    }
+
+    #[test]
+    fn every_exclusion_reason_round_trips_and_merge_appends() {
+        let mut t = SpeedTable::default();
+        for (i, reason) in [Reason::Missing, Reason::Wrong, Reason::Untested]
+            .into_iter()
+            .enumerate()
+        {
+            let mut one = SpeedTable::from_rows(vec![SpeedRow {
+                outcome: Outcome::Excluded {
+                    leaf: "kv.get".to_string(),
+                    reason,
+                    note: "why".to_string(),
+                },
+                ..measured(&format!("b{i}"), "m", 1)
+            }]);
+            one = SpeedTable::parse(&one.to_tsv()).unwrap();
+            assert_eq!(one.rows().len(), 1);
+            t.merge(one);
+        }
+        assert_eq!(t.rows().len(), 3);
+        assert_eq!(SpeedTable::parse(&t.to_tsv()).unwrap(), t);
+        assert!(SpeedTable::parse(&t.to_tsv().replace("untested", "perhaps")).is_err());
+    }
+
+    #[test]
+    fn equal_speed_everywhere_is_not_domination() {
+        let rows = vec![measured("a", "m", 10), measured("b", "m", 10)];
+        let prof = compare_across(&SpeedTable::from_rows(rows), &["speed.kv.get"]);
+        assert_eq!(prof[0].positions.len(), 2);
+        assert!(prof[0].positions.iter().all(|p| p.dominated_by.is_empty()));
+    }
+
+    #[test]
     fn dates_are_civil_utc() {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(19_000), (2022, 1, 8));
@@ -627,6 +708,12 @@ mod tests {
     #[test]
     fn a_malformed_file_is_an_error_not_an_empty_table() {
         assert!(SpeedTable::parse("nope").is_err());
+        assert!(
+            !SpeedTable::parse("nope")
+                .unwrap_err()
+                .to_string()
+                .is_empty()
+        );
         assert!(SpeedTable::parse(&format!("{HEADER}\ntoo\tfew")).is_err());
     }
 

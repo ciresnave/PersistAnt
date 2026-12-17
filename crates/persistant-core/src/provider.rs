@@ -594,6 +594,87 @@ mod tests {
     }
 
     #[test]
+    fn accessors_return_what_the_provider_and_the_need_were_built_with() {
+        let p = prov("a", &["x", "y"], decl(Durability::Machine));
+        assert_eq!(p.surfaces().len(), 2);
+        assert_eq!(p.surfaces()[1].backend, "y");
+        assert_eq!(p.declared().map(|d| d.class), Some(Durability::Machine));
+        assert_eq!(prov("b", &["x"], None).declared(), None);
+        let n = needs(&["kv.get", "kv.ttl"], Durability::Process).prefer(vec![id("kv.ttl")]);
+        assert_eq!(n.ids(), [id("kv.get"), id("kv.ttl")]);
+        assert_eq!(n.preferred(), [id("kv.ttl")]);
+    }
+
+    #[test]
+    fn each_kind_of_off_row_is_reported_as_what_the_matrix_said() {
+        let rows = |reason: &str| {
+            format!(
+                "{HEADER}capability\tkv.get\ta\t1\t\tno\t{reason}\t\t\n\
+                 capability\tkv.ttl\ta\t1\t\tyes\t\tprobe=t::ttl\t\n"
+            )
+        };
+        let table = [prov("a", &["a"], decl(Durability::Machine))];
+        let n = needs(&["kv.get", "kv.ttl"], Durability::Volatile);
+        for (reason, want) in [
+            ("missing", Reason::Missing),
+            ("wrong", Reason::Wrong),
+            ("untested", Reason::Untested),
+        ] {
+            let e = providers(&table, &n, &Matrix::parse(&rows(reason)).unwrap()).unwrap_err();
+            assert_eq!(
+                e.providers[0].missing,
+                vec![(id("kv.get"), Lookup::Off(want))],
+                "{reason}"
+            );
+            assert!(e.providers[0].unverified.is_empty(), "{reason}");
+        }
+    }
+
+    #[test]
+    fn rank_reads_each_backends_own_declared_durability() {
+        use crate::bench::{Environment, Outcome, SpeedRow, SpeedTable, Stats};
+        let env = Environment {
+            machine: "m".into(),
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            date: "2026-10-21".into(),
+            digest: None,
+            rerun: "cmd".into(),
+            host: None,
+        };
+        let stats = |p50| Stats {
+            n: 5,
+            p50_ns: p50,
+            p95_ns: p50,
+            p99_ns: p50,
+            max_ns: p50,
+            ops_per_sec: 1,
+        };
+        let mk = |b: &str, p50| SpeedRow {
+            workload: "w".into(),
+            backend: b.into(),
+            version: "1".into(),
+            config: Config::new(),
+            env: env.clone(),
+            outcome: Outcome::Measured(stats(p50)),
+        };
+        let speed = SpeedTable::from_rows(vec![mk("durable", 90), mk("volatile", 10)]);
+        let q = [
+            prov("durable", &["durable"], decl(Durability::Machine)),
+            prov("volatile", &["volatile"], decl(Durability::Volatile)),
+        ];
+        let need = Need {
+            leaves: vec![],
+            min_durability: Durability::Machine,
+            rank_by: "w".into(),
+            environment: env.comparable_key(),
+        };
+        let c = rank(&q, &need, &speed).unwrap();
+        let ranked: Vec<_> = c.ranked.iter().map(|e| e.backend.as_str()).collect();
+        assert_eq!(ranked, ["durable"], "the faster one is below the minimum");
+    }
+
+    #[test]
     fn every_id_must_be_on_and_a_known_bad_flips_the_provider_out() {
         let table = [
             prov("a", &["a"], decl(Durability::Machine)),

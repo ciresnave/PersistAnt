@@ -95,6 +95,19 @@ impl Verdict {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_refusal_prints_both_control_outcomes() {
+        let c = Controls {
+            positive_passed: true,
+            known_bad_failed: false,
+        };
+        let text = ControlsNotRun(c).to_string();
+        assert!(
+            text.contains("positive passed: true") && text.contains("known-bad failed: false"),
+            "{text}"
+        );
+    }
+
     fn row(v: Verdict, c: Controls) -> Result<Row, ControlsNotRun> {
         v.into_row(
             CapabilityId::new("kv.put_if_absent").unwrap(),

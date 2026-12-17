@@ -185,6 +185,22 @@ construct\tcast.to_uuid\tmysql\t8.4.11\t\tno\tmissing\ttest=c::d\t\tpostgres
     }
 
     #[test]
+    fn matrices_are_equal_by_rows_and_an_untested_row_is_off_for_want_of_a_test() {
+        let m = Matrix::parse(FILE).unwrap();
+        assert_eq!(m, Matrix::parse(FILE).unwrap());
+        assert_ne!(m, Matrix::new());
+        let untested = format!(
+            "{}capability\tkv.get\tsqlite\t1\t\tno\tuntested\t\t\t\n",
+            "subject_kind\tsubject\tbackend\tversion\tconfig\tenabled\treason\tmetadata\tnote\tfrom\n"
+        );
+        let u = Matrix::parse(&untested).unwrap();
+        assert_eq!(
+            u.lookup(&id("kv.get"), "sqlite", "1", &Config::new()),
+            Lookup::Off(Reason::Untested)
+        );
+    }
+
+    #[test]
     fn the_gate_is_on_only_for_a_matching_yes() {
         let m = Matrix::parse(FILE).unwrap();
         let bin = Config::parse("collation=utf8mb4_bin").unwrap();

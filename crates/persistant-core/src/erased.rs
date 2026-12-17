@@ -79,3 +79,52 @@ pub fn erased_row(
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(t: &ErasedTrial) -> Row {
+        erased_row(
+            "kv.delete_erased",
+            "b",
+            "1",
+            Config::new(),
+            &Config::new(),
+            "t::x",
+            t,
+        )
+    }
+
+    #[test]
+    fn the_controls_entry_says_held_only_when_both_controls_held() {
+        let held = ErasedTrial {
+            positive: true,
+            control_kept: true,
+            erased: true,
+            ..Default::default()
+        };
+        let r = row(&held);
+        assert!(r.enabled);
+        assert_eq!(r.metadata.get("controls"), Some("held"));
+        for (positive, control_kept) in [(true, false), (false, true), (false, false)] {
+            let r = row(&ErasedTrial {
+                positive,
+                control_kept,
+                erased: true,
+                ..Default::default()
+            });
+            assert!(!r.enabled, "{positive}/{control_kept}");
+            assert_eq!(
+                r.metadata.get("controls"),
+                Some("failed"),
+                "{positive}/{control_kept}"
+            );
+        }
+        let r = row(&ErasedTrial {
+            unsupported: Some("no".into()),
+            ..Default::default()
+        });
+        assert_eq!(r.metadata.get("controls"), Some("not-run"));
+    }
+}
