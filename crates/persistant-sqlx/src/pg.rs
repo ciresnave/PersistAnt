@@ -190,7 +190,7 @@ impl PgBackend {
     /// Prefer [`PgBackend::connect_secret`]: a `&str` URL is one `Debug` print from a log file.
     ///
     /// **TLS:** a URL that names no `sslmode` (with `PGSSLMODE` unset) gets
-    /// [`TlsPolicy::Require`]: encrypted or an error. The certificate is **not** checked. A mode
+    /// [`crate::TlsPolicy::Require`]: encrypted or an error. The certificate is **not** checked. A mode
     /// written in the URL is obeyed (`?sslmode=disable` for a server without TLS,
     /// `?sslmode=verify-full` to check the certificate). A Unix socket is left as it is.
     pub async fn connect(url: &str) -> Result<Self, RelError> {

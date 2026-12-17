@@ -13,6 +13,7 @@
 //! produced and they stay off.
 
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod backend;
 pub mod choose;

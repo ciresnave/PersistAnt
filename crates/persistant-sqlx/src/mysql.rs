@@ -212,7 +212,7 @@ pub struct MysqlBackend {
 
 impl MysqlBackend {
     /// The ledger's rows that succeeded, `(version, checksum)` ascending; empty if there is no ledger
-    /// yet. Reads the same rows [`Migrates::migrate`] checks against, so a caller can compare a
+    /// yet. Reads the same rows [`persistant_relational::Migrates::migrate`] checks against, so a caller can compare a
     /// directory of migrations with a database without applying anything.
     pub async fn applied_checksums(
         &self,
