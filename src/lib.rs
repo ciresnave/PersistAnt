@@ -15,7 +15,7 @@ mod store;
 
 pub use error::{Error, Missing, Result};
 #[cfg(feature = "kv")]
-pub use kv_record::{RecordUpdateError, update_record};
+pub use kv_record::{RecordError, RecordUpdateError, get_record, put_record, update_record};
 #[cfg(feature = "record-schema")]
 pub use record_schema::record_schema;
 pub use store::{Config, Entry, Faults, Need, Needs, Page, Record, Replace, Store};
