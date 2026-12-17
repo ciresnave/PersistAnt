@@ -485,3 +485,66 @@ impl BlobBackend for MemoryBlob {
         Ok(self.sink(key, true))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conformance::{Leaf, run_leaf};
+
+    #[test]
+    fn the_hex_layout_is_asked_for_only_when_set() {
+        assert_eq!(MemoryBlob::new().key_layout(), KeyLayout::Raw);
+        assert_eq!(
+            MemoryBlob::new().with_hex_layout().key_layout(),
+            KeyLayout::HexPath
+        );
+    }
+
+    #[tokio::test]
+    async fn the_tag_follows_the_bytes_and_is_the_documented_hash() {
+        let b = MemoryBlob::new();
+        b.write("empty", Vec::new()).await.unwrap();
+        b.write("ab", b"ab".to_vec()).await.unwrap();
+        b.write("cd", b"cd".to_vec()).await.unwrap();
+        let tag = |k: &'static str| {
+            let b = &b;
+            async move { b.stat(k).await.unwrap().unwrap().tag.unwrap() }
+        };
+        assert_eq!(tag("empty").await, "cbf29ce484222325-0");
+        assert_ne!(tag("ab").await, tag("cd").await, "same length, other bytes");
+        assert_eq!(tag("ab").await, "089c4407b545986a-2");
+    }
+
+    #[tokio::test]
+    async fn a_pattern_listing_defect_widens_the_prefix_and_the_honest_listing_does_not() {
+        for (defect, want) in [(None, 1usize), (Some(Defect::ListPrefixIsPattern), 2)] {
+            let b = defect.map_or_else(MemoryBlob::new, MemoryBlob::with_defect);
+            b.write("a%x", b"1".to_vec()).await.unwrap();
+            b.write("ab", b"2".to_vec()).await.unwrap();
+            let page = b.list("a%", None, 10).await.unwrap();
+            assert_eq!(page.entries.len(), want, "{defect:?}");
+            let page = b.list("a[", None, 10).await.unwrap();
+            assert_eq!(
+                page.entries.len(),
+                if defect.is_some() { 2 } else { 0 },
+                "{defect:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn each_streaming_defect_is_caught_and_the_honest_sink_is_not() {
+        run_leaf(Leaf::WriteStreamAtomic, &MemoryBlob::new())
+            .await
+            .expect("honest");
+        for d in [
+            Defect::StreamWritesThrough,
+            Defect::StreamAtomicTears,
+            Defect::AbortLeavesStaging,
+            Defect::StreamDropsTail,
+        ] {
+            let r = run_leaf(Leaf::WriteStreamAtomic, &MemoryBlob::with_defect(d)).await;
+            assert!(r.is_err(), "{d:?} should fail WriteStreamAtomic: {r:?}");
+        }
+    }
+}

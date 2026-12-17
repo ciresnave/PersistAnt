@@ -241,6 +241,17 @@ mod tests {
     use super::*;
     use crate::{Defect, MemoryBlob};
 
+    #[test]
+    fn errors_are_the_backend_and_unsupported_counts_together() {
+        let c = OpCount {
+            calls: 9,
+            ok: 4,
+            backend: 2,
+            unsupported: 3,
+        };
+        assert_eq!(c.errors(), 5);
+    }
+
     #[tokio::test]
     async fn a_correct_backend_is_exact_on_every_run_and_the_counts_add_up() {
         let s = measure(&MemoryBlob::new(), &[Leaf::Read, Leaf::CreateExclusive], 3).await;
