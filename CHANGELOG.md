@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.10 — README brought up to 0.30.x (docs only)
+
+`README.md`: the OpenDAL version in the `fs` create-if-absent paragraph is 0.60 (was 0.59.4) and says the registry's `fs` blob driver creates exclusively under `atomic_write_dir`; the feature list names `registry-redis`, `registry-tokio-postgres`, the SQL and record features and `text-index`; `sqlx-driver` no longer claims PostgreSQL (its own feature since 0.30.0); the backend names include `tokio-postgres`, `redis` and `valkey`. Nothing else changes.
+
 ## 0.30.9 — docs.rs builds with feature badges; CI builds the documentation with warnings as errors (docs and CI only)
 
 Every library crate now has `[package.metadata.docs.rs]` (`all-features`, `--cfg docsrs`) and `#![cfg_attr(docsrs, feature(doc_cfg))]`, so docs.rs shows which feature gates an item. A new CI job `docs` runs `cargo doc` on stable and as docs.rs builds it (nightly) with `-D warnings`; it found five broken intra-doc links, now fixed (a private constant in `persistant-opendal`, `Migrates::migrate` and `TlsPolicy::Require` in `persistant-sqlx`, `Workload::id` and a `durability` link in `persistant-core`). No code change.
