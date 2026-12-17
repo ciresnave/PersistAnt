@@ -46,7 +46,7 @@ Scope of the claim: six operations (`create_exclusive`, `write`, `replace_atomic
 
 ## Breaking releases
 
-### Next breaking release: PostgreSQL is its own feature
+### 0.30.0: PostgreSQL is its own feature
 
 `sqlx`'s `postgres` driver is no longer compiled into every build of `persistant-sqlx`; a build for files, SQLite or MySQL
 no longer carries `sqlx-postgres`. `PgBackend`, `PgTx`, `TestDb`, `persistant_sqlx::native` and `persistant_sqlx::advisory` now
@@ -61,12 +61,20 @@ need the feature `postgres` (`dump` and `bridge` switch it on themselves). What 
 
 No stored data changes. `tests/driver_features.rs` measures which feature pulls which driver, with a mutation seen red.
 
-### The `unisql` 0.36 and OpenDAL 0.60 release: minimum Rust 1.95
+### 0.29.0: the `unisql` 0.36 and OpenDAL 0.60 release: minimum Rust 1.95
 
 Every crate requires Rust 1.95. If you pass your own `opendal` types to PersistAnt, move to `opendal` 0.60 too
 (its `Capability` fields became methods, among other changes).
 
-### The release after 0.20.0: `unisql` 0.28.0
+### 0.25.0: the `chrono` features are gone
+
+`persistant`'s `sql-chrono` and `persistant-relational`'s `chrono` are removed. Use `sql-jiff` (or `jiff`):
+`DateTime<Utc>` becomes `jiff::Timestamp`, `NaiveDateTime`, `NaiveDate` and `NaiveTime` become
+`jiff::civil::{DateTime, Date, Time}`. The text read and written is the same. `sqlx_query!` and
+`sqlx_query_scalar!` now give date and time columns these `jiff` types, so the calling crate needs `jiff` as a
+dependency and `sql-jiff` on. To keep `chrono` values at a call, use `sqlx::query!` with sqlx's own `chrono` feature.
+
+### 0.21.0: `unisql` 0.28.0
 
 If you use `persistant::relational::embed`: give matches on `Binding` arms for `EpochSeconds` and `JsonText`, and
 add `epoch_columns` and `json_columns` to `Rendered` literals. A `Sql` that asks for a column codec is refused with
@@ -78,21 +86,13 @@ it prevented can return and the retry is the backstop. A mixed run (8 workers ea
 server) lost no update and saw no error or retry. The retry is bounded (16 attempts), so under sustained
 opposite-order contention `batch` can return an error.
 
-### Next breaking release: the `chrono` features are gone
-
-`persistant`'s `sql-chrono` and `persistant-relational`'s `chrono` are removed. Use `sql-jiff` (or `jiff`):
-`DateTime<Utc>` becomes `jiff::Timestamp`, `NaiveDateTime`, `NaiveDate` and `NaiveTime` become
-`jiff::civil::{DateTime, Date, Time}`. The text read and written is the same. `sqlx_query!` and
-`sqlx_query_scalar!` now give date and time columns these `jiff` types, so the calling crate needs `jiff` as a
-dependency and `sql-jiff` on. To keep `chrono` values at a call, use `sqlx::query!` with sqlx's own `chrono` feature.
-
 ### 0.20.0: `persistant-sqlx` no longer depends on `chrono`
 
 If your `sqlx::query!` sites return `chrono` types, enable the feature yourself:
 `sqlx = { version = "0.9", features = ["chrono"] }`. A PostgreSQL `date`, `timestamp` or `timestamptz` in year 10000
 or later is now an error (it was text): select it as `::text`, or use `PgBackend::pool`. The `persistant` feature
-`sql-chrono` and the `persistant-relational` feature `chrono` are deprecated here and removed by a later release (see
-below); `sql-jiff` and `jiff` are the replacements (`CHANGELOG.md` says what `sqlx_query!` does not check with them).
+`sql-chrono` and the `persistant-relational` feature `chrono` are deprecated here and were removed in 0.25.0 (see
+above); `sql-jiff` and `jiff` are the replacements (`CHANGELOG.md` says what `sqlx_query!` does not check with them).
 
 ### 0.19.0: a connection string with no TLS mode requires TLS
 

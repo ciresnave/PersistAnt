@@ -2,6 +2,10 @@
 //! The checked-in `matrix/opendal.tsv` is readable by the gate's own reader, and says what the
 //! findings in `conformance.rs` and `kv_on_fs.rs` say. This is the consumer's path: parse the
 //! file, ask a question by `(subject, backend, version, config)`.
+//!
+//! Rows of older OpenDAL versions stay in the file (a lockfile that still resolves one is served), unlike
+//! `checked_in_matrix_sqlite.rs`, which keeps only the bundled SQLite of the release (0.30.0). ROADMAP row 69
+//! aligns the two when the OpenDAL matrix next needs a version it does not bundle.
 #![cfg(feature = "registry")]
 
 use persistant::blob::BlobBackend;

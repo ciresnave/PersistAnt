@@ -155,7 +155,7 @@ fn whole(bytes: &[u8]) -> Result<(), String> {
     }
 }
 
-/// Kill a child in `mode` [`ROUNDS`] times and read the key each time.
+/// Kill a child in `mode` 12 times and read the key each time.
 ///
 /// `child_args` is how this host binary is told to run [`maybe_run_child`]: empty for an example
 /// whose `main` calls it first; the libtest filter (`["child_entry", "--exact", "--nocapture",

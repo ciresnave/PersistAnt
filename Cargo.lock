@@ -229,9 +229,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "capant"
-version = "0.1.20"
+version = "0.1.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7277a866ef753ef96cab58f14b22e41318fbc96aa71a4ca3ec34bce4502462c4"
+checksum = "f33a097c5cf933fdd7560c5afaa2e3ab6843322ed09ac4ea086fd2030cd5364c"
 
 [[package]]
 name = "cc"
@@ -1723,7 +1723,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistant"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "capant",
  "futures-util",
@@ -1746,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-blob"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "persistant-core",
  "tokio",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-c"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "persistant",
  "serde_json",
@@ -1765,7 +1765,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-core"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "capant",
  "windows-sys 0.101.0",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-kv"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "persistant-blob",
  "persistant-core",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-macros"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "proc-macro2",
  "serde_json",
@@ -1800,7 +1800,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-migrate"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "persistant-relational",
  "persistant-sqlx",
@@ -1813,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-node"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "futures-util",
  "napi",
@@ -1826,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-opendal"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "futures-util",
  "opendal",
@@ -1840,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-python"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "futures-util",
  "persistant",
@@ -1852,7 +1852,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-redis"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "persistant-core",
  "persistant-kv",
@@ -1863,7 +1863,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-relational"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "jiff",
  "persistant-core",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-sqlx"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "age",
  "bytes",
@@ -1901,7 +1901,7 @@ dependencies = [
 
 [[package]]
 name = "persistant-tokio-postgres"
-version = "0.30.7"
+version = "0.30.13"
 dependencies = [
  "crc",
  "deadpool-postgres",
