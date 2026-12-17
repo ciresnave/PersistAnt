@@ -58,7 +58,7 @@ behaviour is `tests/smoke.c` and `tests/rel.c` (compiled with sanitizers in the 
 Every mutant in `lib.rs` and `rel.rs` therefore survives here and says nothing. To measure the crate, the C and wrapper
 programs would have to be the test command (`cargo mutants --test-tool`-style wrapper script) on a host with a C compiler.
 
-## persistant-blob (`--all-features`): 533 mutants, 95 missed, 317 caught, 115 unviable, 6 timeouts
+## persistant-blob (`--all-features`): 533 mutants, 95 missed, 317 caught, 115 unviable, 6 timeouts (first pass)
 
 Run: `cargo mutants -p persistant-blob --all-features`, 4 hours. **Always pass `--all-features`**: a default-features run
 never compiles the feature-gated modules and reports every mutant in them as missed.
@@ -71,7 +71,9 @@ Justified, not killed:
 
 | Survivor | Why |
 |---|---|
-| `stream.rs:57` `ChunkReader::next` replaced by `Ok(Some(vec![]))`, `vec![0]`, `vec![1]`; `stream.rs:80:29` `+=` to `*=`; `stream.rs:116:23` guard to `true`; `stream.rs:116:32` `==` to `!=` (the 6 timeouts) | The reader loops forever on a stream that never ends or on an `Interrupted` that is never retried; the run counts a hang as a timeout. The tests that read streams to the end pass only because the loop ends. |
+| `stream.rs:57` `ChunkReader::next` replaced by `Ok(Some(vec![]))`, `Ok(Some(vec![0]))`, `Ok(Some(vec![1]))` (3 timeouts) | Each is an **infinite-loop mutant**, not a slow test: `next` never returns `None`, so every reader loop over it never ends, and the run's timeout is what catches it. Read from the code, not by running each mutant alone. |
+| `stream.rs:80:29` `+=` to `*=` (timeout) | **Infinite-loop mutant**: `offset` stays 0, so `next` hands out the first chunk forever. Caught by the timeout. |
+| `stream.rs:116:23` guard `Interrupted` to `true` and `stream.rs:116:32` `==` to `!=` (2 timeouts) | **Infinite-loop mutants**: a source whose `read` keeps failing is retried forever (every error treated as `Interrupted`, or every error but `Interrupted`), so `copy_in_with_progress` never returns for a failing source. Caught by the timeout. |
 | `conformance.rs:90-94`, `:100` (`Leaf::trials`, `Leaf::defects`) | The text recorded in a row (`contenders=16;rounds=20;...`) and the list of known-bad defects per leaf. A test that repeats the literal text only restates it; the defects list is exercised end to end by `crates/persistant-blob`'s own known-bad runs. |
 | `conformance.rs:182`, `:192`, `:436`, `:448`, `:533`, `:562-568`, `:747`, `:766` (arithmetic and boundaries inside the conformance leaves: `*` to `+`, `%` to `/`, `>` to `>=`) | These size and index the trial values (rounds, payload sizes, range offsets). A mutant that changes them runs a different trial that still passes on a correct backend; telling them apart needs a backend wrong only for that size. |
 | `conformance.rs:258`, `:285`, `:290`, `:410`, `:608`, `:626`, `:678` (guard `== expected` to `true`) | The guard turns a wrong value into a counted "wrong" row instead of an error; with `true` a wrong value is accepted, which only a defective backend reveals, and `Defect` covers one defect per leaf, not one per comparison. |
