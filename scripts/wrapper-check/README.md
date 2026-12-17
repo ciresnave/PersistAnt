@@ -10,6 +10,9 @@ Each caller loads the library, calls `persistant_abi_version()` and must equal `
 - .NET: `NativeLibrary.Load` and a function pointer (DllImport takes a name, not a path).
 - Toolchains are per-user, in `$PERSISTANT_TOOLCHAINS` (default `C:/Projects/PersistAnt-toolchains`): Go in
   `go-extract/go/bin`, the .NET SDK in `dotnet`. PATH is set by the script only.
-- Not in CI; runs on Windows. It checks the version handshake only: not the call surface, and not the ownership rules
-  (`crates/persistant-c/tests/header_ownership.rs` checks those in the header).
+- The relational calls too, on a new SQLite file: open, dialect, `execute` with an integer and a text parameter, `query`,
+  `rows_count`, `rows_value`, `rows_free`, close (`go/rel.go`, `dotnet/Rel.cs`). Each reads back the id it was told to expect
+  (42) and the text with a non-ASCII letter; told to expect 43 it must fail (the control).
+- Runs on Windows (`wrapper-check` in CI, or by hand). It does not cover the key-value or blob calls, transactions, a
+  server backend, or the ownership rules (`crates/persistant-c/tests/header_ownership.rs` checks those in the header).
 - Design: `docs/DESIGN-BINDINGS.md` 7.2.
