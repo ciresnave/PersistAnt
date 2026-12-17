@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.11 — CI runs the Node.js, Python and C bindings on Windows and macOS, and the Go and .NET callers of persistant-c (CI and scripts only)
+
+New CI jobs `bindings-os` (Node.js and Python on windows-latest and macos-latest, the C smoke program with sanitizers on macOS) and `wrapper-check` (the Go and .NET callers of the built `persistant_c.dll` on windows-latest, with Go and .NET 11 from the setup actions). The existing binding jobs and their names are unchanged (branch protection requires them). `scripts/wrapper-check/run.py` now prefers the per-user toolchain directory only when it exists, so a runner with Go and .NET on PATH works. Nothing public changes.
+
 ## 0.30.10 — README brought up to 0.30.x (docs only)
 
 `README.md`: the OpenDAL version in the `fs` create-if-absent paragraph is 0.60 (was 0.59.4) and says the registry's `fs` blob driver creates exclusively under `atomic_write_dir`; the feature list names `registry-redis`, `registry-tokio-postgres`, the SQL and record features and `text-index`; `sqlx-driver` no longer claims PostgreSQL (its own feature since 0.30.0); the backend names include `tokio-postgres`, `redis` and `valkey`. Nothing else changes.
