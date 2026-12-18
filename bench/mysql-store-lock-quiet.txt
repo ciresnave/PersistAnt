@@ -1,0 +1,141 @@
+# ROADMAP row 47: store-token on MySQL and MariaDB, one batch lock row (old, 1f991d9 + the example) against stripes (new, main 95f177f).
+# 2026-12-18T13:20:36Z, Windows laptop, quiet window granted by the PM (2026-12-18T12:30Z-14:30Z); servers in local Docker containers; binaries alternated old/new, 3 runs each.
+# at start: queue=3 cargo/rustc/cargo-mutants processes=0 cpu_load_pct=28
+# examples/mysql_store_contention.rs. control = SELECT 1 on the same pool.
+
+=== mysql
+## old run 1 (before: queue=3 procs=0 cpu=28)
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=14257256	retries=0
+W=1	control	ns_per_call=2805536	retries=0
+W=2	store	ns_per_call=7547806	retries=0
+W=2	control	ns_per_call=1502471	retries=0
+W=4	store	ns_per_call=7566373	retries=0
+W=4	control	ns_per_call=773312	retries=0
+W=8	store	ns_per_call=7596725	retries=0
+W=8	control	ns_per_call=425611	retries=0
+# after: cpu=34
+## new run 1 (before: queue=3 procs=0 cpu=31)
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=15947628	retries=0
+W=1	control	ns_per_call=2836228	retries=0
+W=2	store	ns_per_call=8109928	retries=0
+W=2	control	ns_per_call=1504762	retries=0
+W=4	store	ns_per_call=4361039	retries=0
+W=4	control	ns_per_call=805665	retries=0
+W=8	store	ns_per_call=2383390	retries=0
+W=8	control	ns_per_call=428198	retries=0
+# after: cpu=10
+## old run 2 (before: queue=3 procs=0 cpu=26)
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=13818159	retries=0
+W=1	control	ns_per_call=2735594	retries=0
+W=2	store	ns_per_call=7527713	retries=0
+W=2	control	ns_per_call=1494278	retries=0
+W=4	store	ns_per_call=7629228	retries=0
+W=4	control	ns_per_call=780982	retries=0
+W=8	store	ns_per_call=7629371	retries=0
+W=8	control	ns_per_call=417372	retries=0
+# after: cpu=26
+## new run 2 (before: queue=3 procs=0 cpu=19)
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=16193188	retries=0
+W=1	control	ns_per_call=2835005	retries=0
+W=2	store	ns_per_call=8196397	retries=0
+W=2	control	ns_per_call=1487112	retries=0
+W=4	store	ns_per_call=4224779	retries=0
+W=4	control	ns_per_call=789454	retries=0
+W=8	store	ns_per_call=2343531	retries=0
+W=8	control	ns_per_call=414489	retries=0
+# after: cpu=15
+## old run 3 (before: queue=3 procs=0 cpu=11)
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=14505828	retries=0
+W=1	control	ns_per_call=2864700	retries=0
+W=2	store	ns_per_call=7589512	retries=0
+W=2	control	ns_per_call=1484927	retries=0
+W=4	store	ns_per_call=7613562	retries=0
+W=4	control	ns_per_call=796466	retries=0
+W=8	store	ns_per_call=7535855	retries=0
+W=8	control	ns_per_call=420836	retries=0
+# after: cpu=8
+## new run 3 (before: queue=3 procs=0 cpu=36)
+# server 8.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=15750181	retries=0
+W=1	control	ns_per_call=2778416	retries=0
+W=2	store	ns_per_call=8036749	retries=0
+W=2	control	ns_per_call=1494216	retries=0
+W=4	store	ns_per_call=4224562	retries=0
+W=4	control	ns_per_call=775274	retries=0
+W=8	store	ns_per_call=2328698	retries=0
+W=8	control	ns_per_call=419403	retries=0
+# after: cpu=20
+
+=== mariadb
+## old run 1 (before: queue=3 procs=0 cpu=9)
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=14383830	retries=0
+W=1	control	ns_per_call=2806773	retries=0
+W=2	store	ns_per_call=7647406	retries=0
+W=2	control	ns_per_call=1498517	retries=0
+W=4	store	ns_per_call=7541531	retries=0
+W=4	control	ns_per_call=775748	retries=0
+W=8	store	ns_per_call=7504424	retries=0
+W=8	control	ns_per_call=417784	retries=0
+# after: cpu=19
+## new run 1 (before: queue=3 procs=0 cpu=25)
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=15584764	retries=0
+W=1	control	ns_per_call=2815550	retries=0
+W=2	store	ns_per_call=7849178	retries=0
+W=2	control	ns_per_call=1481000	retries=0
+W=4	store	ns_per_call=4190145	retries=0
+W=4	control	ns_per_call=769909	retries=0
+W=8	store	ns_per_call=2323998	retries=0
+W=8	control	ns_per_call=419997	retries=0
+# after: cpu=15
+## old run 2 (before: queue=3 procs=0 cpu=11)
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=14156364	retries=0
+W=1	control	ns_per_call=2805504	retries=0
+W=2	store	ns_per_call=7511840	retries=0
+W=2	control	ns_per_call=1485004	retries=0
+W=4	store	ns_per_call=7544710	retries=0
+W=4	control	ns_per_call=803703	retries=0
+W=8	store	ns_per_call=7542582	retries=0
+W=8	control	ns_per_call=424467	retries=0
+# after: cpu=18
+## new run 2 (before: queue=3 procs=0 cpu=14)
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=15865904	retries=0
+W=1	control	ns_per_call=2802425	retries=0
+W=2	store	ns_per_call=7911236	retries=0
+W=2	control	ns_per_call=1502226	retries=0
+W=4	store	ns_per_call=4214971	retries=0
+W=4	control	ns_per_call=761264	retries=0
+W=8	store	ns_per_call=2321598	retries=0
+W=8	control	ns_per_call=420239	retries=0
+# after: cpu=22
+## old run 3 (before: queue=3 procs=0 cpu=29)
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=14229091	retries=0
+W=1	control	ns_per_call=2793867	retries=0
+W=2	store	ns_per_call=7541752	retries=0
+W=2	control	ns_per_call=1496418	retries=0
+W=4	store	ns_per_call=7477179	retries=0
+W=4	control	ns_per_call=769532	retries=0
+W=8	store	ns_per_call=7547065	retries=0
+W=8	control	ns_per_call=420090	retries=0
+# after: cpu=23
+## new run 3 (before: queue=3 procs=0 cpu=15)
+# server 11.4.13; median of 7 rounds, 100 calls per worker per round
+W=1	store	ns_per_call=15935001	retries=0
+W=1	control	ns_per_call=2930620	retries=0
+W=2	store	ns_per_call=7550844	retries=0
+W=2	control	ns_per_call=1493104	retries=0
+W=4	store	ns_per_call=4221771	retries=0
+W=4	control	ns_per_call=761598	retries=0
+W=8	store	ns_per_call=2318829	retries=0
+W=8	control	ns_per_call=416776	retries=0
+# after: cpu=11
+# finished 2026-12-18T13:46:47Z

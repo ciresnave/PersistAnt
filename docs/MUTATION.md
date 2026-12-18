@@ -48,6 +48,9 @@ All nine killed: `snapshot_from_files` newline joining (`tests/cli_from_files.rs
 both PostgreSQL URL spellings (`main.rs` tests), and the snapshot-only flags refused for the other
 subcommands (`tests/cli_basics.rs`).
 
+Run settings (recorded 2026-12-18): every run in this file used `-j1`, each with its own target directory under `C:/cb/`, one run at a time.
+One exception, now corrected: the persistant-migrate confirm run (target `C:/cb/mig`) overlapped a two-minute `cargo test -p persistant-migrate` in the same directory, so its `caught` results are unproven until the confirm is re-run at `-j1` with its own target directory (`C:/cb/migconfirm`); the result of that re-run is recorded below when it is done.
+
 ## persistant-c: not measurable by `cargo mutants`
 
 A run over `persistant-c` with `--all-features` caught 0 of the first 40 mutants it tested (the rest was stopped,
