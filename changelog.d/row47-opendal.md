@@ -1,3 +1,0 @@
-kind: row 47 quiet-box result, cargo doc job pinned to nightly-2026-12-17
----
-Documentation and CI only; no crate code changes. `bench/mysql-store-lock-quiet.txt` records the quiet-box MySQL and MariaDB run of the striped batch locks (store ms per call at 8 workers: 7.60 to 2.34 on MySQL, 7.54 to 2.32 on MariaDB; median of 3 runs). The CI job "cargo doc (stable, and as docs.rs builds it)" now uses `nightly-2026-12-17`, because later nightlies do not compile `opendal-core` 0.60.0 (apache/opendal#9836); the comment in `ci.yml` names the removal trigger. `docs/MUTATION.md` records that every run used `-j1` and notes the one run to be repeated.
