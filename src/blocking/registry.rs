@@ -171,6 +171,43 @@ impl KvHandle {
         self.call(|h| async move { h.kv().put(&key, value, ttl).await })
     }
 
+    /// See [`crate::put_record`]: the typed record in the `Store` envelope, written with the
+    /// handle's own worker (no thread or runtime of its own). Needs no compare-and-swap, so it works
+    /// on `fs`, `fs-durable` and memory as on the rest. It moves the typing, not the data.
+    pub fn put_record<R: crate::Record>(
+        &self,
+        key: &str,
+        ttl: Option<Duration>,
+        record: &R,
+    ) -> Result<(), crate::RecordError> {
+        let bytes = crate::store::encode_record(record).map_err(crate::RecordError::Record)?;
+        let key = key.to_string();
+        let h = self.handle().clone();
+        self.call_as(
+            async move {
+                h.kv()
+                    .put(&key, bytes, ttl)
+                    .await
+                    .map_err(crate::RecordError::Kv)
+            },
+            |e| crate::RecordError::Kv(KvError::Backend(e)),
+        )
+    }
+
+    /// See [`crate::get_record`]: the record at `key`, `None` if absent or expired; an older schema
+    /// is upgraded, a newer one, another kind or damaged bytes are refused.
+    pub fn get_record<R: crate::Record + Send + 'static>(
+        &self,
+        key: &str,
+    ) -> Result<Option<R>, crate::RecordError> {
+        let key = key.to_string();
+        let h = self.handle().clone();
+        self.call_as(
+            async move { crate::get_record::<_, R>(h.kv(), &key).await },
+            |e| crate::RecordError::Kv(KvError::Backend(e)),
+        )
+    }
+
     /// See [`KvBackend::delete`].
     pub fn delete(&self, key: &str) -> Result<(), KvError> {
         let key = key.to_string();
