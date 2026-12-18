@@ -810,12 +810,15 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --locked --no-deps --all-features --workspace --exclude persistant-node --exclude persistant-python --exclude persistant-c
+      # Pinned 2026-12-18: nightly-2026-12-18 and later fail to compile opendal-core 0.60.0 (E0477 at
+      # simulate.rs:478:33; apache/opendal#9836, our #339). REMOVE THE PIN (back to `nightly`) when opendal-core is newer
+      # than 0.60.0, or when a nightly after 2026-12-18 compiles it (the rust-lang/rust#167808 revert, 50ef560).
       - name: Install Rust (nightly, as docs.rs does)
-        run: rustup toolchain install nightly --profile minimal
+        run: rustup toolchain install nightly-2026-12-17 --profile minimal
       - name: cargo doc as docs.rs builds it
         env:
           RUSTDOCFLAGS: --cfg docsrs -D warnings
-        run: cargo +nightly doc --locked --no-deps --all-features --workspace --exclude persistant-node --exclude persistant-python --exclude persistant-c
+        run: cargo +nightly-2026-12-17 doc --locked --no-deps --all-features --workspace --exclude persistant-node --exclude persistant-python --exclude persistant-c
 
   deny:
     name: cargo deny (advisories, licences, bans, sources)
