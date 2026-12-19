@@ -396,3 +396,47 @@ mod tests {
         assert_eq!(offline_dir(None, &krate), Some(krate.join(".sqlx")));
     }
 }
+
+/// Tests written for the survivors of the first `cargo mutants` pass (docs/MUTATION.md).
+#[cfg(test)]
+mod survivors {
+    use super::*;
+
+    #[test]
+    fn every_known_type_has_its_rust_type_and_others_none() {
+        for (pg, rust) in [
+            ("Bool", "bool"),
+            ("Int2", "i16"),
+            ("Int4", "i32"),
+            ("Int8", "i64"),
+            ("Float4", "f32"),
+            ("Float8", "f64"),
+            ("Text", "::std::string::String"),
+            ("Varchar", "::std::string::String"),
+            ("Bpchar", "::std::string::String"),
+            ("Name", "::std::string::String"),
+            ("Citext", "::std::string::String"),
+            ("Bytea", "::std::vec::Vec<u8>"),
+            ("Uuid", "::uuid::Uuid"),
+            ("Timestamptz", "::jiff::Timestamp"),
+            ("Timestamp", "::jiff::civil::DateTime"),
+            ("Date", "::jiff::civil::Date"),
+            ("Time", "::jiff::civil::Time"),
+            ("Json", "::serde_json::Value"),
+            ("Jsonb", "::serde_json::Value"),
+            ("BoolArray", "::std::vec::Vec<bool>"),
+            ("Int2Array", "::std::vec::Vec<i16>"),
+            ("Int4Array", "::std::vec::Vec<i32>"),
+            ("Int8Array", "::std::vec::Vec<i64>"),
+            ("Float8Array", "::std::vec::Vec<f64>"),
+            ("TextArray", "::std::vec::Vec<::std::string::String>"),
+            ("VarcharArray", "::std::vec::Vec<::std::string::String>"),
+            ("UuidArray", "::std::vec::Vec<::uuid::Uuid>"),
+            ("Void", "()"),
+        ] {
+            assert_eq!(rust_type(pg), Some(rust), "{pg}");
+        }
+        assert_eq!(rust_type("Money"), None);
+        assert_eq!(rust_type(""), None);
+    }
+}

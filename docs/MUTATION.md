@@ -82,3 +82,26 @@ Justified, not killed:
 | `conformance.rs:258`, `:285`, `:290`, `:410`, `:608`, `:626`, `:678` (guard `== expected` to `true`) | The guard turns a wrong value into a counted "wrong" row instead of an error; with `true` a wrong value is accepted, which only a defective backend reveals, and `Defect` covers one defect per leaf, not one per comparison. |
 | `conformance.rs:340`, `:662`, `:711`, `:747`, `:878`, `contract.rs:18:38` | Boolean joins and comparisons in the leaf runner and the eligibility check; no backend in the tree makes the changed branch differ. |
 | `speed.rs:151`, `:169`, `:172`, `:175` | Which timed operation runs for a workload; the timings are not asserted, only that a number exists. |
+
+## persistant-macros (`--all-features`): 447 mutants, first pass 94 missed, after the tests 13 missed
+
+Run: `cargo mutants -p persistant-macros --all-features --timeout-multiplier 3 --minimum-test-timeout 120 -j1`, the crate's own unit tests as the test command, `-j1`, one run at a time.
+A first attempt with `--test-package persistant` was stopped and is not a result: compiling the root crate's tests exceeds the 180 s test timeout, so every mutant timed out.
+
+| Run | Target dir | Mutants | Missed | Caught | Unviable | Timeouts |
+|---|---|---|---|---|---|---|
+| first pass, 2026-12-18 | `C:/cb/mmac2` | 447 | 94 | 314 | 30 | 9 |
+| confirm after the tests, 2026-12-18 | `C:/cb/mmac3` | 447 | 13 | 395 | 30 | 9 |
+| scoped confirm of the last test (`--file sqlx_bridge.rs --re assemble`) | `C:/cb/mmac4` | 4 | 0 | 4 | 0 | 0 |
+
+The 81 killed survivors are in the `survivors` test modules of `sqlx_bridge.rs`, `sqlx_offline.rs`, `imp.rs` and `rows.rs`.
+
+| Survivor | Why it stays |
+|---|---|
+| `lib.rs:34`, `:43`, `:57`, `:63`, `:69` and `sqlx_bridge.rs:48` (each proc-macro entry point returns an empty `TokenStream`) | A `proc_macro::TokenStream` exists only while the compiler runs the macro, so no unit test can call these. The `persistant-sqlx` integration tests expand them, and those need a live PostgreSQL; this run did not include them. |
+| `checker.rs:162` delete the string-literal arm of `operand` | Equivalent: the arm returns `Untyped`, the fall-through returns `Unknown`, and the comparison rule treats both the same (neither is a `Class`). |
+| `imp.rs:395` `args.sql.is_none()` guard to `true` | Equivalent: the statement must be the last argument, so a second one is refused earlier and the guard cannot see one. |
+| `sqlx_bridge.rs:262:21` the digit guard on `$` to `true` | Equivalent: with no digit after `$` the number reads as 0, nothing is rewritten and the scan moves on by one, as the default arm does. |
+| `rows.rs:36:42` and `rows.rs:108:46` the `#` guards to `true` | Not killed, not claimed equivalent: they only change how stray punctuation before `struct` or before a field is read, and the compiler rejects such input before a derive runs. |
+
+The 9 timeouts are `+=`, `<` and `!=` mutants in `rewrite_params` (`sqlx_bridge.rs:241`, `:247`, `:251`, `:252`, `:258`, `:265`, `:279`): the scan index never advances, so the loop never ends. Classified from reading the code, not from re-running each one.

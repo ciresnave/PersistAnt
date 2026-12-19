@@ -1,0 +1,3 @@
+kind: persistant-macros mutation run: 81 survivors killed with tests, the rest listed with reasons
+---
+Tests and documentation only; no change to what the macros expand to. A `cargo mutants --all-features` run over `persistant-macros` (447 mutants, `-j1`) left 94 missed; `survivors` test modules in `sqlx_bridge.rs`, `sqlx_offline.rs`, `imp.rs` and `rows.rs` kill 81 of them. The 13 that remain are listed in `docs/MUTATION.md` by name: the proc-macro entry points (only the PostgreSQL integration tests run them), three equivalent mutants, and two guards on stray punctuation. The nine timeouts are `rewrite_params` loop mutants.
