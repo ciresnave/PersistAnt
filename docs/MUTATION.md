@@ -85,6 +85,24 @@ Justified, not killed:
 | `conformance.rs:340`, `:662`, `:711`, `:747`, `:878`, `contract.rs:18:38` | Boolean joins and comparisons in the leaf runner and the eligibility check; no backend in the tree makes the changed branch differ. |
 | `speed.rs:151`, `:169`, `:172`, `:175` | Which timed operation runs for a workload; the timings are not asserted, only that a number exists. |
 
+## persistant-tokio-postgres (`--all-features`): 138 mutants, first pass 7 missed, after the tests 2 missed
+
+Run: `cargo mutants -p persistant-tokio-postgres --all-features --timeout-multiplier 3 --minimum-test-timeout 180 -j1` with `PERSISTANT_TEST_DATABASE_URL` pointing at a `postgres:17` container started for the run and removed after it, URL ending `?sslmode=disable` (the driver refuses a plain connection otherwise; a first start without it failed its unmutated baseline on 11 live tests and was discarded). The baseline passed (15 live tests, 125 s). The TLS tests need `PERSISTANT_TEST_TLS_DATABASE_URL` and `PERSISTANT_TEST_TLS_CA` and were NOT part of any run here. `-j1`, one run at a time.
+
+| Run | Target dir | Mutants | Missed | Caught | Unviable | Timeouts |
+|---|---|---|---|---|---|---|
+| first pass, 2026-12-19 | `C:/cb/mtp` | 138 | 7 | 96 | 34 | 1 |
+| scoped, survivors and timeouts (`--file lib.rs --re classify\|fmt\|rollback\|execute\|connection_is_encrypted`) | `C:/cb/mtp` | 22 | 4 | 15 | 1 | 2 |
+| scoped, after two more tests (`--re classify\|rollback`) | `C:/cb/mtp` | 12 | 0 | 11 | 1 | 0 |
+
+Killed with live tests (`tests/live.rs`): the `Debug` output of the backend and the transaction, an explicit `rollback` and `commit` (and the row count `execute` reports), `classify` for SQLSTATE classes 08 and 57P (raised with `RAISE .. USING ERRCODE`), and a `rollback` on a connection the server has ended, which must report the failure.
+
+| Survivor | Why it stays |
+|---|---|
+| `lib.rs:257` `connection_is_encrypted` returns `Ok(false)` | Only a TLS server answers `true`; the test servers here have no TLS and the TLS tests were not run. |
+| `tls.rs:79` `supported_verify_schemes` returns an empty list | Reached only during a TLS handshake; same reason. |
+
+Two timeouts: `lib.rs:270` `run_execute` and `lib.rs:422` `TokioPgTx::execute` replaced by `Ok(0)`. The row-count test fails at once, but other live tests then hang and the suite ran to its 392 s timeout, so these were detected by the timeout, not by a clean failure.
 ## persistant-macros (`--all-features`): 447 mutants, first pass 94 missed, after the tests 11 missed
 
 Run: `cargo mutants -p persistant-macros --all-features --timeout-multiplier 3 --minimum-test-timeout 120 -j1`, the crate's own unit tests as the test command, `-j1`, one run at a time.
