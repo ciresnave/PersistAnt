@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.28 — persistant-opendal mutation run: tests for the survivors, the rest listed with reasons
+
+Tests and documentation only. A `cargo mutants --all-features` run over `persistant-opendal` (330 mutants, `-j1`) left 14 missed; new tests in `tests/mutation_survivors.rs` kill 8 of them. The other 6 are Unix-only code that Windows does not compile, or equivalent as measured, and are listed with reasons in `docs/MUTATION.md`, together with the 5 timeouts.
+
 ## 0.30.27 — persistant-tokio-postgres mutation run: tests for the survivors
 
 Tests and documentation only. A `cargo mutants --all-features` run over `persistant-tokio-postgres` (138 mutants, `-j1`, against a `postgres:17` container) left 7 missed; new live tests in `tests/live.rs` (Debug output, explicit rollback and commit with the reported row count, SQLSTATE classes 08 and 57P, a rollback on a connection the server ended) kill 5 of them. The two that remain need a TLS server and are listed in `docs/MUTATION.md`; the TLS tests were not part of the run.
