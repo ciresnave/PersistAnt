@@ -520,3 +520,105 @@ mod tests {
         }
     }
 }
+
+/// Tests written for the survivors of the first `cargo mutants` pass (docs/MUTATION.md).
+#[cfg(test)]
+mod survivors {
+    use super::*;
+
+    fn derive(src: &str) -> Result<String, String> {
+        derive_from_row(src.parse().unwrap()).map_err(|e| e.message)
+    }
+
+    fn cols(sql: &str) -> Vec<(String, ColumnClass, Option<bool>)> {
+        let schema = unisql::schema_from_ddl(
+            "CREATE TABLE users (id BIGINT NOT NULL PRIMARY KEY, email TEXT NOT NULL);",
+            "postgres",
+        )
+        .unwrap()
+        .schema;
+        columns(sql, "postgres", &schema)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.name, c.class, c.nullable))
+            .collect()
+    }
+
+    #[test]
+    fn attributes_and_visibility_are_skipped_before_the_name_and_the_fields() {
+        assert!(derive("#[derive(Debug)] pub struct S { #[doc = \"x\"] pub a: i64, pub(crate) b: i64, c: i64 }").is_ok());
+        assert!(derive("pub struct S { pub a: i64 }").is_ok());
+        // something that is neither an attribute nor a keyword is refused
+        assert!(derive("! struct S { a: i64 }").is_err());
+        assert!(derive("struct S { a = i64 }").unwrap_err().contains("`:`"));
+    }
+
+    #[test]
+    fn only_persistant_crate_equals_path_names_the_crate() {
+        let o = derive("#[other(crate = ::zzz)] struct A { x: i64 }").unwrap();
+        assert!(
+            !o.contains("zzz") && o.contains("::persistant::relational"),
+            "{o}"
+        );
+        for attr in [
+            "#[persistant(other = ::zzz)]",
+            "#[persistant(crate : ::zzz)]",
+            "#[persistant(crate)]",
+            "#[persistant]",
+        ] {
+            let o = derive(&format!("{attr} struct A {{ x: i64 }}")).unwrap();
+            assert!(
+                !o.contains("zzz") && o.contains("::persistant::relational"),
+                "{attr}: {o}"
+            );
+        }
+        let o = derive("#[persistant(crate = ::zzz)] struct A { x: i64 }").unwrap();
+        assert!(o.contains("::zzz::FromRow"), "{o}");
+    }
+
+    #[test]
+    fn an_annotation_types_an_expression_column() {
+        use ColumnClass::*;
+        let c = cols(
+            r#"SELECT count(*) AS "a: bool", max(email) AS "b: String", max(email) AS "c: Vec<u8>", max(id) AS "d: Option<Vec<u8>>", max(id) AS "e: f64" FROM users"#,
+        );
+        assert_eq!(
+            c,
+            [
+                ("a".into(), Boolean, Some(false)),
+                ("b".into(), Text, Some(false)),
+                ("c".into(), Other, Some(false)),
+                ("d".into(), Other, Some(true)),
+                ("e".into(), Numeric, Some(false)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_column_qualified_by_the_table_name_or_alias_is_the_tables_own() {
+        use ColumnClass::*;
+        assert_eq!(
+            cols("SELECT users.id FROM users"),
+            [("id".into(), Numeric, Some(false))]
+        );
+        assert_eq!(
+            cols("SELECT u.id FROM users AS u"),
+            [("id".into(), Numeric, Some(false))]
+        );
+        assert_eq!(
+            cols("SELECT v.id FROM users AS u"),
+            [("id".into(), Unknown, None)]
+        );
+    }
+
+    #[test]
+    fn every_class_has_its_mask_and_word() {
+        use ColumnClass::*;
+        assert_eq!(class_parts(Numeric), ("NUMERIC", "numeric"));
+        assert_eq!(class_parts(Text), ("TEXT", "text"));
+        assert_eq!(class_parts(Boolean), ("BOOLEAN", "boolean"));
+        assert_eq!(class_parts(Other).0, "OTHER");
+        assert_eq!(class_parts(Unknown).0, "ANY");
+        assert_ne!(class_parts(Other).1, class_parts(Unknown).1);
+    }
+}

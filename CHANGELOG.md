@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.25 — persistant-macros mutation run: 81 survivors killed with tests, the rest listed with reasons
+
+Tests and documentation only; no change to what the macros expand to. A `cargo mutants --all-features` run over `persistant-macros` (447 mutants, `-j1`) left 94 missed; `survivors` test modules in `sqlx_bridge.rs`, `sqlx_offline.rs`, `imp.rs` and `rows.rs` kill 83 of them. The 11 that remain are listed in `docs/MUTATION.md` by name: the proc-macro entry points (only the PostgreSQL integration tests run them), three equivalent mutants, and two guards on stray punctuation. The nine timeouts are `rewrite_params` loop mutants.
+
 ## 0.30.24 — cargo doc job back on the newest nightly
 
 CI only. The "cargo doc (stable, and as docs.rs builds it)" job no longer pins `nightly-2026-12-17`: the Rust revert (rust-lang/rust#167808) is in nightly-2026-12-19, on which `opendal-core` 0.60.0 compiles again and the workspace `cargo doc` with `--cfg docsrs` and every feature passes (checked locally on that nightly). ROADMAP row 71 records the result.
