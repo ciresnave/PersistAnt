@@ -107,3 +107,25 @@ async fn two_namespaces_do_not_see_each_other() {
     assert_eq!(b.count("").await.unwrap(), 0);
     assert_eq!(a.count("").await.unwrap(), 1);
 }
+
+#[tokio::test]
+async fn the_store_names_its_backend_version_and_namespace() {
+    let Some(url) = url() else { return };
+    let kv = open(&url, "names").await;
+    assert!(
+        ["redis", "valkey"].contains(&kv.backend()),
+        "{}",
+        kv.backend()
+    );
+    let v = kv.version();
+    assert!(
+        v.split('.').count() >= 2 && v.chars().next().is_some_and(|c| c.is_ascii_digit()),
+        "{v}"
+    );
+    let shown = format!("{kv:?}");
+    assert!(
+        shown.contains("RedisKv") && shown.contains(kv.backend()) && shown.contains(v),
+        "{shown}"
+    );
+    assert!(shown.contains("persistant-test:names:"), "{shown}");
+}

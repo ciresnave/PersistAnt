@@ -818,3 +818,231 @@ mod tests {
         assert!(out.contains("CAST") && out.contains("uuid"), "{out}");
     }
 }
+
+/// Tests written for the survivors of the first `cargo mutants` pass (docs/MUTATION.md).
+#[cfg(test)]
+mod survivors {
+    use super::*;
+
+    fn ok<T>(r: Result<T, Vec<Error>>) -> T {
+        match r {
+            Ok(v) => v,
+            Err(_) => panic!("the call was refused"),
+        }
+    }
+
+    fn types(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn every_castable_type_has_its_cast_and_others_none() {
+        for (t, c) in [
+            ("Uuid", "uuid"),
+            ("Timestamptz", "timestamptz"),
+            ("Timestamp", "timestamp"),
+            ("Date", "date"),
+            ("Time", "time"),
+            ("Jsonb", "jsonb"),
+            ("Json", "json"),
+        ] {
+            assert_eq!(cast_of(t), Some(c), "{t}");
+        }
+        assert_eq!(cast_of("Int8"), None);
+        assert_eq!(cast_of("Text"), None);
+    }
+
+    #[test]
+    fn every_array_type_has_its_element_and_others_none() {
+        for (t, e) in [
+            ("BoolArray", "Bool"),
+            ("Int8Array", "Int8"),
+            ("Float8Array", "Float8"),
+            ("TextArray", "Text"),
+            ("VarcharArray", "Text"),
+            ("UuidArray", "Uuid"),
+        ] {
+            assert_eq!(array_elem_of(t), Some(e), "{t}");
+        }
+        assert_eq!(array_elem_of("Int8"), None);
+    }
+
+    #[test]
+    fn path_text_joins_the_tokens_of_a_path() {
+        let seg: Vec<TokenTree> = "::a::b"
+            .parse::<TokenStream>()
+            .unwrap()
+            .into_iter()
+            .collect();
+        let flat: String = path_text(&seg).split_whitespace().collect();
+        assert_eq!(flat, "::a::b");
+        assert_eq!(path_text(&[]), "");
+    }
+
+    #[test]
+    fn a_comma_list_has_one_comma_between_items_and_none_around() {
+        let one = comma_list(["a".parse::<TokenStream>().unwrap()]);
+        assert_eq!(one.to_string(), "a");
+        let three = comma_list(["a", "b", "c"].map(|s| s.parse::<TokenStream>().unwrap()));
+        assert_eq!(three.to_string(), "a , b , c");
+        assert_eq!(comma_list(std::iter::empty()).to_string(), "");
+    }
+
+    #[test]
+    fn rewrite_params_reads_the_edges_of_comments_strings_and_numbers() {
+        let u = types(&["Uuid"]);
+        let cast = "CAST(CAST($1 AS text) AS uuid)";
+        // a lone '-' and a lone '/' are operators, not comments
+        assert_eq!(rewrite_params("a - $1", &u), format!("a - {cast}"));
+        assert_eq!(rewrite_params("a / $1", &u), format!("a / {cast}"));
+        assert_eq!(rewrite_params("a * $1", &u), format!("a * {cast}"));
+        // a line comment ends at the newline, the next line is read again
+        assert_eq!(rewrite_params("-- $1\n$1", &u), format!("-- $1\n{cast}"));
+        // a comment at the very end of the text
+        assert_eq!(rewrite_params("$1 -- end", &u), format!("{cast} -- end"));
+        // a block comment, closed and unclosed; '*' alone inside it does not close it
+        assert_eq!(
+            rewrite_params("/* * $1 */ $1", &u),
+            format!("/* * $1 */ {cast}")
+        );
+        assert_eq!(rewrite_params("/* $1", &u), "/* $1");
+        assert_eq!(rewrite_params("/*/ $1", &u), "/*/ $1");
+        assert_eq!(rewrite_params("/**/ $1", &u), format!("/**/ {cast}"));
+        // an unterminated string swallows the rest
+        assert_eq!(rewrite_params("'abc $1", &u), "'abc $1");
+        // a quote doubled at the very end is the end of the string, not an escape
+        assert_eq!(rewrite_params("'a'' $1", &u), "'a'' $1");
+        assert_eq!(rewrite_params("'a' $1", &u), format!("'a' {cast}"));
+        // an empty string is closed by its second quote; what follows is read again
+        assert_eq!(rewrite_params("'' $1", &u), format!("'' {cast}"));
+        assert_eq!(
+            rewrite_params("\"a\"\"b\" $1", &u),
+            format!("\"a\"\"b\" {cast}")
+        );
+        // '$' not followed by a digit, or past the described parameters, or $0, is left alone
+        assert_eq!(rewrite_params("$a $1", &u), format!("$a {cast}"));
+        assert_eq!(rewrite_params("$", &u), "$");
+        assert_eq!(rewrite_params("$2", &u), "$2");
+        assert_eq!(rewrite_params("$0", &u), "$0");
+        // text after the last placeholder is kept
+        assert_eq!(rewrite_params("$1 tail", &u), format!("{cast} tail"));
+        assert_eq!(rewrite_params("$1$1", &u), format!("{cast}{cast}"));
+    }
+
+    #[test]
+    fn options_come_first_and_each_is_read_by_its_name() {
+        let ts = |s: &str| s.parse::<TokenStream>().unwrap();
+        let c = ok(parse(
+            Form::Record,
+            ts(
+                "crate = ::x::rel, sqlx = ::y, targets = [postgres, mysql], allow = [a], \"SELECT 1\", 5",
+            ),
+        ));
+        assert_eq!(c.krate.replace(' ', ""), "::x::rel");
+        assert_eq!(
+            c.sqlx.as_deref().map(|s| s.replace(' ', "")),
+            Some("::y".to_string())
+        );
+        assert_eq!(c.targets, vec!["postgres", "mysql"]);
+        assert_eq!(c.allow, vec!["a"]);
+        assert_eq!(c.sql, "SELECT 1");
+        assert_eq!(c.args.len(), 1);
+        // defaults
+        let d = ok(parse(Form::Record, ts("\"SELECT 1\"")));
+        assert_eq!(d.krate, "::persistant::relational");
+        assert_eq!(d.sqlx.as_deref(), Some("::sqlx"));
+        assert_eq!(d.targets, vec!["postgres"]);
+        assert!(d.allow.is_empty());
+        // `sqlx = none` skips the check
+        assert_eq!(
+            ok(parse(Form::Record, ts("sqlx = none, \"SELECT 1\""))).sqlx,
+            None
+        );
+        // a name that is not an option, or an ident not followed by '=', ends the options
+        assert!(parse(Form::Record, ts("other = 1, \"SELECT 1\"")).is_err());
+        assert!(parse(Form::Record, ts("crate, \"SELECT 1\"")).is_err());
+        assert!(parse(Form::Record, ts("crate : ::z, \"SELECT 1\"")).is_err());
+        // a trailing comma is allowed
+        assert!(parse(Form::Record, ts("\"SELECT 1\",")).is_ok());
+        // sqlx_query_as! takes the struct first
+        let a = ok(parse(Form::As, ts("Row, \"SELECT 1\"")));
+        assert_eq!(a.ty.map(|t| t.1), Some("Row".to_string()));
+        assert!(parse(Form::As, ts("")).is_err());
+    }
+
+    #[cfg(feature = "sqlx-check")]
+    #[test]
+    fn the_check_struct_names_every_column_and_refuses_odd_names() {
+        use crate::sqlx_offline::{Column, Described};
+        let col = |name: &str, ty: &str| Column {
+            name: name.into(),
+            rust_type: ty.into(),
+            nullable: false,
+        };
+        let d = |cols: Vec<Column>| Described {
+            columns: cols,
+            params: vec![],
+        };
+        // no jiff column: no struct
+        assert_eq!(check_struct(&d(vec![col("a", "i64")])), None);
+        let s = check_struct(&d(vec![col("a", "i64"), col("b_1", "::jiff::Timestamp")])).unwrap();
+        assert!(s.contains("r#a: i32, r#b_1: i32, }"), "{s}");
+        // a name that cannot be a field, in any of the four ways
+        for bad in ["", "1a", "a-b", "_", "self", "Self", "super", "crate"] {
+            assert_eq!(
+                check_struct(&d(vec![col(bad, "::jiff::Timestamp")])),
+                None,
+                "{bad:?}"
+            );
+        }
+        // starting with '_' or a letter is fine; digits inside too
+        assert!(check_struct(&d(vec![col("_a1", "::jiff::Timestamp")])).is_some());
+        // one odd name refuses the whole struct even if an earlier column is fine
+        assert_eq!(
+            check_struct(&d(vec![col("ok", "::jiff::Timestamp"), col("a b", "i64")])),
+            None
+        );
+    }
+
+    #[test]
+    fn the_assertions_count_columns_from_one_in_their_messages() {
+        use crate::sqlx_offline::{Column, Described};
+        let d = Described {
+            columns: vec![
+                Column {
+                    name: "id".into(),
+                    rust_type: "i64".into(),
+                    nullable: false,
+                },
+                Column {
+                    name: "n".into(),
+                    rust_type: "i64".into(),
+                    nullable: true,
+                },
+            ],
+            params: vec![],
+        };
+        let s = assertions("::r", "T", &d);
+        assert!(s.contains("fields_are::<T>(2)"), "{s}");
+        assert!(s.contains("column 1 (`id`): field 1 of the struct"), "{s}");
+        assert!(s.contains("column 2 (`n`): field 2 of the struct"), "{s}");
+        assert!(s.contains("named::<T>(0, \"id\")"), "{s}");
+        assert!(s.contains("named::<T>(1, \"n\")"), "{s}");
+        assert!(s.contains("null_fits::<T>(1, true)"), "{s}");
+    }
+    #[test]
+    fn a_statement_that_returns_no_columns_decodes_to_unit() {
+        let sql = "UPDATE t SET n = $1";
+        let dir = tempfile::tempdir().unwrap();
+        let doc = format!(
+            r#"{{"db_name":"PostgreSQL","query":{sql:?},"describe":{{"columns":[],"parameters":{{"Left":["Int8"]}},"nullable":[]}}}}"#
+        );
+        std::fs::write(dir.path().join(crate::sqlx_offline::file_name(sql)), doc).unwrap();
+        let input: TokenStream = format!("{sql:?}, 5_i64").parse().unwrap();
+        let out = expand_in(Form::Record, input, Some(dir.path()), dir.path().to_str()).to_string();
+        assert!(!out.contains("compile_error"), "{out}");
+        let flat: String = out.split_whitespace().collect();
+        assert!(flat.contains("Result::<(),"), "{out}");
+        assert!(!flat.contains("PersistantRecord"), "{out}");
+    }
+}
