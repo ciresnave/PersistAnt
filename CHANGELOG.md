@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.26 — persistant-redis mutation run: tests for the survivors
+
+Tests and documentation only. A `cargo mutants --all-features` run over `persistant-redis` (105 mutants, `-j1`, against a `redis:8` container) left 12 missed and 5 timeouts; new unit tests in `src/lib.rs` and a live test in `tests/live.rs` kill 11 of the misses and 3 of the timeouts. What remains is listed in `docs/MUTATION.md`: one mutant that differs only at the last millisecond of a key's life, and two `data_prefix` mutants detected by the test timeout. The durability test (needs Docker control) was not part of the run.
+
 ## 0.30.25 — persistant-macros mutation run: 81 survivors killed with tests, the rest listed with reasons
 
 Tests and documentation only; no change to what the macros expand to. A `cargo mutants --all-features` run over `persistant-macros` (447 mutants, `-j1`) left 94 missed; `survivors` test modules in `sqlx_bridge.rs`, `sqlx_offline.rs`, `imp.rs` and `rows.rs` kill 83 of them. The 11 that remain are listed in `docs/MUTATION.md` by name: the proc-macro entry points (only the PostgreSQL integration tests run them), three equivalent mutants, and two guards on stray punctuation. The nine timeouts are `rewrite_params` loop mutants.
