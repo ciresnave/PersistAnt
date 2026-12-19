@@ -42,14 +42,16 @@ Justified, not killed:
 | `bench.rs:184:78` `n - 1` | The index is already at most `n - 1`; the `min` only guards. |
 | `provider.rs:367:39` guard `t == "untested"` to `true` | Unreachable: this crate reads only `missing`, `wrong` and `untested` as reasons, so no other `no` text reaches that arm. |
 
-## persistant-migrate: 87 mutants, 9 missed, 69 caught, 9 unviable
+## persistant-migrate (`--all-features`): 87 mutants, 1 missed, 77 caught, 9 unviable, 0 timeouts
 
-All nine killed: `snapshot_from_files` newline joining (`tests/cli_from_files.rs`), the exit codes 3 to 7 and
-both PostgreSQL URL spellings (`main.rs` tests), and the snapshot-only flags refused for the other
-subcommands (`tests/cli_basics.rs`).
+First pass: 9 missed, 69 caught. Confirm run 2026-12-18 on main 95f177f (jobs=1, target dir `C:/cb/migconfirm`, `-j1`, 28 minutes, nothing else running in that target):
+77 caught, 1 missed, 9 unviable. The first confirm (target `C:/cb/mig`) overlapped a `cargo test -p persistant-migrate` and said all nine were killed; the clean run says eight.
 
-Run settings (recorded 2026-12-18): every run in this file used `-j1`, each with its own target directory under `C:/cb/`, one run at a time.
-One exception, now corrected: the persistant-migrate confirm run (target `C:/cb/mig`) overlapped a two-minute `cargo test -p persistant-migrate` in the same directory, so its `caught` results are unproven until the confirm is re-run at `-j1` with its own target directory (`C:/cb/migconfirm`); the result of that re-run is recorded below when it is done.
+Killed: `snapshot_from_files` newline joining (`tests/cli_from_files.rs`), the exit codes 3 to 7 and both PostgreSQL URL spellings (`main.rs` tests), and the snapshot-only flags refused for the other subcommands (`tests/cli_basics.rs`, `tests/cli_sqlite.rs`).
+
+| Survivor | Why it stays |
+|---|---|
+| `main.rs:331:31` `--from-files` guard `cmd == "snapshot"` to `true` | Equivalent: `status --from-files` exits 2 with the usage text either way, refused at once by the fall-through arm or at the `cmd != "snapshot"` check a few lines later. No exit code, output or side effect differs. |
 
 ## persistant-c: not measurable by `cargo mutants`
 

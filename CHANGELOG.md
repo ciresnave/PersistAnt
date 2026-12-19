@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.24 — cargo doc job back on the newest nightly
+
+CI only. The "cargo doc (stable, and as docs.rs builds it)" job no longer pins `nightly-2026-12-17`: the Rust revert (rust-lang/rust#167808) is in nightly-2026-12-19, on which `opendal-core` 0.60.0 compiles again and the workspace `cargo doc` with `--cfg docsrs` and every feature passes (checked locally on that nightly). ROADMAP row 71 records the result.
+
+## 0.30.23 — persistant-migrate mutation confirm run, persistant-kv doc note
+
+Documentation only. `docs/MUTATION.md` records the clean `-j1` confirm run over persistant-migrate (87 mutants: 77 caught, 1 missed as an equivalent mutant, 9 unviable), correcting the earlier "all nine killed". ROADMAP row 71 notes that `cargo doc -p persistant-kv --all-features` also fails on nightly-2026-12-18 (E0311 in `tx_conformance.rs`) and passes on the pinned nightly-2026-12-17.
+
 ## 0.30.22 — row 47 quiet-box result, cargo doc job pinned to nightly-2026-12-17
 
 Documentation and CI only; no crate code changes. `bench/mysql-store-lock-quiet.txt` records the quiet-box MySQL and MariaDB run of the striped batch locks (store ms per call at 8 workers: 7.60 to 2.34 on MySQL, 7.54 to 2.32 on MariaDB; median of 3 runs). The CI job "cargo doc (stable, and as docs.rs builds it)" now uses `nightly-2026-12-17`, because later nightlies do not compile `opendal-core` 0.60.0 (apache/opendal#9836); the comment in `ci.yml` names the removal trigger. `docs/MUTATION.md` records that every run used `-j1` and notes the one run to be repeated.
