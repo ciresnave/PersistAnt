@@ -512,3 +512,132 @@ async fn a_timing_that_cannot_be_written_does_not_fail_an_applied_migration() {
     assert_eq!(report.applied, [1]);
     assert_eq!(Migrates::applied_versions(&ours).await.unwrap(), [1]);
 }
+
+/// A store on one connection, TLS off (the test servers have none), for the tests below.
+async fn plain(url: &str) -> TokioPgBackend {
+    TokioPgBackend::connect_with(
+        &ConnectionSecret::literal(url.to_string()),
+        &ConnectOptions::default()
+            .with_tls(TlsPolicy::Disable)
+            .with_max_connections(1),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_explicit_rollback_undoes_the_writes_and_a_commit_keeps_them() {
+    let Some(url) = url() else { return };
+    let _serial = SERVER.lock().await;
+    let db = plain(&url).await;
+    db.execute("DROP TABLE IF EXISTS persistant_tp_rb", &[])
+        .await
+        .unwrap();
+    db.execute("CREATE TABLE persistant_tp_rb (n INT)", &[])
+        .await
+        .unwrap();
+    let count = async || {
+        db.query("SELECT count(*) FROM persistant_tp_rb", &[])
+            .await
+            .unwrap()[0]
+            .int(0)
+            .unwrap()
+    };
+    let mut tx = db.begin(Isolation::ReadCommitted).await.unwrap();
+    // The number of rows the statement changed is reported.
+    let n = tx
+        .execute("INSERT INTO persistant_tp_rb VALUES (1), (2)", &[])
+        .await
+        .unwrap();
+    assert_eq!(n, 2);
+    tx.rollback().await.unwrap();
+    assert_eq!(count().await, 0, "rolled back");
+    let mut tx = db.begin(Isolation::ReadCommitted).await.unwrap();
+    tx.execute("INSERT INTO persistant_tp_rb VALUES (3)", &[])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(count().await, 1, "committed");
+    db.execute("DROP TABLE persistant_tp_rb", &[])
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn debug_output_names_the_type_and_hides_the_password() {
+    let Some(url) = url() else { return };
+    let _serial = SERVER.lock().await;
+    let db = plain(&url).await;
+    let shown = format!("{db:?}");
+    assert!(
+        shown.contains("TokioPgBackend") && shown.contains("version"),
+        "{shown}"
+    );
+    assert!(!shown.contains("persistant-test"), "{shown}");
+    let tx = db.begin(Isolation::ReadCommitted).await.unwrap();
+    assert!(format!("{tx:?}").contains("TokioPgTx"));
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_connection_the_server_ended_is_unavailable() {
+    let Some(url) = url() else { return };
+    let _serial = SERVER.lock().await;
+    let victim = plain(&url).await;
+    let killer = plain(&url).await;
+    let mut tx = victim.begin(Isolation::ReadCommitted).await.unwrap();
+    let pid = tx.query("SELECT pg_backend_pid()", &[]).await.unwrap()[0]
+        .int(0)
+        .unwrap();
+    let ended = killer
+        .query(
+            "SELECT pg_terminate_backend(CAST($1 AS INT))",
+            &[Value::Int(pid)],
+        )
+        .await
+        .unwrap();
+    assert_eq!(ended.len(), 1);
+    let e = tx.query("SELECT 1", &[]).await.unwrap_err();
+    assert!(matches!(e, RelError::Unavailable(_)), "{e:?}");
+}
+
+#[tokio::test]
+async fn server_errors_in_the_connection_classes_are_unavailable_and_others_are_not() {
+    let Some(url) = url() else { return };
+    let _serial = SERVER.lock().await;
+    let db = plain(&url).await;
+    let raise = |code: &str| {
+        format!("DO $$ BEGIN RAISE EXCEPTION 'raised' USING ERRCODE = '{code}'; END $$")
+    };
+    // class 08 (connection exception) and class 57P (operator intervention)
+    for code in ["08006", "57P01", "57P03"] {
+        let e = db.execute(&raise(code), &[]).await.unwrap_err();
+        assert!(matches!(e, RelError::Unavailable(_)), "{code}: {e:?}");
+    }
+    // class 57 without the P (query_canceled) and another class are plain database errors
+    for code in ["57014", "P0001"] {
+        let e = db.execute(&raise(code), &[]).await.unwrap_err();
+        assert!(!matches!(e, RelError::Unavailable(_)), "{code}: {e:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_rollback_that_the_server_cannot_run_reports_the_failure() {
+    let Some(url) = url() else { return };
+    let _serial = SERVER.lock().await;
+    let victim = plain(&url).await;
+    let killer = plain(&url).await;
+    let mut tx = victim.begin(Isolation::ReadCommitted).await.unwrap();
+    let pid = tx.query("SELECT pg_backend_pid()", &[]).await.unwrap()[0]
+        .int(0)
+        .unwrap();
+    killer
+        .query(
+            "SELECT pg_terminate_backend(CAST($1 AS INT))",
+            &[Value::Int(pid)],
+        )
+        .await
+        .unwrap();
+    // The connection is gone: the rollback cannot have happened, and must not say it did.
+    assert!(tx.rollback().await.is_err());
+}
