@@ -913,6 +913,8 @@ mod survivors {
         // a quote doubled at the very end is the end of the string, not an escape
         assert_eq!(rewrite_params("'a'' $1", &u), "'a'' $1");
         assert_eq!(rewrite_params("'a' $1", &u), format!("'a' {cast}"));
+        // an empty string is closed by its second quote; what follows is read again
+        assert_eq!(rewrite_params("'' $1", &u), format!("'' {cast}"));
         assert_eq!(
             rewrite_params("\"a\"\"b\" $1", &u),
             format!("\"a\"\"b\" {cast}")

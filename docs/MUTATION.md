@@ -83,7 +83,7 @@ Justified, not killed:
 | `conformance.rs:340`, `:662`, `:711`, `:747`, `:878`, `contract.rs:18:38` | Boolean joins and comparisons in the leaf runner and the eligibility check; no backend in the tree makes the changed branch differ. |
 | `speed.rs:151`, `:169`, `:172`, `:175` | Which timed operation runs for a workload; the timings are not asserted, only that a number exists. |
 
-## persistant-macros (`--all-features`): 447 mutants, first pass 94 missed, after the tests 13 missed
+## persistant-macros (`--all-features`): 447 mutants, first pass 94 missed, after the tests 11 missed
 
 Run: `cargo mutants -p persistant-macros --all-features --timeout-multiplier 3 --minimum-test-timeout 120 -j1`, the crate's own unit tests as the test command, `-j1`, one run at a time.
 A first attempt with `--test-package persistant` was stopped and is not a result: compiling the root crate's tests exceeds the 180 s test timeout, so every mutant timed out.
@@ -92,9 +92,10 @@ A first attempt with `--test-package persistant` was stopped and is not a result
 |---|---|---|---|---|---|---|
 | first pass, 2026-12-18 | `C:/cb/mmac2` | 447 | 94 | 314 | 30 | 9 |
 | confirm after the tests, 2026-12-18 | `C:/cb/mmac3` | 447 | 13 | 395 | 30 | 9 |
-| scoped confirm of the last test (`--file sqlx_bridge.rs --re assemble`) | `C:/cb/mmac4` | 4 | 0 | 4 | 0 | 0 |
+| scoped confirm of `sqlx_bridge.rs:533:25` (`--file sqlx_bridge.rs --re assemble`) | `C:/cb/mmac4` | 4 | 0 | 4 | 0 | 0 |
+| scoped confirm of `sqlx_bridge.rs:240:36` (`--re "replace \+ with - in rewrite_params"`) | `C:/cb/mmac4` | 8 | 0 | 8 | 0 | 0 |
 
-The 81 killed survivors are in the `survivors` test modules of `sqlx_bridge.rs`, `sqlx_offline.rs`, `imp.rs` and `rows.rs`.
+The 83 killed survivors (the confirm run left 13; the last two, `sqlx_bridge.rs:533:25` and `:240:36`, were killed after it and checked by the scoped runs above) are in the `survivors` test modules of `sqlx_bridge.rs`, `sqlx_offline.rs`, `imp.rs` and `rows.rs`.
 
 | Survivor | Why it stays |
 |---|---|
