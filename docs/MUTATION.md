@@ -125,3 +125,25 @@ Killed with tests: the options builders, `Debug`, `backend` and `version` (`test
 | `lib.rs:536:30` `ttl_remaining`: `> 0` to `>= 0` | The two differ only when the server reports exactly 0 ms left, the last millisecond of a key's life; a test cannot hold a key there. |
 
 Two timeouts remain: `lib.rs:407` `data_prefix` replaced by an empty string and by `"xyzzy"`. The data keys then no longer match the names in the index and the live test that purges expired names does not finish within 120 s (it takes about 30 s unmutated); the mutant is detected by the test timeout, and the cause was not traced further. The first pass's other three timeouts (`lib.rs:320` twice and `:329`) are now caught by the unit tests.
+
+## persistant-opendal (`--all-features`): 330 mutants, first pass 14 missed, after the tests 6 missed (all justified)
+
+Run: `cargo mutants -p persistant-opendal --all-features --timeout-multiplier 3 --minimum-test-timeout 180 -j1`, target dir `C:/cb/mop`, on Windows (the tests use the filesystem only; no containers). One run at a time.
+
+| Run | Mutants | Missed | Caught | Unviable | Timeouts |
+|---|---|---|---|---|---|
+| first pass, 2026-12-19 | 330 | 14 | 258 | 53 | 5 |
+| scoped, `--re sync_directories\|create_in_place\|precreate\|write_whole` | 15 | 4 | 10 | 1 | 0 |
+| scoped, `--re precreate\|create_in_place` after the directory test | 10 | 0 | 10 | 0 | 0 |
+
+New tests (`tests/mutation_survivors.rs`): `sync_directories` is recorded in the config only with a scratch directory; `create_exclusive` in place reports the second attempt; a write to an existing key on a driver that makes its own files; and, on Windows, a directory at the key is an error ("access denied"), not an existing key.
+
+| Survivor | Why it stays |
+|---|---|
+| `lib.rs:94:50` (two mutants) and `:95:68` (two), `FileMode::create_new` mode bits | `#[cfg(unix)]` code: not compiled on Windows, so the run counts them missed. `tests/file_mode.rs` covers them on Linux CI. |
+| `lib.rs:235:23` `executable`, `&&` to `\|\|` | `cfg!(unix)` is false on Windows and the driver then behaves the same: no observable difference here. |
+| `lib.rs:335:12` and `:335:33` `write_whole` | Both survive `tests/replace_failure_cleanup.rs`: OpenDAL's own writer removes its scratch file when the final rename fails, so the explicit `abort` changes nothing observable. Equivalent as measured. |
+
+Five timeouts are hangs (`delete_erased` at `lib.rs:466:28` and `:469:26` twice, `list` at `:513:25` and `:513:30`): the mutant loops forever and the test timeout detects it.
+
+Rerun note: a path-escape mutant of the first run wrote a file named `escape` in the system temp directory. `a_key_outside_the_root_is_refused` catches the mutant but then fails on the leftover file, so delete `%TEMP%/escape` before rerunning.
