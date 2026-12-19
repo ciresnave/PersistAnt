@@ -108,3 +108,20 @@ The 83 killed survivors (the confirm run left 13; the last two, `sqlx_bridge.rs:
 | `rows.rs:36:42` and `rows.rs:108:46` the `#` guards to `true` | Not killed, not claimed equivalent: they only change how stray punctuation before `struct` or before a field is read, and the compiler rejects such input before a derive runs. |
 
 The 9 timeouts are `+=`, `<` and `!=` mutants in `rewrite_params` (`sqlx_bridge.rs:241`, `:247`, `:251`, `:252`, `:258`, `:265`, `:279`): the scan index never advances, so the loop never ends. Classified from reading the code, not from re-running each one.
+
+## persistant-redis (`--all-features`): 105 mutants, first pass 12 missed, after the tests 1 missed
+
+Run: `cargo mutants -p persistant-redis --all-features --timeout-multiplier 3 --minimum-test-timeout 120 -j1` with `PERSISTANT_TEST_REDIS_URL` pointing at a `redis:8` container started for the run and removed after it (the live tests return at once without it; the baseline log shows `tests/live.rs` really ran, 4 tests in 32 s). `tests/durability.rs` needs `PERSISTANT_TEST_REDIS_IMAGE` and Docker control, so it was NOT part of any run here. `-j1`, one run at a time.
+
+| Run | Target dir | Mutants | Missed | Caught | Unviable | Timeouts |
+|---|---|---|---|---|---|---|
+| first pass, 2026-12-19 | `C:/cb/mred` | 105 | 12 | 77 | 11 | 5 |
+| scoped confirm of the survivors and timeouts (`--file lib.rs --re <function names>`) | `C:/cb/mred` | 46 | 1 | 41 | 2 | 2 |
+
+Killed with tests: the options builders, `Debug`, `backend` and `version` (`tests/live.rs`, `the_store_names_its_backend_version_and_namespace`), the Unix-socket arm of `is_protected`, the version 7 boundary of `check_server`, `use_a_crypto_provider`, and the index `range` and `text` helpers (unit tests in `src/lib.rs`).
+
+| Survivor | Why it stays |
+|---|---|
+| `lib.rs:536:30` `ttl_remaining`: `> 0` to `>= 0` | The two differ only when the server reports exactly 0 ms left, the last millisecond of a key's life; a test cannot hold a key there. |
+
+Two timeouts remain: `lib.rs:407` `data_prefix` replaced by an empty string and by `"xyzzy"`. The data keys then no longer match the names in the index and the live test that purges expired names does not finish within 120 s (it takes about 30 s unmutated); the mutant is detected by the test timeout, and the cause was not traced further. The first pass's other three timeouts (`lib.rs:320` twice and `:329`) are now caught by the unit tests.

@@ -672,4 +672,62 @@ mod tests {
         assert_eq!(millis(Some(Duration::from_micros(1500))), 2);
         assert_eq!(millis(Some(Duration::MAX)), 1 << 53);
     }
+    #[test]
+    fn a_unix_socket_is_protected_and_a_plain_tcp_address_is_not() {
+        assert!(is_protected(&ConnectionAddr::Unix(
+            "/tmp/redis.sock".into()
+        )));
+        assert!(!is_protected(&ConnectionAddr::Tcp("h".into(), 1)));
+    }
+
+    #[test]
+    fn version_seven_is_accepted_and_the_server_info_is_read_exactly() {
+        let info = |v: &str| format!("redis_version:{v}\r\nmaxmemory:0\r\n");
+        assert_eq!(
+            check_server(&info("7.0.0")),
+            Ok(("redis", "7.0.0".to_string()))
+        );
+        assert!(check_server(&info("6.9.9")).is_err());
+    }
+
+    #[test]
+    fn the_index_range_starts_after_the_last_name_seen_and_never_before_the_prefix() {
+        let s = |(a, b): (Vec<u8>, Vec<u8>)| (String::from_utf8_lossy(&a).into_owned(), b);
+        let end = [b"(".as_slice(), b"p:", &[0xFF]].concat();
+        // the first page
+        assert_eq!(s(range("p:", None)), ("[p:".to_string(), end.clone()));
+        // after a name inside the prefix: exclusive of it
+        assert_eq!(
+            s(range("p:", Some("p:m"))),
+            ("(p:m".to_string(), end.clone())
+        );
+        // after the prefix itself
+        assert_eq!(s(range("p:", Some("p:"))), ("(p:".to_string(), end.clone()));
+        // a name before the prefix cannot move the start earlier
+        assert_eq!(s(range("p:", Some("a"))), ("[p:".to_string(), end));
+    }
+
+    #[test]
+    fn index_names_must_be_utf8() {
+        assert_eq!(text(b"abc".to_vec()), Ok("abc".to_string()));
+        assert!(matches!(text(vec![0xFF, 0xFE]), Err(KvError::Corrupt(_))));
+    }
+
+    #[test]
+    fn the_options_remember_the_certificate_and_the_timeout() {
+        let o = RedisOptions::new();
+        assert!(o.root_certificate.is_none());
+        let pem = b"-----BEGIN CERTIFICATE-----".to_vec();
+        assert_eq!(o.root_certificate(pem.clone()).root_certificate, Some(pem));
+        let d = RedisOptions::new().response_timeout;
+        let t = d + Duration::from_secs(7);
+        assert_eq!(RedisOptions::new().response_timeout(t).response_timeout, t);
+        assert_ne!(t, d);
+    }
+
+    #[test]
+    fn a_crypto_provider_is_installed() {
+        use_a_crypto_provider();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+    }
 }
