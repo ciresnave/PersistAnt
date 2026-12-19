@@ -1387,3 +1387,124 @@ mod tests {
         );
     }
 }
+
+/// Tests written for the survivors of the first `cargo mutants` pass (docs/MUTATION.md).
+#[cfg(test)]
+mod survivors {
+    use super::*;
+
+    fn out(src: &str) -> String {
+        sql_in(src.parse().expect("test tokens parse"), None).to_string()
+    }
+
+    #[test]
+    fn the_entry_points_return_the_expansion_and_not_nothing() {
+        let q = sql(
+            "source = postgres, targets = [sqlite], schema = none, \"SELECT 1\""
+                .parse()
+                .unwrap(),
+        )
+        .to_string();
+        assert!(q.contains("Query"), "{q}");
+        let d = derive_from_row("struct R { id: i64 }".parse().unwrap()).to_string();
+        assert!(d.contains("FromRow"), "{d}");
+        assert!(!d.contains("compile_error"), "{d}");
+        // a refused input still names the derive
+        let e = derive_from_row("enum E { A }".parse().unwrap()).to_string();
+        assert!(
+            e.contains("compile_error") && e.contains("persistant::FromRow"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_argument_that_is_not_name_equals_value_is_refused_as_such() {
+        let o = out("source : postgres, \"SELECT 1\"");
+        assert!(
+            o.contains("compile_error") && o.contains("expected `name = value`"),
+            "{o}"
+        );
+    }
+
+    #[test]
+    fn a_schema_must_be_none_or_a_path_literal() {
+        let o = out("source = postgres, targets = [sqlite], schema = foo, \"SELECT 1\"");
+        assert!(
+            o.contains("compile_error") && o.contains("expected `none` or a path"),
+            "{o}"
+        );
+        let ok = out("source = postgres, targets = [sqlite], schema = none, \"SELECT 1\"");
+        assert!(!ok.contains("compile_error"), "{ok}");
+    }
+
+    #[test]
+    fn params_given_twice_is_refused() {
+        let o = out(
+            "source = postgres, targets = [sqlite], schema = none, params = (i64), params = (i64), \"SELECT $1\"",
+        );
+        assert!(o.contains("`params` is given twice"), "{o}");
+    }
+
+    fn group(src: &str) -> Vec<TokenTree> {
+        src.parse::<TokenStream>().unwrap().into_iter().collect()
+    }
+
+    fn flat(v: Vec<String>) -> Vec<String> {
+        v.into_iter().map(|s| s.replace(' ', "")).collect()
+    }
+
+    #[test]
+    fn param_types_split_on_top_level_commas_only() {
+        let v = param_types(&group("(HashMap<String, i64>, i64, Vec<Vec<u8>>)"))
+            .ok()
+            .unwrap();
+        assert_eq!(flat(v), vec!["HashMap<String,i64>", "i64", "Vec<Vec<u8>>"]);
+        let w = param_types(&group("(A<B>, C)")).ok().unwrap();
+        assert_eq!(flat(w), vec!["A<B>", "C"]);
+    }
+
+    #[test]
+    fn a_string_literal_is_unescaped_by_its_escapes() {
+        assert_eq!(unescape(r#""a\rb""#).as_deref(), Some("a\rb"));
+        assert_eq!(unescape(r#""a\0b""#).as_deref(), Some("a\0b"));
+        assert_eq!(unescape(r#""a\'b""#).as_deref(), Some("a'b"));
+        assert_eq!(
+            unescape(r#""a\nb\tc\\d\"e""#).as_deref(),
+            Some("a\nb\tc\\d\"e")
+        );
+    }
+
+    const DDL2: &str =
+        "CREATE TABLE users (id BIGINT NOT NULL PRIMARY KEY, email TEXT NOT NULL, raw BYTEA);";
+
+    fn checked(sql: &str) -> String {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("s.sql"), DDL2).unwrap();
+        let src = format!("source = postgres, targets = [sqlite], schema = \"s.sql\", \"{sql}\"");
+        sql_in(src.parse().unwrap(), Some(d.path())).to_string()
+    }
+
+    #[test]
+    fn only_text_numeric_and_boolean_columns_take_part_in_the_comparison_rule() {
+        // the control: a text column against a number is refused
+        assert!(checked("SELECT id FROM users WHERE email = 5").contains("cannot compare"));
+        // a bytes column is of a class the rule does not use
+        let o = checked("SELECT id FROM users WHERE raw = 5");
+        assert!(!o.contains("compile_error"), "{o}");
+    }
+
+    #[test]
+    fn the_comparison_rule_reads_only_a_plain_one_table_statement() {
+        // a WITH query is not read
+        let o = checked("WITH w AS (SELECT 1) SELECT id FROM users WHERE email = 5");
+        assert!(!o.contains("cannot compare"), "{o}");
+        // UPDATE .. FROM and DELETE .. USING are not read
+        let u = checked("UPDATE users SET raw = NULL FROM users AS v WHERE users.email = 5");
+        assert!(!u.contains("cannot compare"), "{u}");
+        let d = checked("DELETE FROM users USING users AS v WHERE users.email = 5");
+        assert!(!d.contains("cannot compare"), "{d}");
+        // the controls: the plain forms are read
+        assert!(checked("UPDATE users SET raw = NULL WHERE email = 5").contains("cannot compare"));
+        assert!(checked("DELETE FROM users WHERE email = 5").contains("cannot compare"));
+    }
+}
