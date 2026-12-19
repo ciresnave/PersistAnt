@@ -84,3 +84,20 @@ Justified, not killed:
 | `conformance.rs:258`, `:285`, `:290`, `:410`, `:608`, `:626`, `:678` (guard `== expected` to `true`) | The guard turns a wrong value into a counted "wrong" row instead of an error; with `true` a wrong value is accepted, which only a defective backend reveals, and `Defect` covers one defect per leaf, not one per comparison. |
 | `conformance.rs:340`, `:662`, `:711`, `:747`, `:878`, `contract.rs:18:38` | Boolean joins and comparisons in the leaf runner and the eligibility check; no backend in the tree makes the changed branch differ. |
 | `speed.rs:151`, `:169`, `:172`, `:175` | Which timed operation runs for a workload; the timings are not asserted, only that a number exists. |
+
+## persistant-redis (`--all-features`): 105 mutants, first pass 12 missed, after the tests 1 missed
+
+Run: `cargo mutants -p persistant-redis --all-features --timeout-multiplier 3 --minimum-test-timeout 120 -j1` with `PERSISTANT_TEST_REDIS_URL` pointing at a `redis:8` container started for the run and removed after it (the live tests return at once without it; the baseline log shows `tests/live.rs` really ran, 4 tests in 32 s). `tests/durability.rs` needs `PERSISTANT_TEST_REDIS_IMAGE` and Docker control, so it was NOT part of any run here. `-j1`, one run at a time.
+
+| Run | Target dir | Mutants | Missed | Caught | Unviable | Timeouts |
+|---|---|---|---|---|---|---|
+| first pass, 2026-12-19 | `C:/cb/mred` | 105 | 12 | 77 | 11 | 5 |
+| scoped confirm of the survivors and timeouts (`--file lib.rs --re <function names>`) | `C:/cb/mred` | 46 | 1 | 41 | 2 | 2 |
+
+Killed with tests: the options builders, `Debug`, `backend` and `version` (`tests/live.rs`, `the_store_names_its_backend_version_and_namespace`), the Unix-socket arm of `is_protected`, the version 7 boundary of `check_server`, `use_a_crypto_provider`, and the index `range` and `text` helpers (unit tests in `src/lib.rs`).
+
+| Survivor | Why it stays |
+|---|---|
+| `lib.rs:536:30` `ttl_remaining`: `> 0` to `>= 0` | The two differ only when the server reports exactly 0 ms left, the last millisecond of a key's life; a test cannot hold a key there. |
+
+Two timeouts remain: `lib.rs:407` `data_prefix` replaced by an empty string and by `"xyzzy"`. The data keys then no longer match the names in the index and the live test that purges expired names does not finish within 120 s (it takes about 30 s unmutated); the mutant is detected by the test timeout, and the cause was not traced further. The first pass's other three timeouts (`lib.rs:320` twice and `:329`) are now caught by the unit tests.
