@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.24 — cargo doc job back on the newest nightly
+
+CI only. The "cargo doc (stable, and as docs.rs builds it)" job no longer pins `nightly-2026-12-17`: the Rust revert (rust-lang/rust#167808) is in nightly-2026-12-19, on which `opendal-core` 0.60.0 compiles again and the workspace `cargo doc` with `--cfg docsrs` and every feature passes (checked locally on that nightly). ROADMAP row 71 records the result.
+
 ## 0.30.23 — persistant-migrate mutation confirm run, persistant-kv doc note
 
 Documentation only. `docs/MUTATION.md` records the clean `-j1` confirm run over persistant-migrate (87 mutants: 77 caught, 1 missed as an equivalent mutant, 9 unviable), correcting the earlier "all nine killed". ROADMAP row 71 notes that `cargo doc -p persistant-kv --all-features` also fails on nightly-2026-12-18 (E0311 in `tx_conformance.rs`) and passes on the pinned nightly-2026-12-17.
