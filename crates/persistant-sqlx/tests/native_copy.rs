@@ -208,7 +208,17 @@ async fn a_dropped_or_aborted_sink_aborts_the_transaction() {
     )
     .await
     .unwrap();
+    // An explicit abort ends the COPY itself: the transaction is then merely aborted (25P02), where a
+    // sink that was only dropped leaves "COPY from stdin failed" for the next statement (kills
+    // `CopyInSink::abort -> Ok(())`, which does nothing and lets the drop run).
     let _ = sink.abort("changed my mind").await;
+    let e = tx.query("SELECT 1", &[]).await.unwrap_err();
+    let shown = format!("{e}");
+    assert!(
+        shown.contains("current transaction is aborted")
+            && !shown.contains("COPY from stdin failed"),
+        "{shown}"
+    );
     let _ = tx.rollback().await;
     assert_eq!(count(&db, "cp_drop").await, 0);
     // bad data is a classified error, not a hang

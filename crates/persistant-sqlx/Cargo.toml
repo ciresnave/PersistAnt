@@ -96,6 +96,38 @@ name = "sqlite_open_path"
 required-features = ["sqlite"]
 
 [[test]]
+name = "mutation_survivors_sqlite"
+required-features = ["sqlite"]
+
+[[test]]
+name = "mutation_survivors_pg"
+required-features = ["postgres"]
+
+[[test]]
+name = "mutation_survivors_dump"
+required-features = ["dump"]
+
+[[test]]
+name = "mutation_survivors_options"
+required-features = ["postgres"]
+
+[[test]]
+name = "mutation_survivors_native"
+required-features = ["postgres"]
+
+[[test]]
+name = "mutation_survivors_testdb"
+required-features = ["postgres"]
+
+[[test]]
+name = "mutation_survivors_bridge"
+required-features = ["bridge"]
+
+[[test]]
+name = "mutation_survivors_mysql"
+required-features = ["mysql"]
+
+[[test]]
 name = "durability_sqlite"
 harness = false
 required-features = ["sqlite"]

@@ -486,3 +486,37 @@ where
         .map_err(|e| MigrateError::Backend(e.to_string()))?;
     Ok((report, Some(catalog)))
 }
+
+#[cfg(test)]
+mod display_tests {
+    use super::FromSqlxError;
+
+    /// Each variant says what is wrong, in its own words (a `Display` that wrote nothing would
+    /// leave `{e}` empty in a log).
+    #[test]
+    fn every_reason_is_spelled_out() {
+        let cases = [
+            (
+                FromSqlxError::NoTransaction { version: 7 },
+                "migration 7 runs outside a transaction",
+            ),
+            (
+                FromSqlxError::LedgerTable {
+                    table: "other".into(),
+                },
+                "the migrator keeps its ledger in `other`, not `_sqlx_migrations`",
+            ),
+            (
+                FromSqlxError::Setting("locking = false"),
+                "the migrator sets locking = false, which is not supported",
+            ),
+            (
+                FromSqlxError::Checksum { version: 3 },
+                "migration 3: checksum is not the SHA-384 of its text",
+            ),
+        ];
+        for (e, want) in cases {
+            assert_eq!(e.to_string(), want);
+        }
+    }
+}

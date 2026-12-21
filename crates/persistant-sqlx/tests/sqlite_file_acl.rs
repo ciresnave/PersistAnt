@@ -132,3 +132,49 @@ async fn an_existing_file_keeps_its_acl() {
     drop(db);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn sidecar(file: &Path, suffix: &str) -> std::path::PathBuf {
+    let mut name = file.as_os_str().to_owned();
+    name.push(suffix);
+    std::path::PathBuf::from(name)
+}
+
+/// The default profile does not prepare `-wal` and `-shm` files (kills `owner_only_if_new`'s
+/// `sidecars && fresh` -> `||`, which would create them for a new database that never uses WAL).
+#[tokio::test]
+async fn a_new_default_database_has_no_wal_sidecars() {
+    let dir = scratch("nosidecar");
+    let file = dir.join("tenant.sqlite");
+    let db = SqliteBackend::open(&file).await.unwrap();
+    write_one(&db).await;
+    for suffix in ["-wal", "-shm"] {
+        let p = sidecar(&file, suffix);
+        assert!(!p.exists(), "{} should not exist", p.display());
+    }
+    drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The sidecars of a database that already existed are SQLite's own, not prepared (kills
+/// `sidecars && fresh && path.exists()`'s `fresh && path.exists()` -> `||`, which would restrict
+/// them for an existing file as well).
+#[tokio::test]
+async fn an_existing_database_keeps_the_acl_sqlite_gives_its_wal_files() {
+    let dir = scratch("existing-wal");
+    let file = dir.join("shared.sqlite");
+    std::fs::write(&file, b"").unwrap();
+    let db = SqliteBackend::open_durable(&file).await.unwrap();
+    write_one(&db).await;
+    for suffix in ["-wal", "-shm"] {
+        let p = sidecar(&file, suffix);
+        assert!(p.exists(), "{} should exist while open", p.display());
+        let e = entries(&p);
+        assert!(
+            e.len() > 1 || e.iter().any(|x| x.contains("(i)")),
+            "{} is {e:?}: not prepared as owner-only",
+            p.display()
+        );
+    }
+    drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
+}
