@@ -165,3 +165,51 @@ New tests (`tests/mutation_survivors.rs`): `sync_directories` is recorded in the
 Five timeouts are hangs (`delete_erased` at `lib.rs:466:28` and `:469:26` twice, `list` at `:513:25` and `:513:30`): the mutant loops forever and the test timeout detects it.
 
 Rerun note: a path-escape mutant of the first run wrote a file named `escape` in the system temp directory. `a_key_outside_the_root_is_refused` catches the mutant but then fails on the leftover file, so delete `%TEMP%/escape` before rerunning.
+
+## persistant-sqlx (`--all-features`): 575 mutants, first pass 116 missed, after the tests 11 missed and 2 timeouts (all justified)
+
+Run: `cargo mutants -p persistant-sqlx --all-features --timeout-multiplier 3 --minimum-test-timeout 300 -j1 --file <file>... -- --lib --test <58 targets>`, jobs=1, target dir `C:/cb/msq`, on Windows, in ten runs (one per source file or file pair, one build-slot call each, the slot released between them; 2026-12-19 to 2026-12-21). Each run started its own containers: `postgres:17` (`POSTGRES_DB=persistant`, `?sslmode=disable`) and `mariadb:11.4` (database `persistant`, `PERSISTANT_TEST_MYSQL_FLAVOR=mariadb`), removed afterwards.
+
+| Run (file) | Mutants | Caught | Missed | Timeouts | Unviable |
+|---|---|---|---|---|---|
+| `dump.rs` | 93 | 57 | 16 | 0 | 20 |
+| `native.rs` | 74 | 58 | 4 | 0 | 12 |
+| `mysql.rs` | 67 | 20 | 25 | 2 | 20 |
+| `sqlite.rs` | 65 | 23 | 26 | 0 | 16 |
+| `testdb.rs` | 61 | 38 | 14 | 0 | 9 |
+| `migrate.rs` | 52 | 38 | 2 | 0 | 12 |
+| `pg.rs` | 38 | 12 | 7 | 1 | 18 |
+| `native/copy.rs`, `native/copy_conformance.rs` | 47 | 25 | 3 | 0 | 19 |
+| `options.rs` | 28 | 20 | 4 | 2 | 2 |
+| `bridge.rs`, `lib.rs`, `advisory.rs`, `decode.rs`, `array.rs` | 50 | 29 | 13 | 0 | 8 |
+| **Total** | **575** | **320** | **116** | **5** | **134** |
+
+(The `mysql.rs` row's missed column counts the two timeouts separately in `timeout.txt`; its missed list has 27 lines including them.)
+
+Not run, by name, so that mutants only they reach are **not exercised by this run, not missed**: the three key-value suites `kv_on_postgres`, `kv_on_mysql` and `kv_on_sqlite` (about 21 minutes a pass; a per-suite run is the follow-up), `sqlx_checked_dates` (needs `sqlx/macros`, `sqlx/uuid` and `persistant-macros/sqlx-check`, which this package's `--all-features` does not turn on), and the TLS tests (`PERSISTANT_TEST_TLS_*`, `MYSQL_TLS`; they skip without their servers).
+
+Starts that failed and what they taught: the first baseline failed because `native_tx.rs` asserts the database is called `persistant`; `--additional-cargo-test-args` is not a cargo-mutants flag (arguments go after `--`); naming a test target whose `required-features` are unsatisfiable (`sqlx_checked_dates`) is an error, and excluding every target with any `required-features` made `dump.rs` look wholly missed, so the list was rebuilt from `Cargo.toml` (58 targets). The first `mysql.rs` run died after 3 of 67 mutants (cut off mid-build by something outside it) and was rerun in full; the table is the rerun.
+
+New tests (`tests/mutation_survivors_{sqlite,pg,mysql,bridge,testdb,native,options,dump}.rs`, a pair in `tests/sqlite_file_acl.rs`, a stronger abort check in `tests/native_copy.rs`, a `Display` unit test in `src/migrate.rs`): error classes of each backend and the shared PostgreSQL `classify`; the ledger reads; rollback on a connection the server ended; the profile accessors and builders; `PgSession` setters; the `testdb` sweep, template name (a pinned value worked out independently) and retry; the dump's ledger, row count, passphrase length, inheritance, file-name, replace and trigger-state checks; the plain `Runner` methods; the Windows `-wal`/`-shm` rules.
+
+| Run | Mutants | Caught | Missed | Timeouts | Unviable |
+|---|---|---|---|---|---|
+| every survivor and timeout location above, new tests only | 139 | 119 | 14 | 2 | 4 |
+| `testdb.rs:253` and `:255` again, after the copy-wait test was lengthened (it must outlast the server's own 5 s wait) | 9 | 6 | 3 | 0 | 0 |
+
+So the survivors after the tests are 14 - 3 = 11 missed, and the 2 timeouts.
+
+| Survivor | Why it stays |
+|---|---|
+| `array.rs:24:9` and `pg.rs:25:9`, `compatible -> false` | `Type::compatible` is called by sqlx only when it decodes a column; sqlx-postgres 0.9.1 and sqlx-core 0.9.1 never call it on bind (searched both source trees: only `array_compatible` in `bind_iter.rs`, a different method). These types are bound only. Equivalent. |
+| `pg.rs:198:53`, `\|\|` to `&&` in `PgBackend::connect` | Only a Unix-socket host takes this branch; no socket server on this box. Needs Linux CI. |
+| `options.rs:212:9`, `PgBackend::connection_is_encrypted -> Ok(false)` | **Not exercised**: no TLS PostgreSQL in this run. `Ok(true)` is killed (plain connection), and the MySQL forms are killed (TLS required vs disabled). |
+| `sqlite.rs:571:9`, `SqliteTx::rollback -> Ok(())` | Equivalent: dropping the transaction rolls it back, and sqlx's rollback of an already-ended SQLite transaction is `Ok`, so neither the effect nor the result differs. |
+| `testdb.rs:306:44`, `>` to `>=` in `sweep` | Differs only when a database's age equals the bound to the nanosecond against the wall clock. Not observable. |
+| `testdb.rs:253:72` `<` to `<=` | 101 retries instead of 100. Not observable. (`==` and `>` there, and the guard replaced by `false`, are caught after the test was lengthened.) |
+| `testdb.rs:255:29` `+=` to `-=` / `*=` | The retry bound then never ends; the server itself waits about 5 s per attempt, so showing it takes 100 attempts, minutes. Not tested. |
+| `native/copy_conformance.rs:148:19` guard to `true` and `:148:35` `&&` to `\|\|` | Reached only when a control did not hold, which cannot happen against a correct server (the arm would then panic at its `expect`). |
+
+Two timeouts are hangs (`options.rs:68:19` and `:72:19` in `decode`: the percent-decoding loop never advances), detected by the test timeout.
+
+Rerun note: the same-named databases of the suites (`persistant_test_*`, `pa_mut_*`) are removed by the tests; the two containers are the lane's own and are removed after each run.
