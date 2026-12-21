@@ -1,3 +1,0 @@
-kind: persistant-sqlx mutation run: tests for the survivors, the rest listed with reasons
----
-`cargo mutants -p persistant-sqlx --all-features` run in ten file groups (575 mutants; 320 caught, 116 missed, 5 timeouts, 134 unviable; `docs/MUTATION.md`). New tests kill most survivors: error classes of the three backends and the shared PostgreSQL `classify`, the migration ledger reads, rollback on a connection the server ended, the profile accessors and builders, `PgSession` setters, the `testdb` sweep, template name and retry paths, dump ledger/row/trigger/file-name/passphrase checks, the plain `Runner` methods of the bridge, and the Windows `-wal`/`-shm` ACL rules. The rest are listed with reasons. Tests only; no code or version change.

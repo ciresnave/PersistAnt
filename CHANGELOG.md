@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.29 — persistant-sqlx mutation run: tests for the survivors, the rest listed with reasons
+
+`cargo mutants -p persistant-sqlx --all-features` run in ten file groups (575 mutants; 320 caught, 116 missed, 5 timeouts, 134 unviable; `docs/MUTATION.md`). New tests kill most survivors: error classes of the three backends and the shared PostgreSQL `classify`, the migration ledger reads, rollback on a connection the server ended, the profile accessors and builders, `PgSession` setters, the `testdb` sweep, template name and retry paths, dump ledger/row/trigger/file-name/passphrase checks, the plain `Runner` methods of the bridge, and the Windows `-wal`/`-shm` ACL rules. The rest are listed with reasons. Tests only; no code or version change.
+
 ## 0.30.28 — persistant-opendal mutation run: tests for the survivors, the rest listed with reasons
 
 Tests and documentation only. A `cargo mutants --all-features` run over `persistant-opendal` (330 mutants, `-j1`) left 14 missed; new tests in `tests/mutation_survivors.rs` kill 8 of them. The other 6 are Unix-only code that Windows does not compile, or equivalent as measured, and are listed with reasons in `docs/MUTATION.md`, together with the 5 timeouts.
