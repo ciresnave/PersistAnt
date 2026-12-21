@@ -166,7 +166,7 @@ Five timeouts are hangs (`delete_erased` at `lib.rs:466:28` and `:469:26` twice,
 
 Rerun note: a path-escape mutant of the first run wrote a file named `escape` in the system temp directory. `a_key_outside_the_root_is_refused` catches the mutant but then fails on the leftover file, so delete `%TEMP%/escape` before rerunning.
 
-## persistant-sqlx (`--all-features`): 575 mutants, first pass 116 missed, after the tests 11 missed and 2 timeouts (all justified)
+## persistant-sqlx (`--all-features`): 575 mutants, first pass 116 missed, after the tests 11 missed and 2 timeouts (each reasoned, not proven; 2 timeouts unconfirmed)
 
 Run: `cargo mutants -p persistant-sqlx --all-features --timeout-multiplier 3 --minimum-test-timeout 300 -j1 --file <file>... -- --lib --test <58 targets>`, jobs=1, target dir `C:/cb/msq`, on Windows, in ten runs (one per source file or file pair, one build-slot call each, the slot released between them; 2026-12-19 to 2026-12-21). Each run started its own containers: `postgres:17` (`POSTGRES_DB=persistant`, `?sslmode=disable`) and `mariadb:11.4` (database `persistant`, `PERSISTANT_TEST_MYSQL_FLAVOR=mariadb`), removed afterwards.
 
@@ -210,6 +210,8 @@ So the survivors after the tests are 14 - 3 = 11 missed, and the 2 timeouts.
 | `testdb.rs:255:29` `+=` to `-=` / `*=` | The retry bound then never ends; the server itself waits about 5 s per attempt, so showing it takes 100 attempts, minutes. Not tested. |
 | `native/copy_conformance.rs:148:19` guard to `true` and `:148:35` `&&` to `\|\|` | Reached only when a control did not hold, which cannot happen against a correct server (the arm would then panic at its `expect`). |
 
-Two timeouts are hangs (`options.rs:68:19` and `:72:19` in `decode`: the percent-decoding loop never advances), detected by the test timeout.
+The 2 timeouts are in `options.rs` (`:68:19` and `:72:19` in `decode`). They are **unconfirmed**: the loop reads as one that never advances, but no longer-limit rerun was made. Baseline of that run: 124 s build + 266 s test, test limit set to 801 s (`--timeout-multiplier 3 --minimum-test-timeout 300`).
+
+Status of the word "justified": each equivalence above is reasoned from the code and, for `compatible`, from a search of the sqlx sources; none is proven. The three "needs a server" rows are not justified so much as **not exercised yet**: a follow-up row writes the tests that run `kv_on_*` and `sqlx_checked_dates` against containers (behind an environment variable, on the self-hosted runner) and a TLS path test with a generated certificate, so those lines become mutation-tested.
 
 Rerun note: the same-named databases of the suites (`persistant_test_*`, `pa_mut_*`) are removed by the tests; the two containers are the lane's own and are removed after each run.
