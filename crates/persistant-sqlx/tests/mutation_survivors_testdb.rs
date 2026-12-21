@@ -109,8 +109,8 @@ async fn hold(admin: &PgBackend, template: &persistant_sqlx::TestTemplate) -> sq
 }
 
 /// Kills the guard of the 55006 retry in `create_from_with` (replaced by `false`, `==` -> `!=`,
-/// `<` -> `==` / `>`): a copy asked for while another session holds the template waits, and
-/// succeeds once the session lets go.
+/// `<` -> `==` / `>`): the server itself waits about 5 s for the other session and then refuses with
+/// 55006, so a session that lets go after 6.5 s is only survived by the retry.
 #[tokio::test]
 async fn a_copy_waits_for_a_session_that_lets_go_of_the_template() {
     let Some(admin) = admin().await else { return };
@@ -119,7 +119,7 @@ async fn a_copy_waits_for_a_session_that_lets_go_of_the_template() {
         .unwrap();
     let held = hold(&admin, &template).await;
     let release = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        tokio::time::sleep(Duration::from_millis(6500)).await;
         drop(held);
     });
     let copy = TestDb::create_from(&template)
