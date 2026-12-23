@@ -769,3 +769,357 @@ impl<'a, K: KvBackend> TextIndex<'a, K> {
         Ok(best(hits, limit))
     }
 }
+
+#[cfg(test)]
+mod behaviour_tests {
+    use super::*;
+    use crate::MemoryKv;
+
+    fn t(terms: &[(&str, u32)]) -> Vec<(String, u32)> {
+        terms.iter().map(|(a, b)| (a.to_string(), *b)).collect()
+    }
+
+    fn words(w: &[&str]) -> Vec<String> {
+        w.iter().map(|s| s.to_string()).collect()
+    }
+
+    async fn corpus(kv: &MemoryKv) {
+        let ix = TextIndex::new(kv);
+        ix.put("i", "d1", &t(&[("cat", 2), ("dog", 1)]))
+            .await
+            .unwrap();
+        ix.put("i", "d2", &t(&[("cat", 1), ("catalog", 3)]))
+            .await
+            .unwrap();
+        ix.put("i", "d3", &t(&[("dog", 4)])).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_document_is_stored_with_its_postings_length_and_totals() {
+        let kv = MemoryKv::new();
+        corpus(&kv).await;
+        let ix = TextIndex::new(&kv);
+        assert_eq!(ix.doc_len("i", "d1").await.unwrap(), Some(3));
+        assert_eq!(ix.doc_len("i", "d2").await.unwrap(), Some(4));
+        assert_eq!(ix.doc_len("i", "nope").await.unwrap(), None);
+        assert_eq!(
+            ix.stats("i").await.unwrap(),
+            Stats {
+                docs: 3,
+                total_len: 11
+            }
+        );
+        assert_eq!(ix.stats("other").await.unwrap(), Stats::default());
+        let p = ix.postings("i", "cat", None, 10).await.unwrap();
+        assert_eq!(p.entries, [("d1".to_string(), 2), ("d2".to_string(), 1)]);
+        assert_eq!(p.next, None);
+        assert!(
+            ix.postings("i", "absent", None, 10)
+                .await
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        assert!(std::ptr::eq(ix.kv(), &kv));
+    }
+
+    #[tokio::test]
+    async fn equal_terms_add_up_and_a_replacement_moves_the_totals_by_the_difference() {
+        let kv = MemoryKv::new();
+        let ix = TextIndex::new(&kv);
+        ix.put("i", "d", &t(&[("a", 1), ("a", 2), ("b", 1)]))
+            .await
+            .unwrap();
+        assert_eq!(
+            ix.postings("i", "a", None, 5).await.unwrap().entries,
+            [("d".to_string(), 3)]
+        );
+        assert_eq!(ix.doc_len("i", "d").await.unwrap(), Some(4));
+        // Replace: `a` goes, `c` arrives; the old postings no longer in the new set are removed.
+        ix.put("i", "d", &t(&[("b", 2), ("c", 1)])).await.unwrap();
+        assert!(
+            ix.postings("i", "a", None, 5)
+                .await
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        assert_eq!(
+            ix.postings("i", "b", None, 5).await.unwrap().entries,
+            [("d".to_string(), 2)]
+        );
+        assert_eq!(
+            ix.postings("i", "c", None, 5).await.unwrap().entries,
+            [("d".to_string(), 1)]
+        );
+        assert_eq!(
+            ix.stats("i").await.unwrap(),
+            Stats {
+                docs: 1,
+                total_len: 3
+            }
+        );
+        assert_eq!(ix.doc_len("i", "d").await.unwrap(), Some(3));
+    }
+
+    #[tokio::test]
+    async fn names_terms_and_frequencies_are_checked() {
+        let kv = MemoryKv::new();
+        let ix = TextIndex::new(&kv);
+        let ok = t(&[("a", 1)]);
+        assert!(ix.put("", "d", &ok).await.is_err());
+        assert!(ix.put("i", "", &ok).await.is_err());
+        assert!(ix.put("i\u{1f}x", "d", &ok).await.is_err());
+        assert!(ix.put("i", "d\u{1f}x", &ok).await.is_err());
+        assert!(ix.put("i", "d", &t(&[("a", 0)])).await.is_err());
+        assert!(ix.put("i", "d", &t(&[("", 1)])).await.is_err());
+        assert!(ix.put("i", "d", &t(&[("a\u{1f}b", 1)])).await.is_err());
+        let long = "x".repeat(MAX_TERM_BYTES);
+        ix.put("i", "d", &[(long.clone(), 1)]).await.unwrap();
+        let too_long = "x".repeat(MAX_TERM_BYTES + 1);
+        assert!(ix.put("i", "d2", &[(too_long, 1)]).await.is_err());
+        assert!(ix.stats("").await.is_err());
+        assert!(ix.doc_len("i", "").await.is_err());
+        assert!(ix.postings_with_prefix("i", "", None, 5).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn removing_documents_removes_their_postings_and_counts_only_the_present_ones() {
+        let kv = MemoryKv::new();
+        corpus(&kv).await;
+        let ix = TextIndex::new(&kv);
+        assert_eq!(
+            ix.remove_many("i", &["d1", "ghost", "d1"]).await.unwrap(),
+            1
+        );
+        assert_eq!(
+            ix.stats("i").await.unwrap(),
+            Stats {
+                docs: 2,
+                total_len: 8
+            }
+        );
+        assert_eq!(
+            ix.postings("i", "cat", None, 5).await.unwrap().entries,
+            [("d2".to_string(), 1)]
+        );
+        assert_eq!(ix.remove_many("i", &["ghost"]).await.unwrap(), 0);
+        assert_eq!(ix.remove_many("i", &["d2", "d3"]).await.unwrap(), 2);
+        // An index with no documents holds no keys at all.
+        assert_eq!(ix.stats("i").await.unwrap(), Stats::default());
+        assert_eq!(kv.count("").await.unwrap(), 0);
+        assert!(ix.remove_many("", &["d"]).await.is_err());
+        assert!(ix.remove_many("i", &[""]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn erased_removal_is_refused_where_the_backend_cannot_do_it_and_changes_nothing() {
+        let kv = MemoryKv::new();
+        corpus(&kv).await;
+        let ix = TextIndex::new(&kv);
+        assert!(matches!(
+            ix.remove_many_erased("i", &["d1"]).await,
+            Err(KvError::Unsupported(_))
+        ));
+        assert!(matches!(
+            ix.remove_prefix_erased("i", "d").await,
+            Err(KvError::Unsupported(_))
+        ));
+        assert_eq!(ix.stats("i").await.unwrap().docs, 3);
+    }
+
+    #[tokio::test]
+    async fn postings_pages_chain_by_cursor_and_report_the_end() {
+        let kv = MemoryKv::new();
+        let ix = TextIndex::new(&kv);
+        for i in 0..5 {
+            ix.put("i", &format!("d{i}"), &t(&[("w", i + 1)]))
+                .await
+                .unwrap();
+        }
+        let p1 = ix.postings("i", "w", None, 2).await.unwrap();
+        assert_eq!(p1.entries, [("d0".to_string(), 1), ("d1".to_string(), 2)]);
+        assert_eq!(p1.next.as_deref(), Some("d1"));
+        let p2 = ix.postings("i", "w", p1.next.as_deref(), 2).await.unwrap();
+        assert_eq!(p2.entries, [("d2".to_string(), 3), ("d3".to_string(), 4)]);
+        let p3 = ix.postings("i", "w", p2.next.as_deref(), 2).await.unwrap();
+        assert_eq!(p3.entries, [("d4".to_string(), 5)]);
+        assert_eq!(p3.next, None);
+        // A page that ends exactly at the end has no continuation.
+        let all = ix.postings("i", "w", None, 5).await.unwrap();
+        assert_eq!((all.entries.len(), all.next), (5, None));
+    }
+
+    #[tokio::test]
+    async fn prefix_postings_are_ordered_by_term_then_document_and_case_sensitive() {
+        let kv = MemoryKv::new();
+        corpus(&kv).await;
+        let ix = TextIndex::new(&kv);
+        ix.put("i", "d4", &t(&[("Cat", 9)])).await.unwrap();
+        let p = ix.postings_with_prefix("i", "cat", None, 10).await.unwrap();
+        let got: Vec<(&str, &str, u32)> = p
+            .entries
+            .iter()
+            .map(|e| (e.term.as_str(), e.doc_id.as_str(), e.tf))
+            .collect();
+        assert_eq!(
+            got,
+            [("cat", "d1", 2), ("cat", "d2", 1), ("catalog", "d2", 3)]
+        );
+        assert_eq!(p.next, None);
+        let first = ix.postings_with_prefix("i", "cat", None, 2).await.unwrap();
+        assert_eq!(first.entries.len(), 2);
+        let (t0, d0) = first.next.clone().expect("more");
+        let rest = ix
+            .postings_with_prefix("i", "cat", Some((&t0, &d0)), 10)
+            .await
+            .unwrap();
+        assert_eq!(rest.entries.len(), 1);
+        assert_eq!(rest.entries[0].term, "catalog");
+    }
+
+    #[tokio::test]
+    async fn documents_list_in_order_by_prefix_and_by_cursor() {
+        let kv = MemoryKv::new();
+        let ix = TextIndex::new(&kv);
+        for id in ["a/1", "a/2", "b/1", "a/3"] {
+            ix.put("i", id, &t(&[("w", 1)])).await.unwrap();
+        }
+        ix.put("other", "z", &t(&[("w", 1)])).await.unwrap();
+        let all = ix.docs("i", None, 10).await.unwrap();
+        assert_eq!(all.ids, ["a/1", "a/2", "a/3", "b/1"]);
+        assert_eq!(all.next, None);
+        let p = ix.docs("i", None, 2).await.unwrap();
+        assert_eq!(p.ids, ["a/1", "a/2"]);
+        assert_eq!(p.next.as_deref(), Some("a/2"));
+        let q = ix.docs("i", p.next.as_deref(), 10).await.unwrap();
+        assert_eq!(q.ids, ["a/3", "b/1"]);
+        let a = ix.docs_with_prefix("i", "a/", None, 10).await.unwrap();
+        assert_eq!(a.ids, ["a/1", "a/2", "a/3"]);
+        let a2 = ix
+            .docs_with_prefix("i", "a/", Some("a/1"), 1)
+            .await
+            .unwrap();
+        assert_eq!(
+            (a2.ids.as_slice(), a2.next.as_deref()),
+            (&["a/2".to_string()][..], Some("a/2"))
+        );
+        assert_eq!(
+            ix.docs_with_prefix("i", "", None, 10)
+                .await
+                .unwrap()
+                .ids
+                .len(),
+            4
+        );
+        assert!(ix.docs_with_prefix("i", "a\u{1f}", None, 10).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn search_ranks_by_summed_frequency_then_document_id() {
+        let kv = MemoryKv::new();
+        corpus(&kv).await;
+        let ix = TextIndex::new(&kv);
+        let hit = |d: &str, s: u64| Hit {
+            doc_id: d.to_string(),
+            score: s,
+        };
+        // any of cat, dog: d1 = 2+1, d2 = 1, d3 = 4.
+        let any = ix
+            .search("i", &words(&["cat", "dog"]), Match::Any, 10)
+            .await
+            .unwrap();
+        assert_eq!(any, [hit("d3", 4), hit("d1", 3), hit("d2", 1)]);
+        let all = ix
+            .search("i", &words(&["cat", "dog"]), Match::All, 10)
+            .await
+            .unwrap();
+        assert_eq!(all, [hit("d1", 3)]);
+        // A repeated query term counts once.
+        let dup = ix
+            .search("i", &words(&["dog", "dog"]), Match::Any, 10)
+            .await
+            .unwrap();
+        assert_eq!(dup, [hit("d3", 4), hit("d1", 1)]);
+        // Ties break by document id.
+        let tie = ix
+            .search("i", &words(&["catalog", "dog"]), Match::Any, 10)
+            .await
+            .unwrap();
+        assert_eq!(tie[0], hit("d3", 4));
+        assert_eq!(
+            ix.search("i", &words(&["cat", "dog"]), Match::Any, 1)
+                .await
+                .unwrap(),
+            [hit("d3", 4)]
+        );
+        assert!(
+            ix.search("i", &words(&["cat"]), Match::Any, 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(ix.search("i", &[], Match::Any, 5).await.unwrap().is_empty());
+        assert!(ix.search("i", &words(&[""]), Match::Any, 5).await.is_err());
+        assert!(
+            ix.search("i", &words(&["nothing"]), Match::All, 5)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn pattern_search_matches_terms_and_prefixes() {
+        let kv = MemoryKv::new();
+        corpus(&kv).await;
+        let ix = TextIndex::new(&kv);
+        let hit = |d: &str, s: u64| Hit {
+            doc_id: d.to_string(),
+            score: s,
+        };
+        // Prefix `cat` matches cat and catalog: d1 = 2, d2 = 1 + 3.
+        let any = ix
+            .search_patterns("i", &[Pattern::Prefix("cat".into())], Match::Any, 10)
+            .await
+            .unwrap();
+        assert_eq!(any, [hit("d2", 4), hit("d1", 2)]);
+        let both = ix
+            .search_patterns(
+                "i",
+                &[Pattern::Prefix("cat".into()), Pattern::Term("dog".into())],
+                Match::All,
+                10,
+            )
+            .await
+            .unwrap();
+        assert_eq!(both, [hit("d1", 3)]);
+        let either = ix
+            .search_patterns(
+                "i",
+                &[Pattern::Prefix("cat".into()), Pattern::Term("dog".into())],
+                Match::Any,
+                2,
+            )
+            .await
+            .unwrap();
+        assert_eq!(either, [hit("d2", 4), hit("d3", 4)]);
+        assert!(
+            ix.search_patterns("i", &[], Match::Any, 5)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            ix.search_patterns("i", &[Pattern::Term("cat".into())], Match::Any, 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            ix.search_patterns("i", &[Pattern::Prefix(String::new())], Match::Any, 5)
+                .await
+                .is_err()
+        );
+    }
+}
