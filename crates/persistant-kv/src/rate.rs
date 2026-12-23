@@ -344,3 +344,17 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+
+    /// The wall clock reads after 2020-09-13 and moves forward: neither `0` nor `1`.
+    #[test]
+    fn now_ms_reads_the_wall_clock() {
+        let a = now_ms();
+        assert!(a > 1_600_000_000_000, "{a}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert!(now_ms() > a);
+    }
+}

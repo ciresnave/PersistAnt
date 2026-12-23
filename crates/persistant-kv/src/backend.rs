@@ -399,3 +399,15 @@ mod tests {
         assert_eq!(count_prefix_paged(&kv, "none/").await.unwrap(), 0);
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+
+    /// A backend that does not say otherwise has no per-call bound (`kv.bounded_call` is declared only for `Some`).
+    #[test]
+    fn a_backend_with_no_configured_timeout_has_no_call_bound() {
+        let kv = crate::KvOnBlob::new(persistant_blob::MemoryBlob::new());
+        assert_eq!(kv.call_bound(), None);
+    }
+}

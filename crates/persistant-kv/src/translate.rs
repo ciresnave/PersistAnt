@@ -608,3 +608,15 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+
+    #[test]
+    fn postgres_gets_its_own_table_and_not_the_nothing_of_an_unknown_dialect() {
+        let sql = ddl(&Dialect::Postgres).unwrap().expect("a table");
+        assert!(sql.contains("k BYTEA PRIMARY KEY"), "{sql}");
+        assert!(sql.contains("expires_ms BIGINT"), "{sql}");
+    }
+}

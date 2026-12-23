@@ -282,3 +282,22 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+
+    /// `need_sized` ranks by the workload at the asked size, not the default-size id.
+    #[test]
+    fn need_sized_ranks_by_the_id_at_the_asked_size() {
+        let n = need_sized(
+            &[Leaf::BatchRollback],
+            Durability::Process,
+            Workload::Put,
+            12_345,
+            "test",
+        );
+        assert_eq!(n.rank_by, Workload::Put.id_at(12_345));
+        assert_ne!(n.rank_by, Workload::Put.id());
+    }
+}

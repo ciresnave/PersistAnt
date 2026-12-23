@@ -459,3 +459,104 @@ impl KvBackend for MemoryKv {
         Ok(ValuePage::new(entries, next))
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+
+    async fn three() -> MemoryKv {
+        let kv = MemoryKv::new();
+        for k in ["a", "b", "c"] {
+            kv.put(k, k.as_bytes().to_vec(), None).await.unwrap();
+        }
+        kv
+    }
+
+    #[test]
+    fn the_version_is_the_crates_version() {
+        assert_eq!(MemoryKv::new().version(), env!("CARGO_PKG_VERSION"));
+        assert!(!MemoryKv::new().version().is_empty());
+    }
+
+    /// With the inclusive-cursor defect the key named by the cursor is listed again, and only that key.
+    #[tokio::test]
+    async fn the_inclusive_cursor_defect_lists_the_cursor_key_and_the_ones_after() {
+        let kv = MemoryKv::with_defect(Defect::ListCursorIsInclusive);
+        for k in ["a", "b", "c"] {
+            kv.put(k, b"v".to_vec(), None).await.unwrap();
+        }
+        assert_eq!(
+            kv.prefix_list("", Some("b"), 10).await.unwrap().keys,
+            ["b", "c"]
+        );
+    }
+
+    /// A page that holds exactly `limit` keys and leaves none behind has no continuation.
+    #[tokio::test]
+    async fn a_listing_that_fits_the_limit_exactly_is_complete() {
+        let kv = three().await;
+        let page = kv.prefix_list("", None, 3).await.unwrap();
+        assert_eq!(page.keys, ["a", "b", "c"]);
+        assert_eq!(page.next, None);
+        let page = kv.prefix_list("", None, 2).await.unwrap();
+        assert_eq!(page.next.as_deref(), Some("b"));
+        let page = kv.ordered_scan_values("", None, 3).await.unwrap();
+        assert_eq!(page.entries.len(), 3);
+        assert_eq!(page.next, None);
+        let page = kv.ordered_scan_values("", None, 2).await.unwrap();
+        assert_eq!(page.next.as_deref(), Some("b"));
+    }
+
+    /// A blocked call that ignores its bound runs far past it.
+    #[tokio::test]
+    async fn the_ignored_bound_defect_runs_well_past_the_bound() {
+        let kv = MemoryKv::with_defect(Defect::BoundIgnored);
+        let p = kv.bounded_call_probe().await.unwrap();
+        assert!(p.elapsed > p.bound * 10, "{:?} vs {:?}", p.elapsed, p.bound);
+        assert!(!p.finished);
+    }
+
+    /// `purge_expired` reports how many entries it removed, not a sum.
+    #[tokio::test]
+    async fn purge_counts_the_removed_entries() {
+        let kv = MemoryKv::new();
+        kv.put("live", b"v".to_vec(), None).await.unwrap();
+        kv.put("gone", b"v".to_vec(), Some(Duration::from_millis(1)))
+            .await
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(kv.purge_expired().await.unwrap(), 1);
+        assert_eq!(kv.get("live").await.unwrap(), Some(b"v".to_vec()));
+    }
+
+    fn ops(expected: Option<Vec<u8>>) -> Vec<BatchOp> {
+        vec![
+            BatchOp::Require {
+                key: "k".to_string(),
+                expected,
+            },
+            BatchOp::Put {
+                key: "k".to_string(),
+                value: b"new".to_vec(),
+                ttl: Some(Duration::from_secs(60)),
+            },
+        ]
+    }
+
+    /// Both the atomic and the one-at-a-time batch honour `Require`, and a stored time to live is in the future.
+    #[tokio::test]
+    async fn a_batch_checks_its_requirement_and_stores_a_future_expiry() {
+        for kv in [
+            MemoryKv::new(),
+            MemoryKv::with_defect(Defect::BatchNotAtomic),
+        ] {
+            assert!(!kv.batch(&ops(Some(b"x".to_vec()))).await.unwrap());
+            assert_eq!(kv.get("k").await.unwrap(), None);
+            assert!(kv.batch(&ops(None)).await.unwrap());
+            assert_eq!(kv.get("k").await.unwrap(), Some(b"new".to_vec()));
+            let left = kv.ttl_remaining("k").await.unwrap().expect("has a ttl");
+            assert!(left > Duration::from_secs(30), "{left:?}");
+            assert!(kv.batch(&ops(Some(b"new".to_vec()))).await.unwrap());
+        }
+    }
+}

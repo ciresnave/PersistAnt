@@ -424,3 +424,26 @@ mod slow_acquire_tests {
         assert!(Lease::acquire(&kv, "j", "B", long).await.unwrap().is_none());
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use crate::MemoryKv;
+
+    #[test]
+    fn the_counter_key_is_the_lease_key_and_the_fence_suffix() {
+        assert_eq!(counter_key("job"), "job#fence");
+        assert_ne!(counter_key("job"), counter_key("other"));
+    }
+
+    #[tokio::test]
+    async fn a_granted_lease_reports_its_key_and_owner() {
+        let kv = MemoryKv::new();
+        let lease = Lease::acquire(&kv, "res/1", "worker-9", Duration::from_secs(30))
+            .await
+            .unwrap()
+            .expect("free key");
+        assert_eq!(lease.key(), "res/1");
+        assert_eq!(lease.owner(), "worker-9");
+    }
+}
