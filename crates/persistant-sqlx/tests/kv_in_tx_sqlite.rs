@@ -124,7 +124,6 @@ async fn a_bound_transaction_names_its_backend_and_prints_without_its_contents()
     assert!(!name.is_empty());
     assert_eq!(name, KvBackend::backend(&kv));
     assert_eq!(format!("{bound:?}"), "KvTx { .. }");
-    drop(bound);
     tx.rollback().await.expect("rollback");
     drop(kv);
     let _ = std::fs::remove_dir_all(dir);
