@@ -477,3 +477,156 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use crate::{Defect, Faulty, MemoryKv};
+    use std::time::Duration;
+
+    fn pages_of(n: usize) -> CopyOptions {
+        CopyOptions {
+            page_size: n,
+            ..CopyOptions::default()
+        }
+    }
+
+    #[test]
+    fn every_error_says_what_failed() {
+        assert_eq!(
+            CopyError::TargetNotEmpty.to_string(),
+            "the target already holds keys"
+        );
+        let kv = |side| CopyError::Kv {
+            side,
+            op: "get",
+            error: KvError::Backend("boom".to_string()),
+        };
+        assert_eq!(
+            kv(Side::Source).to_string(),
+            format!("source get: {}", KvError::Backend("boom".into()))
+        );
+        assert!(kv(Side::Target).to_string().starts_with("target get: "));
+        assert_eq!(
+            CopyError::Mismatch {
+                missing: 1,
+                differing: 2,
+                extra: 3,
+                sample: vec![]
+            }
+            .to_string(),
+            "the target differs from the source: 1 missing, 2 differing, 3 extra"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_target_without_a_key_scan_is_checked_for_keys_by_listing() {
+        let unsupported = || KvError::Unsupported("ordered_scan".to_string());
+        let s = MemoryKv::new();
+        s.put("a", b"1".to_vec(), None).await.unwrap();
+        // The target's first `ordered_scan` is refused, so emptiness is read from `prefix_list`.
+        let full = Faulty::new(MemoryKv::new()).fail_nth(Some("ordered_scan"), 1, unsupported());
+        full.put("x", b"1".to_vec(), None).await.unwrap();
+        assert_eq!(
+            copy_all(&s, &full, &CopyOptions::default()).await,
+            Err(CopyError::TargetNotEmpty)
+        );
+        let empty = Faulty::new(MemoryKv::new()).fail_nth(Some("ordered_scan"), 1, unsupported());
+        let r = copy_all(&s, &empty, &CopyOptions::default()).await.unwrap();
+        assert_eq!(r.copied, 1);
+    }
+
+    #[tokio::test]
+    async fn pairs_kept_by_allow_existing_count_in_the_copy_phase_and_ttls_are_counted() {
+        let s = MemoryKv::new();
+        for k in ["a", "b", "c"] {
+            s.put(k, k.as_bytes().to_vec(), Some(Duration::from_secs(3600)))
+                .await
+                .unwrap();
+        }
+        let t = MemoryKv::new();
+        t.put("b", b"mine".to_vec(), None).await.unwrap();
+        let mut copy_done = Vec::new();
+        let r = copy_all_with_progress(
+            &s,
+            &t,
+            &CopyOptions {
+                allow_existing: true,
+                ..pages_of(2)
+            },
+            &mut |p| {
+                if p.phase == Phase::Copy {
+                    copy_done.push(p.done)
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((r.copied, r.skipped, r.with_ttl, r.verified), (2, 1, 2, 2));
+        assert_eq!(copy_done, [0, 1, 2, 3]);
+    }
+
+    /// `KeysFoldCase` stores `A0` and `a0` under one key: the second write wins, so the first key
+    /// reads back with another value (a known-bad target for the read-back).
+    async fn fold_case_mismatch(pairs: usize) -> CopyError {
+        let s = MemoryKv::new();
+        for i in 0..pairs {
+            s.put(&format!("A{i:02}"), b"upper".to_vec(), None)
+                .await
+                .unwrap();
+            s.put(&format!("a{i:02}"), b"lower".to_vec(), None)
+                .await
+                .unwrap();
+        }
+        let t = MemoryKv::with_defect(Defect::KeysFoldCase);
+        copy_all(&s, &t, &pages_of(5)).await.unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn a_target_that_stores_another_value_is_counted_as_differing_with_a_bounded_sample() {
+        match fold_case_mismatch(3).await {
+            CopyError::Mismatch {
+                missing,
+                differing,
+                extra,
+                sample,
+            } => {
+                assert_eq!((missing, differing, extra), (0, 3, 0));
+                assert_eq!(sample.len(), 3);
+            }
+            other => panic!("{other:?}"),
+        }
+        // Eleven differing keys: the sample stops at ten.
+        match fold_case_mismatch(11).await {
+            CopyError::Mismatch {
+                differing, sample, ..
+            } => {
+                assert_eq!(differing, 11);
+                assert_eq!(sample.len(), 10);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn keys_the_target_holds_beyond_the_source_are_reported_as_extra() {
+        // `ListCursorIsInclusive` makes the target's key count repeat the key at each page edge.
+        let s = MemoryKv::new();
+        for i in 0..6 {
+            s.put(&format!("k{i}"), b"v".to_vec(), None).await.unwrap();
+        }
+        let t = MemoryKv::with_defect(Defect::ListCursorIsInclusive);
+        match copy_all(&s, &t, &pages_of(2)).await {
+            Err(CopyError::Mismatch {
+                missing,
+                differing,
+                extra,
+                ..
+            }) => {
+                assert_eq!((missing, differing), (0, 0));
+                assert!(extra > 0, "extra keys must be reported");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
