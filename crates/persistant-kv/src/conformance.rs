@@ -2357,16 +2357,17 @@ mod mutation_survivor_tests {
     enum Lie {
         /// A write over an existing key is acknowledged and ignored.
         KeepsFirstPut,
-        /// `get` returns the stored value with a byte added.
+        /// `get` of the key the first check reads returns the stored value with a byte added.
         GetAddsAByte,
         /// `take` removes the key and returns something other than what was stored (on keys of the
         /// contended rounds only: the single-caller checks see a correct `take`).
         ContendedTakeReturnsOther,
-        /// `take` removes the key and returns something other than what was stored.
+        /// `take` of the single-caller key removes it and returns something other than what was stored.
         TakeReturnsOther,
         /// The first `ttl_remaining` is longer than the entry was written for.
         FirstTtlRemainingTooLong,
-        /// `ttl_remaining` is a fixed five seconds.
+        /// `ttl_remaining` is a fixed five seconds for an entry that is live and has a time to live
+        /// (and is `None` for the rest, as it should be).
         TtlRemainingFixed,
     }
 
@@ -2395,7 +2396,8 @@ mod mutation_survivor_tests {
         }
         async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
             let mut v = self.inner.get(key).await?;
-            if let (Lie::GetAddsAByte, Some(v)) = (self.lie, v.as_mut()) {
+            if let (Lie::GetAddsAByte, true, Some(v)) = (self.lie, key.ends_with("/k"), v.as_mut())
+            {
                 v.push(b'!');
             }
             Ok(v)
@@ -2428,7 +2430,7 @@ mod mutation_survivor_tests {
         async fn take(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
             let taken = self.inner.take(key).await?;
             let lies = match self.lie {
-                Lie::TakeReturnsOther => true,
+                Lie::TakeReturnsOther => key.ends_with("/seq"),
                 Lie::ContendedTakeReturnsOther => key.contains("/r"),
                 _ => false,
             };
@@ -2441,7 +2443,11 @@ mod mutation_survivor_tests {
                 {
                     Ok(Some(Duration::from_secs(20)))
                 }
-                Lie::TtlRemainingFixed => Ok(Some(Duration::from_secs(5))),
+                Lie::TtlRemainingFixed => Ok(self
+                    .inner
+                    .ttl_remaining(key)
+                    .await?
+                    .map(|_| Duration::from_secs(5))),
                 _ => self.inner.ttl_remaining(key).await,
             }
         }
