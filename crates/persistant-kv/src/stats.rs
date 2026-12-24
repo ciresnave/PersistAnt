@@ -350,6 +350,77 @@ mod tests {
     }
 }
 
+/// Test support for the wrapper backends (`Instrumented`, `Faulty`, `Traced`): every operation, with
+/// answers that a constant could not give, run on an empty wrapper around an empty `MemoryKv`.
+#[cfg(test)]
+pub(crate) mod passthrough {
+    use crate::{BatchOp, KvBackend, KvError};
+    use std::time::Duration;
+
+    pub(crate) async fn check<K: KvBackend>(kv: &K, name: &str, version: &str) {
+        assert_eq!(kv.backend(), name);
+        assert!(!kv.backend().is_empty());
+        assert_eq!(kv.version(), version);
+        kv.put("a", b"1".to_vec(), None).await.unwrap();
+        kv.put("b", b"2".to_vec(), Some(Duration::from_secs(60)))
+            .await
+            .unwrap();
+        assert!(!kv.put_if_absent("a", b"x".to_vec(), None).await.unwrap());
+        assert!(kv.put_if_absent("p", b"y".to_vec(), None).await.unwrap());
+        assert!(
+            kv.compare_and_swap("a", b"1", b"9".to_vec(), None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !kv.compare_and_swap("a", b"1", b"8".to_vec(), None)
+                .await
+                .unwrap()
+        );
+        assert!(!kv.compare_and_delete("a", b"1").await.unwrap());
+        assert!(kv.compare_and_delete("a", b"9").await.unwrap());
+        assert_eq!(kv.get("a").await.unwrap(), None);
+        assert_eq!(kv.count("").await.unwrap(), 2);
+        kv.put("c", b"3".to_vec(), None).await.unwrap();
+        assert_eq!(kv.count("").await.unwrap(), 3);
+        assert_eq!(kv.take("c").await.unwrap(), Some(b"3".to_vec()));
+        assert_eq!(kv.take("c").await.unwrap(), None);
+        kv.delete("p").await.unwrap();
+        assert_eq!(kv.get("p").await.unwrap(), None);
+        assert_eq!(kv.ttl_remaining("c").await.unwrap(), None);
+        let left = kv.ttl_remaining("b").await.unwrap().expect("has a ttl");
+        assert!(left > Duration::from_secs(30) && left <= Duration::from_secs(60));
+        assert_eq!(kv.purge_expired().await.unwrap(), 0);
+        kv.put("e", b"5".to_vec(), Some(Duration::from_millis(20)))
+            .await
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(120));
+        assert_eq!(kv.purge_expired().await.unwrap(), 1);
+        assert!(
+            kv.batch(&[
+                BatchOp::require("n", None),
+                BatchOp::put("n", b"6".to_vec())
+            ])
+            .await
+            .unwrap()
+        );
+        assert!(
+            !kv.batch(&[
+                BatchOp::require("n", None),
+                BatchOp::put("n", b"7".to_vec())
+            ])
+            .await
+            .unwrap()
+        );
+        assert_eq!(kv.get("n").await.unwrap(), Some(b"6".to_vec()));
+        assert!(matches!(
+            kv.delete_erased("b").await,
+            Err(KvError::Unsupported(_))
+        ));
+        assert_eq!(kv.get("b").await.unwrap(), Some(b"2".to_vec()));
+    }
+}
+
 #[cfg(test)]
 mod mutation_survivor_tests {
     use super::*;

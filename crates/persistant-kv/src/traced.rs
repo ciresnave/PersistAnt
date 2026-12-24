@@ -436,3 +436,26 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use crate::MemoryKv;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn every_operation_passes_through_with_the_wrapped_backends_answers() {
+        let inner = MemoryKv::new();
+        let (name, version) = (inner.backend().to_string(), inner.version().to_string());
+        crate::stats::passthrough::check(&Traced::new(inner), &name, &version).await;
+    }
+
+    #[tokio::test]
+    async fn the_call_bound_is_the_wrapped_backends() {
+        assert_eq!(Traced::new(MemoryKv::new()).call_bound(), None);
+        assert_eq!(
+            Traced::new(MemoryKv::bounded()).call_bound(),
+            Some(Duration::from_millis(50))
+        );
+    }
+}
