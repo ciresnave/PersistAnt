@@ -717,3 +717,83 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+
+    #[test]
+    fn a_future_expiry_is_live_and_a_past_one_is_not() {
+        let now = Instant::now();
+        let hour = Duration::from_secs(3600);
+        let live_entry: Entry = (b"v".to_vec(), Some(now + hour));
+        assert_eq!(live(Some(&live_entry)), Some(b"v".to_vec()));
+        let forever: Entry = (b"v".to_vec(), None);
+        assert_eq!(live(Some(&forever)), Some(b"v".to_vec()));
+        let gone: Entry = (b"v".to_vec(), Some(now - Duration::from_millis(1)));
+        assert_eq!(live(Some(&gone)), None);
+        assert_eq!(live(None), None);
+    }
+
+    #[tokio::test]
+    async fn the_reference_keeps_a_time_to_live_in_the_future_and_deletes_from_outside() {
+        let r = Reference::default();
+        let hour = Duration::from_secs(3600);
+        let mut tx = r.begin().await.unwrap();
+        r.put_in(&mut tx, "a", b"1", Some(hour)).await.unwrap();
+        assert_eq!(r.get_in(&mut tx, "a").await.unwrap(), Some(b"1".to_vec()));
+        assert!(
+            r.batch_in(
+                &mut tx,
+                &[
+                    BatchOp::put("b", b"2".to_vec()),
+                    BatchOp::Put {
+                        key: "c".to_string(),
+                        value: b"3".to_vec(),
+                        ttl: Some(hour),
+                    }
+                ],
+            )
+            .await
+            .unwrap()
+        );
+        assert_eq!(r.get_in(&mut tx, "c").await.unwrap(), Some(b"3".to_vec()));
+        r.commit(tx).await.unwrap();
+        assert_eq!(r.outside_get("a").await.unwrap(), Some(b"1".to_vec()));
+        assert_eq!(r.outside_get("c").await.unwrap(), Some(b"3".to_vec()));
+        r.outside_delete("a").await.unwrap();
+        assert_eq!(r.outside_get("a").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn the_outside_check_notices_a_changed_seed_and_a_created_key() {
+        let r = Reference::default();
+        reset(&r).await.unwrap();
+        assert_eq!(outside_is_untouched(&r, "start").await, Ok(()));
+        r.outside_put(&key(SEEDED[0]), b"changed").await.unwrap();
+        assert!(matches!(
+            outside_is_untouched(&r, "seed changed").await,
+            Err(Failure::Wrong(_))
+        ));
+        reset(&r).await.unwrap();
+        r.outside_put(&key(CREATED[0]), b"early").await.unwrap();
+        assert!(matches!(
+            outside_is_untouched(&r, "created early").await,
+            Err(Failure::Wrong(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn cleanup_removes_what_a_run_leaves() {
+        let r = Reference::default();
+        reset(&r).await.unwrap();
+        r.outside_put(&key(CREATED[0]), b"x").await.unwrap();
+        r.outside_put(&key(SCAN_KEYS[0]), b"x").await.unwrap();
+        r.outside_put(&key("scan-3"), b"x").await.unwrap();
+        cleanup(&r).await;
+        for name in SEEDED.iter().chain(CREATED.iter()).chain(SCAN_KEYS.iter()) {
+            assert_eq!(r.outside_get(&key(name)).await.unwrap(), None, "{name}");
+        }
+        assert_eq!(r.outside_get(&key("scan-3")).await.unwrap(), None);
+    }
+}
