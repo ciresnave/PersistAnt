@@ -2291,3 +2291,207 @@ mod tests {
         assert_eq!(rows[0].row.config.get("put_mode"), Some("atomic"));
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// The numbers a row carries for each leaf, and which leaves wait on the clock, are data the
+    /// reader of a certificate relies on; nothing else exercises them directly.
+    #[test]
+    fn each_leaf_names_its_trials_its_clock_and_its_known_bad_controls() {
+        let want: &[(Leaf, &str, bool)] = &[
+            (
+                Leaf::PutIfAbsent,
+                "contenders=16;rounds=20;value_bytes=1024",
+                false,
+            ),
+            (Leaf::Ttl, "ttl_ms=1000;sleep_ms=1200", true),
+            (Leaf::CompareAndSwap, "contenders=16;rounds=20", false),
+            (Leaf::CompareAndDelete, "contenders=16;rounds=20", false),
+            (Leaf::Take, "contenders=16;rounds=20", false),
+            (
+                Leaf::Lease,
+                "contenders=16;rounds=5;ttl_ms=200;sleep_ms=300",
+                true,
+            ),
+            (
+                Leaf::LockFencing,
+                "contenders=16;rounds=5;ttl_ms=200;sleep_ms=300",
+                true,
+            ),
+            (Leaf::TtlRemaining, "ttl_ms=10000;sleep_ms=150", true),
+            (Leaf::Count, "ttl_ms=100;sleep_ms=250", true),
+            (Leaf::Index, "contenders=8;rounds=10", false),
+            (Leaf::RateWindow, "contenders=16;rounds=10", false),
+            (Leaf::CasRecord, "contenders=16;rounds=10", false),
+            (Leaf::PurgeExpired, "ttl_ms=100;sleep_ms=250", true),
+            (Leaf::BatchRollback, "contenders=16;rounds=20", false),
+            (Leaf::BatchConcurrentRead, "readers=4;batches=60", false),
+            (Leaf::OptimisticSequence, "contenders=8;rounds=10", false),
+            (Leaf::AbsentRace, "contenders=8;commits=3;rounds=10", false),
+            (Leaf::Get, "", false),
+            (Leaf::Put, "", false),
+            (Leaf::Delete, "", false),
+            (Leaf::PrefixList, "", true),
+            (Leaf::PrefixListExactlyOnce, "", true),
+            (Leaf::OrderedScan, "", false),
+            (Leaf::ScanValues, "", true),
+            (Leaf::BoundedCall, "", false),
+        ];
+        assert_eq!(want.len(), Leaf::ALL.len(), "every leaf is listed once");
+        for (leaf, trials, clock) in want {
+            assert_eq!(leaf.trials(), *trials, "{}", leaf.id());
+            assert_eq!(leaf.wall_clock(), *clock, "{}", leaf.id());
+            assert!(
+                !leaf.defects().is_empty(),
+                "{} has no known-bad control, so `certify` could never turn it on",
+                leaf.id()
+            );
+        }
+    }
+
+    /// A correct `MemoryKv` that lies in one chosen way.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Lie {
+        /// A write over an existing key is acknowledged and ignored.
+        KeepsFirstPut,
+        /// `get` returns the stored value with a byte added.
+        GetAddsAByte,
+        /// `take` removes the key and returns something other than what was stored (on keys of the
+        /// contended rounds only: the single-caller checks see a correct `take`).
+        ContendedTakeReturnsOther,
+        /// `take` removes the key and returns something other than what was stored.
+        TakeReturnsOther,
+        /// The first `ttl_remaining` is longer than the entry was written for.
+        FirstTtlRemainingTooLong,
+        /// `ttl_remaining` is a fixed five seconds.
+        TtlRemainingFixed,
+    }
+
+    struct Lies {
+        inner: MemoryKv,
+        lie: Lie,
+        remaining_calls: AtomicU32,
+    }
+
+    impl Lies {
+        fn new(lie: Lie) -> Self {
+            Self {
+                inner: MemoryKv::new(),
+                lie,
+                remaining_calls: AtomicU32::new(0),
+            }
+        }
+    }
+
+    impl KvBackend for Lies {
+        fn backend(&self) -> &str {
+            self.inner.backend()
+        }
+        fn version(&self) -> &str {
+            self.inner.version()
+        }
+        async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
+            let mut v = self.inner.get(key).await?;
+            if self.lie == Lie::GetAddsAByte {
+                if let Some(v) = v.as_mut() {
+                    v.push(b'!');
+                }
+            }
+            Ok(v)
+        }
+        async fn put(
+            &self,
+            key: &str,
+            value: Vec<u8>,
+            ttl: Option<Duration>,
+        ) -> Result<(), KvError> {
+            if self.lie == Lie::KeepsFirstPut && self.inner.get(key).await?.is_some() {
+                return Ok(());
+            }
+            self.inner.put(key, value, ttl).await
+        }
+        async fn delete(&self, key: &str) -> Result<(), KvError> {
+            self.inner.delete(key).await
+        }
+        async fn prefix_list(
+            &self,
+            prefix: &str,
+            after: Option<&str>,
+            limit: usize,
+        ) -> Result<crate::KeyPage, KvError> {
+            self.inner.prefix_list(prefix, after, limit).await
+        }
+        async fn compare_and_delete(&self, key: &str, expected: &[u8]) -> Result<bool, KvError> {
+            self.inner.compare_and_delete(key, expected).await
+        }
+        async fn take(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
+            let taken = self.inner.take(key).await?;
+            let lies = match self.lie {
+                Lie::TakeReturnsOther => true,
+                Lie::ContendedTakeReturnsOther => key.contains("/r"),
+                _ => false,
+            };
+            Ok(taken.map(|v| if lies { b"other".to_vec() } else { v }))
+        }
+        async fn ttl_remaining(&self, key: &str) -> Result<Option<Duration>, KvError> {
+            match self.lie {
+                Lie::FirstTtlRemainingTooLong
+                    if self.remaining_calls.fetch_add(1, Ordering::SeqCst) == 0 =>
+                {
+                    Ok(Some(Duration::from_secs(20)))
+                }
+                Lie::TtlRemainingFixed => Ok(Some(Duration::from_secs(5))),
+                _ => self.inner.ttl_remaining(key).await,
+            }
+        }
+    }
+
+    async fn is_wrong(leaf: Leaf, lie: Lie) -> bool {
+        matches!(
+            run_leaf_once(leaf, &Lies::new(lie)).await,
+            Err(Failure::Wrong(_))
+        )
+    }
+
+    #[tokio::test]
+    async fn the_wrapper_is_correct_until_it_lies() {
+        // Positive control: with the lie in a leaf it does not touch, the wrapper passes.
+        for (leaf, lie) in [
+            (Leaf::Delete, Lie::KeepsFirstPut),
+            (Leaf::Delete, Lie::TtlRemainingFixed),
+            (Leaf::Take, Lie::KeepsFirstPut),
+        ] {
+            assert_eq!(
+                run_leaf_once(leaf, &Lies::new(lie)).await,
+                Ok(()),
+                "{}",
+                leaf.id()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_that_returns_other_bytes_than_were_written_is_wrong() {
+        assert!(is_wrong(Leaf::Get, Lie::GetAddsAByte).await);
+    }
+
+    #[tokio::test]
+    async fn a_put_over_an_existing_key_that_is_ignored_is_wrong() {
+        assert!(is_wrong(Leaf::Put, Lie::KeepsFirstPut).await);
+    }
+
+    #[tokio::test]
+    async fn a_take_that_returns_other_bytes_is_wrong_alone_and_in_a_race() {
+        assert!(is_wrong(Leaf::Take, Lie::TakeReturnsOther).await);
+        assert!(is_wrong(Leaf::Take, Lie::ContendedTakeReturnsOther).await);
+    }
+
+    #[tokio::test]
+    async fn a_time_remaining_that_is_too_long_or_does_not_fall_is_wrong() {
+        assert!(is_wrong(Leaf::TtlRemaining, Lie::FirstTtlRemainingTooLong).await);
+        assert!(is_wrong(Leaf::TtlRemaining, Lie::TtlRemainingFixed).await);
+    }
+}
