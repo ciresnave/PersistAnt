@@ -1122,4 +1122,32 @@ mod behaviour_tests {
                 .is_err()
         );
     }
+
+    #[tokio::test]
+    async fn totals_below_a_documents_length_are_reported_corrupt_at_once() {
+        let kv = MemoryKv::new();
+        let ix = TextIndex::new(&kv);
+        ix.put("i", "d", &t(&[("a", 5)])).await.unwrap();
+        // Damage the totals so that they are smaller than the document they count.
+        kv.put(
+            &totals_key("i"),
+            encode_totals(Stats {
+                docs: 1,
+                total_len: 1,
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+        // Unchanged on a re-read means corrupt, not a lost race: an error naming the corruption,
+        // not a retry loop that ends in a backend error.
+        assert!(matches!(
+            ix.put("i", "d", &t(&[("a", 1)])).await,
+            Err(KvError::Corrupt(_))
+        ));
+        assert!(matches!(
+            ix.remove_many("i", &["d"]).await,
+            Err(KvError::Corrupt(_))
+        ));
+    }
 }
