@@ -112,3 +112,20 @@ fn only_a_deadlock_or_serialisation_victim_is_retryable() {
     assert!(!KvTxError::Rel(RelError::Unsupported("x".to_string())).is_retryable());
     assert!(!KvTxError::Kv(KvError::Backend("x".to_string())).is_retryable());
 }
+
+#[tokio::test]
+async fn a_bound_transaction_names_its_backend_and_prints_without_its_contents() {
+    let (kv, dir) = open("tx-name").await;
+    let db = kv.backend_handle();
+    let mut tx = db.begin(Isolation::ReadCommitted).await.expect("begin");
+    let bound = kv.within(&mut tx);
+    // The name is the store's own (not empty, not a placeholder), and `Debug` shows the type only.
+    let name = KvTransaction::backend(&bound).to_string();
+    assert!(!name.is_empty());
+    assert_eq!(name, KvBackend::backend(&kv));
+    assert_eq!(format!("{bound:?}"), "KvTx { .. }");
+    drop(bound);
+    tx.rollback().await.expect("rollback");
+    drop(kv);
+    let _ = std::fs::remove_dir_all(dir);
+}
