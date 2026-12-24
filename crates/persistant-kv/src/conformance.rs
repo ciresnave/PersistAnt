@@ -2369,6 +2369,34 @@ mod mutation_survivor_tests {
         /// `ttl_remaining` is a fixed five seconds for an entry that is live and has a time to live
         /// (and is `None` for the rest, as it should be).
         TtlRemainingFixed,
+        /// A write with a time to live is acknowledged and not stored.
+        DropsTtlWrites,
+        /// A swap expecting an empty value on an absent key reports success and stores nothing.
+        SwapOnAbsentReportsSuccess,
+        /// A swap expecting an empty value on an absent key reports failure and stores it.
+        SwapOnAbsentCreates,
+        /// `purge_expired` reports at most one removal.
+        PurgeReportsOne,
+        /// `get` of the first expired entry still returns it.
+        FirstExpiredStillRead,
+        /// `get` of the second expired entry still returns it.
+        SecondExpiredStillRead,
+        /// A batch whose precondition held reports `false`, after applying it.
+        BatchAppliedReportsFalse,
+        /// A batch whose precondition held leaves its first put out.
+        BatchSkipsFirstPut,
+        /// A batch whose precondition held leaves its second put out.
+        BatchSkipsSecondPut,
+        /// A batch whose precondition held leaves its delete out.
+        BatchSkipsDelete,
+        /// A refused batch has already changed its first key.
+        RefusedBatchChangedFirst,
+        /// A refused batch has already deleted its second key.
+        RefusedBatchDeletedSecond,
+        /// A refused batch has already created its third key.
+        RefusedBatchCreatedThird,
+        /// A batch requiring a key to be absent reports success and does nothing.
+        RequireAbsentIgnored,
     }
 
     struct Lies {
@@ -2396,6 +2424,14 @@ mod mutation_survivor_tests {
         }
         async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
             let mut v = self.inner.get(key).await?;
+            let still = match self.lie {
+                Lie::FirstExpiredStillRead => key.ends_with("/e1"),
+                Lie::SecondExpiredStillRead => key.ends_with("/e2"),
+                _ => false,
+            };
+            if still {
+                return Ok(Some(b"x".to_vec()));
+            }
             if let (Lie::GetAddsAByte, true, Some(v)) = (self.lie, key.ends_with("/k"), v.as_mut())
             {
                 v.push(b'!');
@@ -2409,6 +2445,9 @@ mod mutation_survivor_tests {
             ttl: Option<Duration>,
         ) -> Result<(), KvError> {
             if self.lie == Lie::KeepsFirstPut && self.inner.get(key).await?.is_some() {
+                return Ok(());
+            }
+            if self.lie == Lie::DropsTtlWrites && ttl.is_some() {
                 return Ok(());
             }
             self.inner.put(key, value, ttl).await
@@ -2426,6 +2465,79 @@ mod mutation_survivor_tests {
         }
         async fn compare_and_delete(&self, key: &str, expected: &[u8]) -> Result<bool, KvError> {
             self.inner.compare_and_delete(key, expected).await
+        }
+        async fn compare_and_swap(
+            &self,
+            key: &str,
+            expected: &[u8],
+            new: Vec<u8>,
+            ttl: Option<Duration>,
+        ) -> Result<bool, KvError> {
+            if expected.is_empty() && self.inner.get(key).await?.is_none() {
+                match self.lie {
+                    Lie::SwapOnAbsentReportsSuccess => return Ok(true),
+                    Lie::SwapOnAbsentCreates => {
+                        self.inner.put(key, new, ttl).await?;
+                        return Ok(false);
+                    }
+                    _ => {}
+                }
+            }
+            self.inner.compare_and_swap(key, expected, new, ttl).await
+        }
+        async fn purge_expired(&self) -> Result<u64, KvError> {
+            let n = self.inner.purge_expired().await?;
+            Ok(if self.lie == Lie::PurgeReportsOne {
+                n.min(1)
+            } else {
+                n
+            })
+        }
+        async fn batch(&self, ops: &[BatchOp]) -> Result<bool, KvError> {
+            let applied = self.inner.batch(ops).await?;
+            let key = |i: usize| match ops.get(i) {
+                Some(BatchOp::Put { key, .. } | BatchOp::Delete { key }) => key.clone(),
+                _ => String::new(),
+            };
+            let is_met_precondition_batch = matches!(
+                ops.first(),
+                Some(BatchOp::Require { expected: Some(e), .. }) if e == b"x" && ops.len() == 4
+            );
+            let is_refused_batch = matches!(
+                ops.first(),
+                Some(BatchOp::Put { value, .. }) if value == b"CHANGED"
+            ) && ops.len() == 4;
+            match self.lie {
+                Lie::BatchAppliedReportsFalse if applied && is_met_precondition_batch => {
+                    return Ok(false);
+                }
+                Lie::BatchSkipsFirstPut if applied && is_met_precondition_batch => {
+                    self.inner.delete(&key(1)).await?;
+                }
+                Lie::BatchSkipsSecondPut if applied && is_met_precondition_batch => {
+                    self.inner.delete(&key(2)).await?;
+                }
+                Lie::BatchSkipsDelete if applied && is_met_precondition_batch => {
+                    self.inner.put(&key(3), b"x".to_vec(), None).await?;
+                }
+                Lie::RefusedBatchChangedFirst if !applied && is_refused_batch => {
+                    self.inner.put(&key(0), b"CHANGED".to_vec(), None).await?;
+                }
+                Lie::RefusedBatchDeletedSecond if !applied && is_refused_batch => {
+                    self.inner.delete(&key(1)).await?;
+                }
+                Lie::RefusedBatchCreatedThird if !applied && is_refused_batch => {
+                    self.inner.put(&key(2), b"n".to_vec(), None).await?;
+                }
+                Lie::RequireAbsentIgnored
+                    if matches!(ops.first(), Some(BatchOp::Require { expected: None, .. }))
+                        && ops.len() == 2 =>
+                {
+                    return Ok(true);
+                }
+                _ => {}
+            }
+            Ok(applied)
         }
         async fn take(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
             let taken = self.inner.take(key).await?;
@@ -2491,6 +2603,45 @@ mod mutation_survivor_tests {
     async fn a_take_that_returns_other_bytes_is_wrong_alone_and_in_a_race() {
         assert!(is_wrong(Leaf::Take, Lie::TakeReturnsOther).await);
         assert!(is_wrong(Leaf::Take, Lie::ContendedTakeReturnsOther).await);
+    }
+
+    #[tokio::test]
+    async fn a_swap_on_an_absent_key_that_lies_either_way_is_wrong() {
+        assert!(is_wrong(Leaf::CompareAndSwap, Lie::SwapOnAbsentReportsSuccess).await);
+        assert!(is_wrong(Leaf::CompareAndSwap, Lie::SwapOnAbsentCreates).await);
+    }
+
+    #[tokio::test]
+    async fn a_purge_that_undercounts_or_leaves_either_expired_entry_is_wrong() {
+        assert!(is_wrong(Leaf::PurgeExpired, Lie::PurgeReportsOne).await);
+        assert!(is_wrong(Leaf::PurgeExpired, Lie::FirstExpiredStillRead).await);
+        assert!(is_wrong(Leaf::PurgeExpired, Lie::SecondExpiredStillRead).await);
+    }
+
+    #[tokio::test]
+    async fn a_batch_that_fails_in_any_one_way_is_wrong() {
+        for lie in [
+            Lie::BatchAppliedReportsFalse,
+            Lie::BatchSkipsFirstPut,
+            Lie::BatchSkipsSecondPut,
+            Lie::BatchSkipsDelete,
+            Lie::RefusedBatchChangedFirst,
+            Lie::RefusedBatchDeletedSecond,
+            Lie::RefusedBatchCreatedThird,
+            Lie::RequireAbsentIgnored,
+        ] {
+            let r = run_leaf_once(Leaf::BatchRollback, &Lies::new(lie)).await;
+            assert!(matches!(r, Err(Failure::Wrong(_))), "{r:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_entry_that_is_never_readable_is_reported_as_unreadable_not_as_a_stall() {
+        let r = run_leaf_once(Leaf::Ttl, &Lies::new(Lie::DropsTtlWrites)).await;
+        match r {
+            Err(Failure::Wrong(m)) => assert!(m.contains("inside its window"), "{m}"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[tokio::test]
