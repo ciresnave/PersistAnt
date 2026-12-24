@@ -640,3 +640,93 @@ mod tests {
         assert!(matches!(rows[0].outcome, Outcome::Measured(_)));
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use crate::stats::Instrumented;
+    use crate::{Faulty, KvError, MemoryKv};
+
+    fn env() -> Environment {
+        Environment::detect("cargo test", None)
+    }
+
+    /// How many calls of `op` the leaf's own eligibility check makes (the part of the count that is
+    /// not the timed loop).
+    async fn contract_calls(w: Workload, op: &'static str) -> u64 {
+        let kv = MemoryKv::new();
+        let ix = Instrumented::new(&kv);
+        let _ = contract::check(&ix, &[w.required()]).await;
+        ix.counts().get(op).map_or(0, |c| c.calls)
+    }
+
+    #[tokio::test]
+    async fn each_workload_times_its_own_operation() {
+        for (w, op, other) in [
+            (Workload::PutIfAbsent, "put_if_absent", "batch"),
+            (Workload::OrderedScan, "ordered_scan", "ordered_scan_values"),
+            (Workload::ScanValues, "ordered_scan_values", "ordered_scan"),
+            (Workload::Batch, "batch", "put_if_absent"),
+        ] {
+            let before = contract_calls(w, op).await;
+            let before_other = contract_calls(w, other).await;
+            let kv = MemoryKv::new();
+            let ix = Instrumented::new(&kv);
+            let rows = run(&ix, &Config::new(), &env(), &[w], 7).await;
+            assert!(matches!(rows[0].outcome, Outcome::Measured(_)), "{w:?}");
+            let counts = ix.counts();
+            let calls = |o: &str| counts.get(o).map_or(0, |c| c.calls);
+            assert_eq!(
+                calls(op),
+                before + 7,
+                "{w:?} times `{op}` once per iteration"
+            );
+            assert_eq!(calls(other), before_other, "{w:?} must not time `{other}`");
+        }
+    }
+
+    #[test]
+    fn a_task_that_fails_in_setup_does_not_leave_the_others_waiting_at_the_gate() {
+        // Run on its own thread with a deadline: the broken behaviour is a deadlock, which must
+        // fail this test, not hang the suite.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("runtime");
+            let out = rt.block_on(async {
+                // The first `put` after the eligibility check fails: one task's setup breaks while
+                // the other two reach the gate.
+                let probe = Faulty::new(MemoryKv::new());
+                let _ = contract::check(&probe, &[Workload::Get.required()]).await;
+                let n = probe.calls("put");
+                let faulty = Faulty::new(MemoryKv::new()).fail_nth(
+                    Some("put"),
+                    n + 1,
+                    KvError::Backend("setup broke".to_string()),
+                );
+                let rows = run_concurrent(
+                    Arc::new(faulty),
+                    &Config::new(),
+                    &env(),
+                    &[Workload::Get],
+                    3,
+                    3,
+                    16,
+                    &|| String::new(),
+                )
+                .await;
+                rows.into_iter().next().map(|r| r.outcome)
+            });
+            let _ = tx.send(out);
+        });
+        let out = rx
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the concurrent run deadlocked at the gate")
+            .expect("one row");
+        match out {
+            Outcome::Excluded { note, .. } => assert!(note.contains("setup broke"), "{note}"),
+            other => panic!("a failed task must exclude the workload, got {other:?}"),
+        }
+    }
+}
