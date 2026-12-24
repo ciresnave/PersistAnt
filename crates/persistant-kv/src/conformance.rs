@@ -2395,10 +2395,8 @@ mod mutation_survivor_tests {
         }
         async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
             let mut v = self.inner.get(key).await?;
-            if self.lie == Lie::GetAddsAByte {
-                if let Some(v) = v.as_mut() {
-                    v.push(b'!');
-                }
+            if let (Lie::GetAddsAByte, Some(v)) = (self.lie, v.as_mut()) {
+                v.push(b'!');
             }
             Ok(v)
         }
