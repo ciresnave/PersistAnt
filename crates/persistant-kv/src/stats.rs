@@ -349,3 +349,167 @@ mod tests {
         assert_eq!(s[0].precision(), 0.0);
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use crate::{KvTxError, MemoryKv};
+
+    #[test]
+    fn errors_adds_all_four_kinds() {
+        let c = OpCount {
+            calls: 100,
+            ok: 50,
+            backend: 1,
+            unsupported: 2,
+            corrupt: 4,
+            timed_out: 8,
+        };
+        assert_eq!(c.errors(), 15);
+        assert_eq!(OpCount::default().errors(), 0);
+    }
+
+    #[test]
+    fn note_counts_each_kind_of_result_in_its_own_column() {
+        let kv = MemoryKv::new();
+        let ix = Instrumented::new(&kv);
+        let _ = ix.note("op", Ok::<u8, KvError>(1));
+        let _ = ix.note("op", Err::<u8, _>(KvError::Backend("b".into())));
+        let _ = ix.note("op", Err::<u8, _>(KvError::Unsupported("u".into())));
+        let _ = ix.note("op", Err::<u8, _>(KvError::Corrupt("c".into())));
+        let _ = ix.note(
+            "op",
+            Err::<u8, _>(KvError::TimedOut(Duration::from_secs(1))),
+        );
+        let _ = ix.note(
+            "op",
+            Err::<u8, _>(KvError::TimedOut(Duration::from_secs(1))),
+        );
+        let c = ix.counts()["op"];
+        assert_eq!(
+            (
+                c.calls,
+                c.ok,
+                c.backend,
+                c.unsupported,
+                c.corrupt,
+                c.timed_out
+            ),
+            (6, 1, 1, 1, 1, 2)
+        );
+        assert_eq!(c.calls, c.ok + c.errors());
+    }
+
+    #[tokio::test]
+    async fn a_transaction_wrapper_counts_each_kind_into_the_same_columns() {
+        let kv = MemoryKv::new();
+        let ix = Instrumented::new(&kv);
+        let rel = |e| Err::<(), _>(KvTxError::Rel(e));
+        let _ = ix
+            .around("b", "get", "cap", async { Ok::<(), KvTxError>(()) })
+            .await;
+        let _ = ix
+            .around("b", "get", "cap", async {
+                Err::<(), _>(KvTxError::Kv(KvError::Unsupported("u".into())))
+            })
+            .await;
+        let _ = ix
+            .around("b", "get", "cap", async {
+                rel(RelError::Unsupported("u".into()))
+            })
+            .await;
+        let _ = ix
+            .around("b", "get", "cap", async {
+                Err::<(), _>(KvTxError::Kv(KvError::Corrupt("c".into())))
+            })
+            .await;
+        let _ = ix
+            .around("b", "get", "cap", async {
+                Err::<(), _>(KvTxError::Kv(KvError::TimedOut(Duration::from_secs(1))))
+            })
+            .await;
+        let _ = ix
+            .around("b", "get", "cap", async {
+                rel(RelError::Timeout {
+                    after: Duration::from_secs(1),
+                })
+            })
+            .await;
+        let _ = ix
+            .around("b", "get", "cap", async {
+                Err::<(), _>(KvTxError::Kv(KvError::Backend("b".into())))
+            })
+            .await;
+        let c = ix.counts()["get"];
+        assert_eq!(
+            (
+                c.calls,
+                c.ok,
+                c.backend,
+                c.unsupported,
+                c.corrupt,
+                c.timed_out
+            ),
+            (7, 1, 1, 2, 1, 2)
+        );
+    }
+
+    #[tokio::test]
+    async fn every_operation_passes_through_and_is_counted_under_its_own_name() {
+        let kv = MemoryKv::new();
+        let ix = Instrumented::new(&kv);
+        assert_eq!(ix.backend(), kv.backend());
+        assert!(!ix.backend().is_empty());
+        assert_eq!(ix.version(), kv.version());
+        assert_eq!(ix.call_bound(), kv.call_bound());
+        assert_eq!(
+            Instrumented::new(&MemoryKv::bounded()).call_bound(),
+            Some(Duration::from_millis(50))
+        );
+        ix.put("a", b"1".to_vec(), None).await.unwrap();
+        ix.put("b", b"2".to_vec(), Some(Duration::from_secs(60)))
+            .await
+            .unwrap();
+        // The answers are the wrapped backend's own, not constants.
+        assert!(
+            ix.compare_and_swap("a", b"1", b"9".to_vec(), None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !ix.compare_and_swap("a", b"1", b"8".to_vec(), None)
+                .await
+                .unwrap()
+        );
+        assert!(!ix.compare_and_delete("a", b"1").await.unwrap());
+        assert!(ix.compare_and_delete("a", b"9").await.unwrap());
+        assert_eq!(ix.count("").await.unwrap(), 1);
+        ix.put("c", b"3".to_vec(), None).await.unwrap();
+        assert_eq!(ix.count("").await.unwrap(), 2);
+        assert_eq!(ix.take("c").await.unwrap(), Some(b"3".to_vec()));
+        assert_eq!(ix.take("c").await.unwrap(), None);
+        assert_eq!(ix.ttl_remaining("a").await.unwrap(), None);
+        let left = ix.ttl_remaining("b").await.unwrap().expect("has a ttl");
+        assert!(left > Duration::from_secs(30) && left <= Duration::from_secs(60));
+        assert_eq!(ix.purge_expired().await.unwrap(), 0);
+        assert!(matches!(
+            ix.delete_erased("b").await,
+            Err(KvError::Unsupported(_))
+        ));
+        let counts = ix.counts();
+        for (op, calls) in [
+            ("put", 3),
+            ("compare_and_swap", 2),
+            ("compare_and_delete", 2),
+            ("count", 2),
+            ("take", 2),
+            ("ttl_remaining", 2),
+            ("purge_expired", 1),
+            ("delete_erased", 1),
+        ] {
+            assert_eq!(counts[op].calls, calls, "{op}");
+        }
+        assert_eq!(counts["delete_erased"].unsupported, 1);
+        assert_eq!(counts["take"].ok, 2);
+    }
+}
