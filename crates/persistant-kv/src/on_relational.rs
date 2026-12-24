@@ -1037,7 +1037,23 @@ impl<R: RelationalBackend + 'static> KvBackend for KvOnRelational<R> {
 
 #[cfg(test)]
 mod tests {
-    use super::upper_bound;
+    use super::{ttl_ms, upper_bound};
+    use persistant_relational::Value;
+    use std::time::Duration;
+
+    #[test]
+    fn a_ttl_is_whole_milliseconds_at_least_one_and_minus_one_for_none() {
+        let ms = |v: Value| match v {
+            Value::Int(n) => n,
+            other => panic!("not an int: {other:?}"),
+        };
+        assert_eq!(ms(ttl_ms(None)), -1);
+        assert_eq!(ms(ttl_ms(Some(Duration::from_secs(5)))), 5000);
+        assert_eq!(ms(ttl_ms(Some(Duration::ZERO))), 1);
+        assert_eq!(ms(ttl_ms(Some(Duration::from_micros(400)))), 1);
+        // A ttl too long for a BIGINT is clamped to half the range, not to something small.
+        assert_eq!(ms(ttl_ms(Some(Duration::MAX))), i64::MAX / 2);
+    }
 
     #[test]
     fn upper_bound_increments_and_carries() {

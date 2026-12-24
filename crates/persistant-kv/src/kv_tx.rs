@@ -379,3 +379,167 @@ impl<W: Around, T: KvTransaction> KvTransaction for WrappedTx<'_, W, T> {
             .await
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use std::error::Error;
+    use std::sync::Mutex;
+
+    /// A transaction that answers by key, so a wrapper that returns a constant is caught, and that
+    /// records every call it receives.
+    struct FakeTx {
+        calls: Vec<String>,
+    }
+
+    impl KvTransaction for FakeTx {
+        fn backend(&self) -> &str {
+            "fake"
+        }
+        async fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, KvTxError> {
+            self.calls.push(format!("get {key}"));
+            Ok(Some(key.as_bytes().to_vec()))
+        }
+        async fn put(
+            &mut self,
+            key: &str,
+            _: Vec<u8>,
+            _: Option<Duration>,
+        ) -> Result<(), KvTxError> {
+            self.calls.push(format!("put {key}"));
+            Ok(())
+        }
+        async fn delete(&mut self, key: &str) -> Result<(), KvTxError> {
+            self.calls.push(format!("delete {key}"));
+            Ok(())
+        }
+        async fn put_if_absent(
+            &mut self,
+            key: &str,
+            _: Vec<u8>,
+            _: Option<Duration>,
+        ) -> Result<bool, KvTxError> {
+            Ok(key == "yes")
+        }
+        async fn compare_and_swap(
+            &mut self,
+            key: &str,
+            _: &[u8],
+            _: Vec<u8>,
+            _: Option<Duration>,
+        ) -> Result<bool, KvTxError> {
+            Ok(key == "yes")
+        }
+        async fn compare_and_delete(&mut self, key: &str, _: &[u8]) -> Result<bool, KvTxError> {
+            Ok(key == "yes")
+        }
+        async fn batch(&mut self, ops: &[BatchOp]) -> Result<bool, KvTxError> {
+            Ok(ops.len() == 1)
+        }
+        async fn ordered_scan(
+            &mut self,
+            prefix: &str,
+            _: Option<&str>,
+            _: usize,
+        ) -> Result<KeyPage, KvTxError> {
+            Ok(KeyPage::new(vec![prefix.to_string()], None))
+        }
+        async fn ordered_scan_values(
+            &mut self,
+            prefix: &str,
+            _: Option<&str>,
+            _: usize,
+        ) -> Result<ValuePage, KvTxError> {
+            Ok(ValuePage::new(
+                vec![(prefix.to_string(), b"v".to_vec())],
+                None,
+            ))
+        }
+    }
+
+    /// Records what each wrapped call was and lets it through.
+    struct Recorder(Mutex<Vec<(String, &'static str, &'static str)>>);
+
+    impl Around for Recorder {
+        async fn around<T: Send>(
+            &self,
+            backend: &str,
+            op: &'static str,
+            capability: &'static str,
+            call: impl Future<Output = Result<T, KvTxError>> + Send,
+        ) -> Result<T, KvTxError> {
+            self.0
+                .lock()
+                .unwrap()
+                .push((backend.to_string(), op, capability));
+            call.await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrapped_transaction_passes_every_call_and_answer_through_and_names_each_call() {
+        let rec = Recorder(Mutex::new(Vec::new()));
+        let mut tx = WrappedTx::new(&rec, FakeTx { calls: Vec::new() });
+        assert_eq!(tx.backend(), "fake");
+        assert_eq!(tx.get("g").await.unwrap(), Some(b"g".to_vec()));
+        tx.put("p", b"v".to_vec(), None).await.unwrap();
+        tx.delete("d").await.unwrap();
+        assert!(tx.put_if_absent("yes", b"v".to_vec(), None).await.unwrap());
+        assert!(!tx.put_if_absent("no", b"v".to_vec(), None).await.unwrap());
+        assert!(
+            tx.compare_and_swap("yes", b"a", b"b".to_vec(), None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !tx.compare_and_swap("no", b"a", b"b".to_vec(), None)
+                .await
+                .unwrap()
+        );
+        assert!(tx.compare_and_delete("yes", b"a").await.unwrap());
+        assert!(!tx.compare_and_delete("no", b"a").await.unwrap());
+        let one = [BatchOp::delete("a")];
+        let two = [BatchOp::delete("a"), BatchOp::delete("b")];
+        assert!(tx.batch(&one).await.unwrap());
+        assert!(!tx.batch(&two).await.unwrap());
+        assert_eq!(tx.ordered_scan("s/", None, 5).await.unwrap().keys, ["s/"]);
+        assert_eq!(
+            tx.ordered_scan_values("s/", None, 5).await.unwrap().entries,
+            [("s/".to_string(), b"v".to_vec())]
+        );
+        assert_eq!(tx.inner.calls, ["get g", "put p", "delete d"]);
+        let seen = rec.0.lock().unwrap();
+        let ops: Vec<(&str, &str)> = seen.iter().map(|(_, o, c)| (*o, *c)).collect();
+        assert_eq!(
+            ops,
+            [
+                ("get", "kv.get"),
+                ("put", "kv.put"),
+                ("delete", "kv.delete"),
+                ("put_if_absent", "kv.put_if_absent"),
+                ("put_if_absent", "kv.put_if_absent"),
+                ("compare_and_swap", "kv.compare_and_swap"),
+                ("compare_and_swap", "kv.compare_and_swap"),
+                ("compare_and_delete", "kv.compare_and_delete"),
+                ("compare_and_delete", "kv.compare_and_delete"),
+                ("batch", "kv.batch_atomic"),
+                ("batch", "kv.batch_atomic"),
+                ("ordered_scan", "kv.ordered_scan"),
+                ("ordered_scan_values", "kv.ordered_scan"),
+            ]
+        );
+        assert!(seen.iter().all(|(b, _, _)| b == "fake"));
+    }
+
+    #[test]
+    fn the_error_says_what_failed_and_keeps_its_source() {
+        let kv = KvTxError::Kv(KvError::Unsupported("cas".to_string()));
+        assert!(kv.to_string().contains("cas"), "{kv}");
+        assert!(kv.source().is_some());
+        let rel = KvTxError::Rel(RelError::Deadlock);
+        assert!(rel.to_string().starts_with("kv in transaction: "), "{rel}");
+        assert!(rel.source().is_some());
+        assert!(rel.is_retryable());
+        assert!(!kv.is_retryable());
+    }
+}

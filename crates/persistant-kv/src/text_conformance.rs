@@ -522,3 +522,58 @@ pub async fn certify<K: KvBackend>(
         Err(Failure::Backend(e)) => off(Reason::Missing, e.to_string()),
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+
+    const BASE: &str = "persistant-conformance/text.index/";
+
+    #[tokio::test]
+    async fn a_correct_backend_passes_and_each_known_bad_one_fails() {
+        run(&MemoryKv::new(), BASE)
+            .await
+            .expect("the reference passes");
+        for d in DEFECTS {
+            assert!(
+                matches!(
+                    run(&MemoryKv::with_defect(d), BASE).await,
+                    Err(Failure::Wrong(_))
+                ),
+                "{d:?} must fail the test"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_row_is_on_for_a_correct_backend_and_off_as_wrong_for_a_defective_one() {
+        let cfg = Config::new();
+        let env = Config::new();
+        let ok = certify(&MemoryKv::new(), "memory", "1", &cfg, &env).await;
+        assert!(ok.enabled, "{:?}", ok.note);
+        assert_eq!(ok.reason, None);
+        assert_eq!(ok.backend, "memory");
+        assert_eq!(ok.version, "1");
+        assert_eq!(ok.metadata.get("test"), Some("text::text.index"));
+        assert_eq!(ok.metadata.get("writers"), Some(&WRITERS.to_string()[..]));
+        assert_eq!(ok.metadata.get("rounds"), Some(&ROUNDS.to_string()[..]));
+        assert_eq!(ok.metadata.get("steps"), Some(&STEPS.to_string()[..]));
+        let bad = certify(
+            &MemoryKv::with_defect(Defect::BatchNotAtomic),
+            "memory-bad",
+            "1",
+            &cfg,
+            &env,
+        )
+        .await;
+        assert!(!bad.enabled);
+        assert_eq!(bad.reason, Some(Reason::Wrong));
+    }
+
+    #[tokio::test]
+    async fn the_erased_probe_leaves_nothing_behind() {
+        let kv = MemoryKv::new();
+        let _ = erased_unsupported(&kv, "probe/").await.unwrap();
+        assert_eq!(kv.count("probe/").await.unwrap(), 0);
+    }
+}

@@ -215,3 +215,41 @@ The 2 timeouts are in `options.rs` (`:68:19` and `:72:19` in `decode`). They are
 Status of the word "justified": each equivalence above is reasoned from the code and, for `compatible`, from a search of the sqlx sources; none is proven. The three "needs a server" rows are not justified so much as **not exercised yet**: a follow-up row writes the tests that run `kv_on_*` and `sqlx_checked_dates` against containers (behind an environment variable, on the self-hosted runner) and a TLS path test with a generated certificate, so those lines become mutation-tested.
 
 Rerun note: the same-named databases of the suites (`persistant_test_*`, `pa_mut_*`) are removed by the tests; the two containers are the lane's own and are removed after each run.
+
+## persistant-kv (`--all-features`): first pass over 23 files, tests for the survivors so far; the row is NOT finished
+
+**State at 2026-12-23, ref `origin/main` 7353c64 plus this PR. Open: read this as a partial record.** `jobs=1`, target dirs `C:/cb/mkv` (own tests) and `C:/cb/mkv2` (container run), `cargo mutants -p persistant-kv --all-features --timeout-multiplier 3 --minimum-test-timeout 180 -j1 --file crates/persistant-kv/src/<file>.rs`, one build-slot call per file, Windows.
+
+First pass with **persistant-kv's own tests only** (84 unit tests; it has no `tests/` directory). Valid for that question; it says nothing about code that only other crates' tests reach.
+
+| File | Caught | Missed | Timeouts | Unviable |
+|---|---|---|---|---|
+| `conformance.rs` | 193 | 65 | 1 | 9 |
+| `memory.rs` | 97 | 11 | 0 | 22 |
+| `on_blob.rs` | 82 | 12 | 2 | 7 |
+| `tx_conformance.rs` | 57 | 37 | 0 | 18 |
+| `stats.rs` | 40 | 46 | 0 | 7 |
+| `copy.rs` | 41 | 13 | 14 | 2 |
+| `rate.rs` | 42 | 2 | 0 | 7 |
+| `fault.rs` | 25 | 17 | 0 | 12 |
+| `traced.rs` | 7 | 24 | 0 | 7 |
+| `index.rs` | 23 | 0 | 0 | 3 |
+| `speed.rs` | 22 | 5 | 0 | 7 |
+| `lease.rs` | 20 | 6 | 0 | 7 |
+| `durability.rs` | 13 | 15 | 0 | 2 |
+| `choose.rs` | 12 | 1 | 0 | 6 |
+| `translate.rs` | 9 | 1 | 0 | 3 |
+| `backend.rs` | 5 | 1 | 0 | 6 |
+| `cas.rs` | 4 | 1 | 0 | 1 |
+| `contract.rs` | 4 | 2 | 0 | 2 |
+| `kv_tx.rs`, `text.rs`, `text_conformance.rs`, `text_tokenizer.rs`, `on_relational.rs` | no valid result from this pass (see below) | | | |
+
+**A failed method, kept in the record.** The first `on_relational.rs` run (34 caught, 106 missed) and the first `kv_tx`/`text*` runs were **invalid**: they used `--test-package persistant-sqlx` and `-- --test ...` to bring in the sqlx test targets that exercise those files, but cargo-mutants 27.1.0 ignored both (its baseline log showed `cargo test --package=persistant-kv` with 84 tests and no sqlx target). The numbers were discarded. The rerun uses a **throwaway dev-dependency shim** in a scratch worktree, never committed: `persistant-sqlx` and the extra dev-dependencies added to `crates/persistant-kv/Cargo.toml`, empty `sqlite`/`mysql`/`postgres`/`bridge` features (the sqlx test files are `#![cfg(feature = ...)]`), and one `[[test]]` entry per sqlx target pointing at `../persistant-sqlx/tests/<name>.rs`. Its baseline log lists the sqlx tests by name: the text/tx run executes `kv_in_tx_sqlite` (1 test) and `sqlite_text_erased_retry` (4); the `on_relational` run executes 19 targets (`bounded_sqlite`, `kv_batch_stripes`, `kv_batch_stripes_mysql`, `kv_on_{postgres,mysql,sqlite}`, the `kv_*_parity` set, ...) against `postgres:17` and `mariadb:11.4` containers with `PERSISTANT_REQUIRE_DATABASE=1` and `PERSISTANT_REQUIRE_MYSQL=1`.
+
+Rerun with the shim, **unfinished when this was written** (counts read from `mutants.out` while running): `on_relational.rs` 165 mutants, 59 caught, 7 missed, 2 timeouts, 13 unviable so far; `kv_tx.rs`+`text.rs`+`text_conformance.rs`+`text_tokenizer.rs` 240 mutants, 71 caught, 142 missed, 27 unviable so far. The final counts and the survivors by name go into the next PR on this row.
+
+**New tests** (`mod mutation_survivor_tests` in each file): `backend` (a backend with no configured timeout has no call bound), `cas` (`UpdateError` text), `choose` (`need_sized` ranks by the id at the asked size), `contract` (`is_eligible`, a leaf listed twice is excluded once), `lease` (counter key, `key()`, `owner()`), `memory` (version, the inclusive-cursor defect, exact-limit pages, `BoundIgnored`, `purge_expired` count, batch `Require` and expiry on both paths), `on_blob` (hex segmenting, `unhex` canonical spelling, short envelopes are `Corrupt`, `key_of`, version, erased delete refusal, `put_if_absent` on an expired entry), `rate` (`now_ms`), `translate` (the PostgreSQL table), `kv_tx` (a fake transaction behind a recording wrapper: every call passes through with its operation and capability names; `KvTxError` text and source), `text_conformance` (`run` passes on the reference and fails on each known-bad backend; the certified row's state and metadata; the erased probe leaves nothing), `on_relational` (`ttl_ms`). All 26 pass; their mutation effect has **not** been re-measured.
+
+**Not equivalent, not yet tested (the row stays open for these):** `speed.rs` (5: `time_concurrent` setup-failure path, the `PutIfAbsent` arm, index arithmetic; needs a counting backend and a backend that fails setup in one task), `durability.rs` (15: the child-process functions and the `verify`/`certify_process` arithmetic), `copy.rs` (13 and 14 timeouts), `fault.rs` (17), `traced.rs` (24), `stats.rs` (46), `tx_conformance.rs` (37), `conformance.rs` (65 and 1 timeout), `on_relational.rs:300` (the SQLite version gate in `open`: needs a `RelationalBackend` that forges its version; belongs in `persistant-sqlx`), `kv_tx.rs:154` and `:169` (`Debug for KvTx`, `KvTx::backend`: need a live transaction). **`text.rs` (`TextIndex`, 771 lines) has no unit tests at all**; only the matrix examples run it. That is a gap in the suite, not just in this run.
+
+**Equivalent, by reading the code (reasoned, not proven):** `memory.rs:77` `<` to `<=` in `live` (two `Instant`s equal to the nanosecond); `on_blob.rs` `unhex` `|` to `^` (the shifted nibble has zero low bits) and its `body.is_empty()` guard to `true` (the canonical-spelling filter rejects the same inputs); `on_blob.rs` `remaining` `>` to `>=` (needs the expiry to equal the clock to the millisecond).

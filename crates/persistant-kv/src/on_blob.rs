@@ -683,3 +683,101 @@ mod layout_tests {
         purge_case(hex_store()).await;
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use persistant_blob::MemoryBlob;
+
+    #[test]
+    fn a_long_key_is_cut_into_segments_after_fifty_bytes() {
+        let k50 = "a".repeat(50);
+        assert!(!hex_segments(&k50).contains('/'));
+        let k51 = "a".repeat(51);
+        let h = hex_segments(&k51);
+        assert_eq!(h.matches('/').count(), 1);
+        assert_eq!(h.find('/'), Some(HEX_SEGMENT));
+        assert_eq!(hex_segments(&"a".repeat(101)).matches('/').count(), 2);
+        assert_eq!(hex_segments("A"), "41");
+    }
+
+    #[test]
+    fn unhex_reads_back_only_the_spelling_hex_end_writes() {
+        for len in [0usize, 1, 49, 50, 51, 100, 101] {
+            let k = "k".repeat(len);
+            assert_eq!(unhex(&hex_end(&k)), Some(k.clone()), "{len}");
+        }
+        assert_eq!(unhex("6161/-"), Some("aa".to_string()));
+        assert_eq!(unhex("-"), Some(String::new()));
+        assert_eq!(
+            unhex("6161-"),
+            None,
+            "no segment slash before the end marker"
+        );
+        assert_eq!(unhex("6161/"), None, "no end marker");
+        assert_eq!(unhex("616/-"), None, "odd digit count");
+        assert_eq!(unhex("zz/-"), None, "not hex");
+        assert_eq!(
+            unhex("4A/-"),
+            None,
+            "upper-case digits are not the canonical spelling"
+        );
+        assert_eq!(unhex("ff/-"), None, "not UTF-8");
+    }
+
+    #[test]
+    fn a_short_or_unversioned_envelope_is_corrupt_not_a_panic() {
+        assert!(matches!(decode(vec![1, 0, 0]), Err(KvError::Corrupt(_))));
+        assert!(matches!(decode(vec![9; 20]), Err(KvError::Corrupt(_))));
+        assert!(matches!(remaining(&[1, 0, 0]), Err(KvError::Corrupt(_))));
+        assert!(matches!(remaining(&[1; 8]), Err(KvError::Corrupt(_))));
+        assert!(matches!(remaining(&[9; 20]), Err(KvError::Corrupt(_))));
+        // Exactly nine bytes is a whole envelope with an empty value and no expiry.
+        assert_eq!(remaining(&encode(b"", None)).unwrap(), None);
+        assert_eq!(decode(encode(b"", None)).unwrap(), Some(Vec::new()));
+        let left = remaining(&encode(b"v", Some(Duration::from_secs(60))))
+            .unwrap()
+            .expect("a ttl");
+        assert!(left > Duration::from_secs(30) && left <= Duration::from_secs(60));
+    }
+
+    #[test]
+    fn the_blob_key_of_a_key_maps_back_to_it() {
+        let kv = KvOnBlob::new(MemoryBlob::new());
+        for k in ["", "a", "a/b", "hello world"] {
+            assert_eq!(kv.key_of(&kv.blob_key(k)), Some(k.to_string()), "{k:?}");
+        }
+        assert_eq!(kv.key_of("not-ours/x"), None);
+    }
+
+    #[tokio::test]
+    async fn the_version_and_erased_delete_are_real() {
+        let kv = KvOnBlob::new(MemoryBlob::new());
+        assert!(!kv.version().is_empty());
+        assert_ne!(kv.version(), "xyzzy");
+        kv.put("k", b"v".to_vec(), None).await.unwrap();
+        // The in-memory blob store cannot overwrite-then-remove: the refusal reaches the caller and
+        // the record is left alone.
+        assert!(matches!(
+            kv.delete_erased("k").await,
+            Err(KvError::Unsupported(_))
+        ));
+        assert_eq!(kv.get("k").await.unwrap(), Some(b"v".to_vec()));
+    }
+
+    /// A key that exists but has expired cannot be claimed by `put_if_absent` here; it says so.
+    #[tokio::test]
+    async fn put_if_absent_on_an_expired_entry_says_it_cannot_reclaim_it() {
+        let kv = KvOnBlob::new(MemoryBlob::new());
+        kv.put("k", b"v".to_vec(), Some(Duration::from_millis(1)))
+            .await
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(matches!(
+            kv.put_if_absent("k", b"w".to_vec(), None).await,
+            Err(KvError::Unsupported(_))
+        ));
+        kv.put("live", b"v".to_vec(), None).await.unwrap();
+        assert!(!kv.put_if_absent("live", b"w".to_vec(), None).await.unwrap());
+    }
+}

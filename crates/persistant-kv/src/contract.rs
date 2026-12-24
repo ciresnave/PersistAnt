@@ -127,3 +127,28 @@ mod tests {
         assert!(evaluate(&[], &[]).is_eligible());
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_eligible_variant_is_eligible() {
+        assert!(Eligibility::Eligible.is_eligible());
+        let ex = Eligibility::Excluded(vec![Exclusion {
+            leaf: Leaf::BatchRollback,
+            reason: Reason::Untested,
+            note: "x".to_string(),
+        }]);
+        assert!(!ex.is_eligible());
+    }
+
+    /// A leaf named twice in `required` is reported once.
+    #[test]
+    fn a_required_leaf_listed_twice_is_excluded_once() {
+        match evaluate(&[], &[Leaf::BatchRollback, Leaf::BatchRollback]) {
+            Eligibility::Excluded(ex) => assert_eq!(ex.len(), 1),
+            Eligibility::Eligible => panic!("no row ran, so it cannot be eligible"),
+        }
+    }
+}
