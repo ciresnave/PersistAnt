@@ -2403,6 +2403,9 @@ mod mutation_survivor_tests {
         inner: MemoryKv,
         lie: Lie,
         remaining_calls: AtomicU32,
+        /// What a lie undoes at the start of the next batch (key and what to put back, `None`:
+        /// delete it), so that later checks see a correct backend and only one check is wrong.
+        repairs: std::sync::Mutex<Vec<(String, Option<Vec<u8>>)>>,
     }
 
     impl Lies {
@@ -2411,6 +2414,7 @@ mod mutation_survivor_tests {
                 inner: MemoryKv::new(),
                 lie,
                 remaining_calls: AtomicU32::new(0),
+                repairs: std::sync::Mutex::new(Vec::new()),
             }
         }
     }
@@ -2494,6 +2498,13 @@ mod mutation_survivor_tests {
             })
         }
         async fn batch(&self, ops: &[BatchOp]) -> Result<bool, KvError> {
+            let due: Vec<_> = std::mem::take(&mut *self.repairs.lock().expect("repairs"));
+            for (k, v) in due {
+                match v {
+                    Some(v) => self.inner.put(&k, v, None).await?,
+                    None => self.inner.delete(&k).await?,
+                }
+            }
             let applied = self.inner.batch(ops).await?;
             let key = |i: usize| match ops.get(i) {
                 Some(BatchOp::Put { key, .. } | BatchOp::Delete { key }) => key.clone(),
@@ -2516,9 +2527,14 @@ mod mutation_survivor_tests {
                 }
                 Lie::BatchSkipsSecondPut if applied && is_met_precondition_batch => {
                     self.inner.delete(&key(2)).await?;
+                    self.repairs
+                        .lock()
+                        .expect("repairs")
+                        .push((key(2), Some(b"2".to_vec())));
                 }
                 Lie::BatchSkipsDelete if applied && is_met_precondition_batch => {
                     self.inner.put(&key(3), b"x".to_vec(), None).await?;
+                    self.repairs.lock().expect("repairs").push((key(3), None));
                 }
                 Lie::RefusedBatchChangedFirst if !applied && is_refused_batch => {
                     self.inner.put(&key(0), b"CHANGED".to_vec(), None).await?;
