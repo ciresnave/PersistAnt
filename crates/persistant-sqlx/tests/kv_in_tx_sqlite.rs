@@ -29,6 +29,26 @@ async fn the_leaf_is_on() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The leaf starts by deleting the keys it creates, so a value left there by an earlier run must not
+/// matter (mutation survivor tx_conformance.rs:179, `outside_delete` doing nothing).
+#[tokio::test]
+async fn the_leaf_clears_keys_an_earlier_run_left_behind() {
+    let (kv, dir) = open("stale").await;
+    for name in ["new", "claimed"] {
+        kv.put(
+            &format!("persistant-conformance/kv.in_relational_transaction/{name}"),
+            b"stale".to_vec(),
+            None,
+        )
+        .await
+        .expect("seed a stale key");
+    }
+    let row = tx_conformance::certify(&kv, &Config::new(), &Config::new()).await;
+    assert!(row.enabled, "{:?} {}", row.reason, row.note);
+    drop(kv);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The need the capability is for: the program's own row and a key commit, or not, together.
 #[tokio::test]
 async fn a_key_and_the_programs_own_row_commit_or_roll_back_together() {
