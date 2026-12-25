@@ -229,9 +229,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "capant"
-version = "0.1.27"
+version = "0.1.38"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f33a097c5cf933fdd7560c5afaa2e3ab6843322ed09ac4ea086fd2030cd5364c"
+checksum = "b0f08131180062532c8ccc253b0c66031142a4404d823a84514c221e9bb7519d"
 
 [[package]]
 name = "cc"
