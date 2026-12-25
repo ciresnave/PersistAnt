@@ -27,7 +27,7 @@ dump = ["postgres", "dep:age", "dep:sha2", "dep:serde", "dep:serde_json", "dep:f
 [dependencies]
 persistant-core = { workspace = true }
 persistant-relational = { workspace = true, features = ["catalog", "pg-wire", "bounded"] }
-tokio = { version = "1.53.2", default-features = false, features = ["sync", "time", "rt"] }
+tokio = { version = "1.55.0", default-features = false, features = ["sync", "time", "rt"] }
 # The date and time types the row decoder reads into. sqlx's own `time` and `chrono` features must stay off here: see tests/sqlx_features.rs.
 jiff = { version = "1", default-features = false, features = ["std"] }
 # `Bytes` and `Stream`, the types of `native` COPY (sqlx's own COPY API speaks them).
@@ -54,7 +54,7 @@ persistant-macros = { workspace = true }
 persistant-relational = { workspace = true, features = ["sql", "uuid", "jiff", "json"] }
 uuid = "1"
 serde_json = "1"
-tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
 [[example]]
 name = "matrix_sqlite"

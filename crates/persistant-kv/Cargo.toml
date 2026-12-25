@@ -17,7 +17,7 @@ persistant-relational = { workspace = true }
 # Pure translation, no I/O. Published version only (CireSnave rule 2026-10-07).
 unisql = "0.36.2"
 # The concurrent speed harness spawns tasks and gates them on a barrier.
-tokio = { version = "1.53.2", features = ["rt", "sync"] }
+tokio = { version = "1.55.0", features = ["rt", "sync"] }
 # `Traced`, behind the `tracing` feature.
 tracing = { version = "0.1.44", optional = true }
 # `text-index-tokenizer` (crates.io newest at writing: 1.13.3 and 0.1.26).
@@ -33,7 +33,7 @@ text-index = []
 text-index-tokenizer = ["text-index", "dep:unicode-segmentation", "dep:unicode-normalization"]
 
 [dev-dependencies]
-tokio = { version = "1.53.2", features = ["rt", "macros"] }
+tokio = { version = "1.55.0", features = ["rt", "macros"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
 
