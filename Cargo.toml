@@ -2,19 +2,19 @@
 members = [".", "crates/persistant-core", "crates/persistant-blob", "crates/persistant-opendal", "crates/persistant-kv", "crates/persistant-relational", "crates/persistant-sqlx", "crates/persistant-migrate", "crates/persistant-macros", "crates/persistant-node", "crates/persistant-python", "crates/persistant-c", "crates/persistant-redis", "crates/persistant-tokio-postgres"]
 
 [workspace.package]
-version = "0.30.31"
+version = "0.30.32"
 
 [workspace.dependencies]
-persistant-core = { version = "0.30.31", path = "crates/persistant-core" }
-persistant-blob = { version = "0.30.31", path = "crates/persistant-blob" }
-persistant-kv = { version = "0.30.31", path = "crates/persistant-kv" }
-persistant-opendal = { version = "0.30.31", path = "crates/persistant-opendal" }
-persistant-relational = { version = "0.30.31", path = "crates/persistant-relational" }
-persistant-sqlx = { version = "0.30.31", path = "crates/persistant-sqlx" }
-persistant-migrate = { version = "0.30.31", path = "crates/persistant-migrate" }
-persistant-macros = { version = "0.30.31", path = "crates/persistant-macros" }
-persistant-redis = { version = "0.30.31", path = "crates/persistant-redis" }
-persistant-tokio-postgres = { version = "0.30.31", path = "crates/persistant-tokio-postgres" }
+persistant-core = { version = "0.30.32", path = "crates/persistant-core" }
+persistant-blob = { version = "0.30.32", path = "crates/persistant-blob" }
+persistant-kv = { version = "0.30.32", path = "crates/persistant-kv" }
+persistant-opendal = { version = "0.30.32", path = "crates/persistant-opendal" }
+persistant-relational = { version = "0.30.32", path = "crates/persistant-relational" }
+persistant-sqlx = { version = "0.30.32", path = "crates/persistant-sqlx" }
+persistant-migrate = { version = "0.30.32", path = "crates/persistant-migrate" }
+persistant-macros = { version = "0.30.32", path = "crates/persistant-macros" }
+persistant-redis = { version = "0.30.32", path = "crates/persistant-redis" }
+persistant-tokio-postgres = { version = "0.30.32", path = "crates/persistant-tokio-postgres" }
 
 [package]
 name = "persistant"
@@ -49,7 +49,7 @@ opendal = { version = "0.60.0", default-features = false, features = ["services-
 futures-util = { version = "0.3.34", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
-tokio = { version = "1.53.2", features = ["rt", "sync"] }
+tokio = { version = "1.55.0", features = ["rt", "sync"] }
 
 # The other kinds, opt-in. Off by default: a program that only wants `Store` compiles none of them.
 persistant-core = { workspace = true, optional = true }
@@ -193,9 +193,9 @@ required-features = ["registry-sqlite"]
 
 [dev-dependencies]
 # tests/capant_view.rs asks capant the questions the gate answers.
-capant = "0.1.27"
+capant = "0.1.38"
 tempfile = "3.27.0"
-tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros"] }
 
 [package.metadata.docs.rs]
 all-features = true

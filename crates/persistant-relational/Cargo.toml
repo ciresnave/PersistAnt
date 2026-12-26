@@ -28,7 +28,7 @@ tracing = ["dep:tracing"]
 [dependencies]
 persistant-core = { workspace = true }
 tracing = { version = "0.1.44", optional = true }
-tokio = { version = "1.53.2", default-features = false, features = ["time"], optional = true }
+tokio = { version = "1.55.0", default-features = false, features = ["time"], optional = true }
 # Published version only (portfolio rule 2026-10-07). No dependencies of its own, `no_std`.
 unisql-embed = { version = "0.36.2", optional = true }
 unisql-core = { version = "0.36.2", features = ["serde"], optional = true }
@@ -37,7 +37,7 @@ serde_json = { version = "1", optional = true }
 jiff = { version = "1", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
-tokio = { version = "1.53.2", features = ["rt", "macros"] }
+tokio = { version = "1.55.0", features = ["rt", "macros"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
 

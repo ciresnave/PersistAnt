@@ -327,3 +327,56 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    use super::*;
+    use crate::MemoryKv;
+
+    #[tokio::test]
+    async fn the_honest_child_writes_every_key_with_its_value() {
+        let kv = MemoryKv::new();
+        child_loop(&kv, Mode::Honest).await.unwrap();
+        assert_eq!(
+            kv.count("persistant-durability/honest/").await.unwrap(),
+            u64::from(MAX_KEYS)
+        );
+        for n in [0, 1, 255, 256, MAX_KEYS - 1] {
+            assert_eq!(
+                kv.get(&key(Mode::Honest, n)).await.unwrap(),
+                Some(value(n)),
+                "key {n}"
+            );
+        }
+        // The lying mode's keys are not the honest child's.
+        assert_eq!(
+            kv.count("persistant-durability/ackfirst/").await.unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn cleanup_removes_every_key_of_a_run_in_rounds_and_nothing_else() {
+        let kv = MemoryKv::new();
+        // More than one page of 500, both modes, and keys that are not this module's.
+        for n in 0..1200 {
+            kv.put(&key(Mode::Honest, n), value(n), None).await.unwrap();
+        }
+        kv.put(&key(Mode::AckFirst, 1), value(1), None)
+            .await
+            .unwrap();
+        kv.put("persistant-durability", b"x".to_vec(), None)
+            .await
+            .unwrap();
+        kv.put("other/key", b"y".to_vec(), None).await.unwrap();
+        cleanup(&kv).await.unwrap();
+        assert_eq!(kv.count("persistant-durability/").await.unwrap(), 0);
+        assert_eq!(kv.get("other/key").await.unwrap(), Some(b"y".to_vec()));
+        assert_eq!(
+            kv.get("persistant-durability").await.unwrap(),
+            Some(b"x".to_vec())
+        );
+        // Nothing to remove is fine.
+        cleanup(&kv).await.unwrap();
+    }
+}
