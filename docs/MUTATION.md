@@ -273,3 +273,15 @@ Scoped reruns of the survivors listed above, with these tests: `stats.rs` **47 o
 
 
 **Equivalent, by reading the code (reasoned, not proven):** `memory.rs:77` `<` to `<=` in `live` (two `Instant`s equal to the nanosecond); `on_blob.rs` `unhex` `|` to `^` (the shifted nibble has zero low bits) and its `body.is_empty()` guard to `true` (the canonical-spelling filter rejects the same inputs); `on_blob.rs` `remaining` `>` to `>=` (needs the expiry to equal the clock to the millisecond).
+
+## persistant-relational (`--all-features`): first pass, 815 mutants, 391 missed, 302 caught, 122 unviable, 0 timeouts; the row is NOT finished
+
+Command: `python C:/Projects/tools/build-slot.py -- cargo mutants -p persistant-relational --all-features -j1 --timeout-multiplier 3 --minimum-test-timeout 120 --output C:/cb/rel-out`, at `main` 006f650 (0.30.32), **jobs=1, target dir C:/cb/rel**. Positive control: `--list` printed 815 mutants. Baseline 34 s build + 2 s test; test limit 120 s (the minimum). 391 + 302 + 122 = 815. No mutant timed out, so none is counted as caught for that reason. It took about 2 hours.
+
+**What this run can and cannot say.** `-p persistant-relational` runs only this crate's own tests (unit tests in `src`, no `tests/` directory until this PR). Most of the crate is exercised by the database suites in `persistant-sqlx` and `persistant-kv` (SQLite, PostgreSQL, MySQL), which this command does not run. A "missed" below therefore usually means **not exercised by this run, no result**, not "no test anywhere would notice". Neither a caught nor a missed claim is made for those.
+
+Missed, by file: `conformance.rs` 152, `catalog.rs` 55, `migrate_conformance.rs` 40, `bounded.rs` 23, `sweep.rs` 15, `speed.rs` 15, `pg_wire.rs` 15, `value.rs` 14, `advisory.rs` 14, `row.rs` 12, `fault.rs` 11, `traced.rs` 10, `error.rs` 6, `bound.rs` 4, `require.rs` 2, `migrate.rs`, `contract.rs`, `backend.rs` 1 each (391).
+
+**Killers written (this PR):** `tests/mutation_survivors.rs`: `Row::bytes`, `Row::int`, `Row::text` (`value.rs:92`-`:109`) and `RelError::constraint`, `RelError::server_error` (`error.rs:170`-`:185`). They pass on unmutated code; **the mutation effect was not re-measured**.
+
+**Not killed, the row stays open:** every other survivor. Next steps: rerun `conformance.rs`, `catalog.rs`, `migrate_conformance.rs`, `bounded.rs`, `sweep.rs`, `speed.rs`, `advisory.rs`, `fault.rs`, `traced.rs` against the `persistant-sqlx` SQLite tests (a throwaway shim, never committed), then read the survivors by name; `pg_wire.rs` and the PostgreSQL-only code need a server. The remaining small ones (`row.rs` 12, `bound.rs` 4, `require.rs` 2, `contract.rs`, `backend.rs`, `migrate.rs`) have **no killer yet**.
