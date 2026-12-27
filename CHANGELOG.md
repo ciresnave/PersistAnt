@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.33 — test: persistant-sqlx tests for two persistant-kv mutation survivors (the lost-key cap in durability verify, stale keys in the transaction leaf)
+
+Adds a `durability_sqlite` assertion that `verify` lists exactly the first eight lost keys of a run that loses more, and a `kv_in_tx_sqlite` test that the transaction leaf passes when an earlier run left `new` and `claimed` behind. Both pass on unmutated code; the mutation effect was not re-measured (no new mutation runs were queued). `docs/MUTATION.md` says so.
+
 ## 0.30.32 — test: persistant-kv tests for the mutation survivors in stats, speed, fault, traced, copy, durability, tx_conformance and conformance
 
 Adds unit tests in `persistant-kv` for the survivors of the mutation run in `stats.rs`, `speed.rs`, `fault.rs`, `traced.rs`, `copy.rs`, `durability.rs`, `tx_conformance.rs` and `conformance.rs` (the last with a `MemoryKv` wrapper that lies in one chosen way). `docs/MUTATION.md` records the scoped reruns with their `--list` controls, the survivors that remain and why, and what is still queued (`on_relational.rs`: 98 of 165 run, 67 queued, no result).
