@@ -2128,3 +2128,60 @@ pub async fn certify_leaves<R: RelationalBackend>(
     }
     out
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    //! Which known-bad controls each leaf runs, pinned leaf by leaf: a leaf with no control stays
+    //! on whatever the backend does, so an emptied list is invisible to `certify` itself.
+    use super::{Defect, Leaf};
+
+    #[test]
+    fn each_leaf_names_the_defects_it_must_catch() {
+        for leaf in Leaf::ALL {
+            let want: &[Defect] = match leaf {
+                Leaf::Values => &[Defect::LossyBytes],
+                Leaf::Transaction
+                | Leaf::IsolationNoDirtyRead
+                | Leaf::IsolationRepeatableRead
+                | Leaf::IsolationSerializable
+                | Leaf::Savepoint
+                | Leaf::RowLock
+                | Leaf::SkipLocked
+                | Leaf::AdvisoryLock
+                | Leaf::SessionSetting => &[Defect::NoTransactions],
+                Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
+                Leaf::UniqueClassified
+                | Leaf::ConstraintName
+                | Leaf::NotNullClassified
+                | Leaf::UnavailableClassified => &[Defect::UnclassifiedErrors],
+                _ => &[],
+            };
+            assert_eq!(leaf.defects(), want, "{}", leaf.id());
+        }
+    }
+
+    #[test]
+    fn the_constraint_leaves_run_an_unconstrained_control() {
+        let with: Vec<&str> = Leaf::ALL
+            .iter()
+            .filter(|l| l.has_unconstrained_control())
+            .map(|l| l.id())
+            .collect();
+        assert_eq!(
+            with,
+            [
+                "rel.foreign_key",
+                "rel.check_constraint",
+                "rel.upsert_where",
+                "rel.trigger",
+                "rel.unique_index.partial",
+                "rel.unique_index.expression",
+                "rel.json",
+                "rel.array",
+                "rel.catalog",
+                "rel.error.constraint_name",
+                "rel.error.not_null",
+            ]
+        );
+    }
+}
