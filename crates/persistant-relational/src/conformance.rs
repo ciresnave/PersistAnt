@@ -2184,4 +2184,63 @@ mod mutation_survivor_tests {
             ]
         );
     }
+
+    #[test]
+    fn placeholders_and_table_options_follow_the_dialect() {
+        use super::Sql;
+        use crate::Dialect;
+        assert_eq!(Sql(Dialect::Postgres).p(2), "$2");
+        assert_eq!(Sql(Dialect::Sqlite).p(2), "?2");
+        assert_eq!(Sql(Dialect::MySql).p(2), "?");
+        assert_eq!(Sql(Dialect::MariaDb).p(3), "?");
+        assert_eq!(Sql(Dialect::MySql).tail(), " ENGINE=InnoDB");
+        assert_eq!(Sql(Dialect::MariaDb).tail(), " ENGINE=InnoDB");
+        assert_eq!(Sql(Dialect::Postgres).tail(), "");
+        assert_eq!(Sql(Dialect::Sqlite).tail(), "");
+    }
+
+    #[test]
+    fn only_the_four_known_dialects_are_supported() {
+        use super::{Failure, supported};
+        use crate::{Dialect, RelError};
+        for d in [
+            Dialect::Postgres,
+            Dialect::Sqlite,
+            Dialect::MySql,
+            Dialect::MariaDb,
+        ] {
+            assert!(supported(&d).is_ok(), "{d}");
+        }
+        assert!(matches!(
+            supported(&Dialect::Other("duckdb".into())),
+            Err(Failure::Backend(RelError::Unsupported(_)))
+        ));
+    }
+
+    #[test]
+    fn column_types_follow_the_dialect() {
+        use super::{Sql, Ty};
+        use crate::Dialect;
+        let all = [
+            Dialect::Postgres,
+            Dialect::Sqlite,
+            Dialect::MySql,
+            Dialect::MariaDb,
+        ];
+        for d in &all {
+            assert_eq!(Sql(d.clone()).ty(Ty::Int), "BIGINT", "{d}");
+        }
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Text), "TEXT");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Text), "TEXT");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Text), "VARCHAR(255)");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Text), "VARCHAR(255)");
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Bytes), "BYTEA");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Bytes), "BLOB");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Bytes), "LONGBLOB");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Bytes), "LONGBLOB");
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Float), "DOUBLE PRECISION");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Float), "DOUBLE");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Float), "DOUBLE");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Float), "DOUBLE");
+    }
 }

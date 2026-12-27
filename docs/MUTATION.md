@@ -300,3 +300,59 @@ Missed, by what the leaf is: most of the 88 sit in leaves **SQLite refuses** (th
 
 Left (29, by name): the `Defective` wrapper's pass-through methods (`backend`, `version`, `execute`, `query`, `commit`, `rollback` on the backend and the transaction, `:279`-`:376`) and `lossy` (`:319`), which only matter when a defect makes a leaf lie and no test asserts the wrapper itself; `Sql::p` Sqlite arm (`:419`), `Sql::tail` (`:440`, `:441`), `supported` (`:453`); `serializable` (`:864`, `:899`); `trigger::clean` (`:1379`) and its `contains(WHY)` guard (`:1439`); `json` (`:1473`, `:1505`); `session_setting::clean` (`:1700`) and its guards (`:1737`, `:1758`); `certify_leaves` (`:2108`). **Killers not yet written**; the `clean` helpers and the `contains(WHY)` guards may be equivalent (a leftover table or a message check that always holds on these servers), but that is not shown.
 
+### Killers for the wrapper and `Sql` survivors of `conformance.rs` (lane/mutation-kill-1)
+
+Command: `python C:/Projects/tools/build-slot.py -- cargo mutants -p persistant-relational --all-features --file crates/persistant-relational/src/conformance.rs --re 'conformance.rs:(2[7-9][0-9]|3[0-9][0-9]|4[0-5][0-9]):' -j1 --timeout-multiplier 3 --minimum-test-timeout 120 --output C:/cb/kill2-out`, at the branch head `0bbc34c` plus a **throwaway shim, never committed** (`sqlite = []` feature, `persistant-sqlx[sqlite]` as a dev-dependency, `[[test]]` entries for `rel_certify_sqlite` and `rel_defective_sqlite`), SQLite only, **jobs=1, target dir C:/cb/kill2**. `--list` control 43; baseline 76 s build + 4 s test; limit 120 s. **43 tested: 27 caught, 3 missed, 11 unviable, 2 timeouts** (27 + 3 + 11 + 2 = 43). The red test of each mutant is read from that mutant's cargo-mutants log (`mutants.out/log/`), not counted:
+
+| Mutant (`conformance.rs`) | Killed red by |
+|---|---|
+| `:279` `Defective::backend` to `""` / `"xyzzy"`; `:283` `version` to `""` / `"xyzzy"` | `the_wrapper_names_the_wrapped_backend` |
+| `:291` `Defective::execute` to `Ok(0)` / `Ok(1)` | `statements_pass_through_with_their_counts_and_rows`, `lossy_bytes_cut_a_byte_parameter_to_its_first_byte_and_nothing_else`, `unclassified_errors_come_back_as_backend_errors_only_under_that_defect` |
+| `:298` `Defective::query` to `Ok(vec![])` | `statements_pass_through_with_their_counts_and_rows` |
+| `:319` `lossy` to `vec![]` | `lossy_bytes_cut_a_byte_parameter_to_its_first_byte_and_nothing_else` |
+| `:340` `DefectiveTx::execute` to `Ok(0)` / `Ok(1)` | `a_real_transaction_commits_and_rolls_back_through_the_wrapper`, `without_transactions_statements_run_at_once_and_savepoints_are_no_ops` |
+| `:348:20` guard to `true`; `:350:21` `\|\|` to `&&` | `without_transactions_statements_run_at_once_and_savepoints_are_no_ops` |
+| `:359` `DefectiveTx::query` to `Ok(vec![])` | the same two tests as `:340` |
+| `:369` `DefectiveTx::commit` to `Ok(())` | `a_real_transaction_commits_and_rolls_back_through_the_wrapper` |
+| `:417`, `:418`, `:419` `Sql::p` (empty, `xyzzy`, the Postgres and the SQLite arm); `:440`, `:441` `Sql::tail` | `placeholders_and_table_options_follow_the_dialect` |
+| `:453` `supported` to `Ok(())` | `only_the_four_known_dialects_are_supported` |
+| `:425` `Sql::ty` to `""` / `"xyzzy"` | **missed in this run**: SQLite accepts any column type name. New unit test `column_types_follow_the_dialect` pins all twelve (dialect, type) strings; it passes on unmutated code; **re-measured** (second run below): both mutants caught, red by `column_types_follow_the_dialect`. |
+
+Not killed by these tests: `:376` `DefectiveTx::rollback` to `Ok(())`: **equivalent, reasoned, not proven**: on a real transaction the mutant skips the call, and the transaction is then dropped, which rolls it back (the same effect); the test `a_real_transaction_commits_and_rolls_back_through_the_wrapper` does check the rolled-back row is absent. The two timeouts, `:348:20` (guard to `false`) and `:349:21` (`||` to `&&`, both in `DefectiveTx::execute`): with the guard off a `SAVEPOINT` runs on the pool and leaks a transaction, which blocks the next statement. **Counted as detected by timeout**, on the same-command baseline measured three times (second run below): 4.6 s, 4.3 s and 4.4 s of test, each exit 0 and none hanging, against a limit of 120 s (ratio 120 / 4.4 = 27); both mutants timed out at that limit again in the second run.
+
+The leaf-internal survivors `serializable` (`:864`, `:899`), `trigger` (`:1379`, `:1439`), `json` (`:1473`, `:1505`), `session_setting` (`:1700`, `:1737`, `:1758`) and `certify_leaves` (`:2108`) are killed in the next section.
+
+### Killers for the leaf-internal survivors of `conformance.rs` (lane/mutation-kill-1)
+
+New test file `crates/persistant-sqlx/tests/rel_leaf_faults.rs`: a test-only wrapper over a real backend that alters one statement result per test (a hook), counts the faults that fired and the commits and rollbacks, and runs one leaf through it. Each fault test also states that the fault fired.
+
+Command: `python C:/Projects/tools/build-slot.py -- cargo mutants -p persistant-relational --all-features --file crates/persistant-relational/src/conformance.rs --re 'conformance.rs:(864|899|1379|1439|1473|1505|1700|1737|1758|2108):' -j1 --timeout-multiplier 3 --minimum-test-timeout 120 --output C:/cb/kill4-out`, with `RUST_TEST_THREADS=1` (the tests share one server's tables; a first run without it failed its unmutated baseline and tested nothing), a **throwaway shim, never committed** (`sqlite`, `postgres`, `mysql` features, `persistant-sqlx` as a dev-dependency, `[[test]]` entries for `rel_leaf_faults`, `rel_certify_server` and `rel_certify_sqlite`), **jobs=1, target dir C:/cb/kill4**, PostgreSQL 17 and MariaDB 11.4 (the pinned digests above) in containers of the run's own, removed afterwards. `--list` control 18; baseline 206 s build + 20 s test; limit 120 s. **18 tested: 18 caught, 0 missed, 0 unviable, 0 timeouts** (18 + 0 + 0 + 0 = 18). The red tests of each mutant, read from its cargo-mutants log:
+
+| Mutant (`conformance.rs`) | Killed red by |
+|---|---|
+| `1379:9: replace trigger::clean -> Result<(), RelError> with Ok(())` | `trigger_leaf_drops_what_it_made_and_what_an_earlier_run_left`, `trigger_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal` |
+| `1439:23: replace match guard e.to_string().contains(WHY) with true in trigger` | `trigger_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal` |
+| `1439:23: replace match guard e.to_string().contains(WHY) with false in trigger` | `every_leaf_is_decided_on_mysql`, `every_leaf_is_decided_on_postgres` |
+| `1473:9: delete match arm Dialect::Postgres in json` | `json_unconstrained_control_on_postgres_is_decided_not_unsupported` |
+| `1505:27: replace != with == in json` | `every_leaf_is_decided_on_mysql`, `every_leaf_is_decided_on_postgres` |
+| `1505:32: replace || with && in json` | `json_filter_that_finds_the_wrong_row_is_wrong` |
+| `1505:50: replace != with == in json` | `every_leaf_is_decided_on_mysql`, `every_leaf_is_decided_on_postgres` |
+| `1700:9: replace session_setting::clean -> Result<(), RelError> with Ok(())` | `session_setting_leaf_commits_one_transaction_and_rolls_back_the_other`, `session_setting_leaf_drops_what_it_made_and_what_an_earlier_run_left`, `session_setting_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal` |
+| `1737:23: replace match guard e.to_string().contains(WHY) with true in session_setting` | `session_setting_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal` |
+| `1737:23: replace match guard e.to_string().contains(WHY) with false in session_setting` | `every_leaf_is_decided_on_postgres` |
+| `1758:23: replace && with || in session_setting` | `session_setting_leaf_commits_one_transaction_and_rolls_back_the_other` |
+| `2108:38: replace && with || in certify_leaves` | `a_leaf_whose_controls_do_not_hold_is_not_enabled` |
+| `864:16: delete ! in serializable` | `every_leaf_is_decided_on_postgres` |
+| `864:20: replace && with || in serializable` | `every_leaf_is_decided_on_postgres` |
+| `864:23: delete ! in serializable` | `serializable_where_both_transactions_are_refused_is_wrong`, `serializable_where_one_transaction_is_refused_passes` |
+| `899:29: replace match guard rows.len() == 1 with true in serializable` | `serializable_where_the_row_vanishes_from_a_lock_probe_is_wrong` |
+| `899:29: replace match guard rows.len() == 1 with false in serializable` | `every_leaf_is_decided_on_mysql` |
+| `899:40: replace == with != in serializable` | `every_leaf_is_decided_on_mysql` |
+
+Mutants killed by `every_leaf_is_decided_on_*` were killed by the earlier whole-suite tests; the survivors of the first run among these lines are the ones whose killers are the `rel_leaf_faults` tests (`:864:23`, `:899:29` true, `:1379`, `:1439:23` true, `:1473`, `:1505:32`, `:1700`, `:1737:23` true, `:1758`, `:2108`). Not covered: the `Failure::Backend` arms of the same leaves on other dialects.
+
+#### Second run: `Sql::ty` and the two timeouts
+
+Same throwaway shim (SQLite, never committed; `rel_certify_sqlite`, `rel_defective_sqlite`), **jobs=1, target dir C:/cb/kill5**, `--re 'conformance.rs:(348|349|425):'`, `--list` control 5, limit 120 s. The same test command as the mutation run (`cargo test -p persistant-relational --all-features`), unmutated, three timed runs: **4.6 s, 4.3 s, 4.4 s**, all exit 0. **5 tested: 3 caught, 0 missed, 0 unviable, 2 timeouts** (3 + 0 + 0 + 2 = 5): `:348:20` guard to `true` red by `without_transactions_statements_run_at_once_and_savepoints_are_no_ops`; `:425` `Sql::ty` to `""` and to `"xyzzy"` red by `column_types_follow_the_dialect`; `:348:20` guard to `false` and `:349:21` timed out (ratio 27, above), detected by timeout.
+
+Every missed mutant of the `conformance.rs` rerun that this branch took on (the 29 of the server rerun, plus `Sql::ty`, which the SQLite-only run showed) now has a named killer, except `:376`, which is equivalent, reasoned, not proven. The 2 timeouts are counted separately, as detected by timeout (above).
