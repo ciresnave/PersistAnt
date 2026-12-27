@@ -9,7 +9,9 @@
 
 use persistant_core::{Config, Reason};
 use persistant_kv::KvOnRelational;
-use persistant_kv::durability::{Mode, Run, Target, certify_process, child_loop, maybe_run_child};
+use persistant_kv::durability::{
+    Mode, Run, Target, certify_process, child_loop, maybe_run_child, verify,
+};
 use persistant_relational::RelationalBackend;
 use persistant_sqlx::SqliteBackend;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -108,6 +110,19 @@ fn main() {
             "ok: in-memory database is caught as losing writes ({})",
             row.note
         );
+
+        // `verify` lists at most the first eight lost keys: a run that loses more than eight lists
+        // exactly eight (the first eight), not one and not all (mutation survivor durability.rs:184).
+        let out = verify("memory", Mode::Honest, 20, || open("memory"))
+            .await
+            .expect("verify");
+        assert!(out.acked >= 20, "the child acknowledged {}", out.acked);
+        assert_eq!(
+            out.lost,
+            (0..8).collect::<Vec<u32>>(),
+            "the cap on the lost list"
+        );
+        println!("ok: verify lists eight lost keys, no more, no fewer");
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
