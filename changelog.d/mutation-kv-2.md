@@ -1,0 +1,3 @@
+kind: test: persistant-kv `conformance.rs` survivors of a scoped `cargo mutants` rerun have named killers (13 tests in `mutation_survivor_tests`), two survivors are recorded as not killed, the rest as equivalent by reasoning
+---
+The rerun of `crates/persistant-kv/src/conformance.rs` at `c20ed9f` listed 47 mutants: 19 caught, 26 missed, 2 unviable, 0 timeouts. New tests for the survivors use a counted fault in a correct `MemoryKv` and assert the failure text; each was run red against its mutant by hand. `docs/MUTATION.md` has the record, including the one test that was wrong and was deleted before it was committed.
