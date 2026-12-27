@@ -300,3 +300,25 @@ Missed, by what the leaf is: most of the 88 sit in leaves **SQLite refuses** (th
 
 Left (29, by name): the `Defective` wrapper's pass-through methods (`backend`, `version`, `execute`, `query`, `commit`, `rollback` on the backend and the transaction, `:279`-`:376`) and `lossy` (`:319`), which only matter when a defect makes a leaf lie and no test asserts the wrapper itself; `Sql::p` Sqlite arm (`:419`), `Sql::tail` (`:440`, `:441`), `supported` (`:453`); `serializable` (`:864`, `:899`); `trigger::clean` (`:1379`) and its `contains(WHY)` guard (`:1439`); `json` (`:1473`, `:1505`); `session_setting::clean` (`:1700`) and its guards (`:1737`, `:1758`); `certify_leaves` (`:2108`). **Killers not yet written**; the `clean` helpers and the `contains(WHY)` guards may be equivalent (a leftover table or a message check that always holds on these servers), but that is not shown.
 
+### Killers for the wrapper and `Sql` survivors of `conformance.rs` (lane/mutation-kill-1)
+
+Command: `python C:/Projects/tools/build-slot.py -- cargo mutants -p persistant-relational --all-features --file crates/persistant-relational/src/conformance.rs --re 'conformance.rs:(2[7-9][0-9]|3[0-9][0-9]|4[0-5][0-9]):' -j1 --timeout-multiplier 3 --minimum-test-timeout 120 --output C:/cb/kill2-out`, at the branch head `0bbc34c` plus a **throwaway shim, never committed** (`sqlite = []` feature, `persistant-sqlx[sqlite]` as a dev-dependency, `[[test]]` entries for `rel_certify_sqlite` and `rel_defective_sqlite`), SQLite only, **jobs=1, target dir C:/cb/kill2**. `--list` control 43; baseline 76 s build + 4 s test; limit 120 s. **43 tested: 27 caught, 3 missed, 11 unviable, 2 timeouts** (27 + 3 + 11 + 2 = 43). The red test of each mutant is read from that mutant's cargo-mutants log (`mutants.out/log/`), not counted:
+
+| Mutant (`conformance.rs`) | Killed red by |
+|---|---|
+| `:279` `Defective::backend` to `""` / `"xyzzy"`; `:283` `version` to `""` / `"xyzzy"` | `the_wrapper_names_the_wrapped_backend` |
+| `:291` `Defective::execute` to `Ok(0)` / `Ok(1)` | `statements_pass_through_with_their_counts_and_rows`, `lossy_bytes_cut_a_byte_parameter_to_its_first_byte_and_nothing_else`, `unclassified_errors_come_back_as_backend_errors_only_under_that_defect` |
+| `:298` `Defective::query` to `Ok(vec![])` | `statements_pass_through_with_their_counts_and_rows` |
+| `:319` `lossy` to `vec![]` | `lossy_bytes_cut_a_byte_parameter_to_its_first_byte_and_nothing_else` |
+| `:340` `DefectiveTx::execute` to `Ok(0)` / `Ok(1)` | `a_real_transaction_commits_and_rolls_back_through_the_wrapper`, `without_transactions_statements_run_at_once_and_savepoints_are_no_ops` |
+| `:348:20` guard to `true`; `:350:21` `\|\|` to `&&` | `without_transactions_statements_run_at_once_and_savepoints_are_no_ops` |
+| `:359` `DefectiveTx::query` to `Ok(vec![])` | the same two tests as `:340` |
+| `:369` `DefectiveTx::commit` to `Ok(())` | `a_real_transaction_commits_and_rolls_back_through_the_wrapper` |
+| `:417`, `:418`, `:419` `Sql::p` (empty, `xyzzy`, the Postgres and the SQLite arm); `:440`, `:441` `Sql::tail` | `placeholders_and_table_options_follow_the_dialect` |
+| `:453` `supported` to `Ok(())` | `only_the_four_known_dialects_are_supported` |
+| `:425` `Sql::ty` to `""` / `"xyzzy"` | **missed in this run**: SQLite accepts any column type name. New unit test `column_types_follow_the_dialect` pins all twelve (dialect, type) strings; it passes on unmutated code and **its effect is not re-measured**. |
+
+Not killed by these tests: `:376` `DefectiveTx::rollback` to `Ok(())`: **equivalent, reasoned, not proven**: on a real transaction the mutant skips the call, and the transaction is then dropped, which rolls it back (the same effect); the test `a_real_transaction_commits_and_rolls_back_through_the_wrapper` does check the rolled-back row is absent. The two timeouts, `:348:20` (guard to `false`) and `:349:21` (`||` to `&&`, both in `DefectiveTx::execute`), are **unconfirmed** and counted neither caught nor missed: with the guard off a `SAVEPOINT` runs on the pool and leaks a transaction, which most likely blocks the next statement, but one sample at a 120 s limit against an 80 s baseline is not a baseline that never hangs.
+
+Still open from the 29: the leaf-internal survivors `serializable` (`:864`, `:899`), `trigger` (`:1379` `clean`, `:1439` guard), `json` (`:1473`, `:1505`), `session_setting` (`:1700` `clean`, `:1737`, `:1758` guards) and `certify_leaves` (`:2108`): they need a server, or a backend that misbehaves in a named way; killers not yet written.
+

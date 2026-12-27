@@ -2216,4 +2216,31 @@ mod mutation_survivor_tests {
             Err(Failure::Backend(RelError::Unsupported(_)))
         ));
     }
+
+    #[test]
+    fn column_types_follow_the_dialect() {
+        use super::{Sql, Ty};
+        use crate::Dialect;
+        let all = [
+            Dialect::Postgres,
+            Dialect::Sqlite,
+            Dialect::MySql,
+            Dialect::MariaDb,
+        ];
+        for d in &all {
+            assert_eq!(Sql(d.clone()).ty(Ty::Int), "BIGINT", "{d}");
+        }
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Text), "TEXT");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Text), "TEXT");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Text), "VARCHAR(255)");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Text), "VARCHAR(255)");
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Bytes), "BYTEA");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Bytes), "BLOB");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Bytes), "LONGBLOB");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Bytes), "LONGBLOB");
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Float), "DOUBLE PRECISION");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Float), "DOUBLE");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Float), "DOUBLE");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Float), "DOUBLE");
+    }
 }
