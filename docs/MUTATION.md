@@ -322,3 +322,32 @@ Not killed by these tests: `:376` `DefectiveTx::rollback` to `Ok(())`: **equival
 
 Still open from the 29: the leaf-internal survivors `serializable` (`:864`, `:899`), `trigger` (`:1379` `clean`, `:1439` guard), `json` (`:1473`, `:1505`), `session_setting` (`:1700` `clean`, `:1737`, `:1758` guards) and `certify_leaves` (`:2108`): they need a server, or a backend that misbehaves in a named way; killers not yet written.
 
+### Killers for the leaf-internal survivors of `conformance.rs` (lane/mutation-kill-1)
+
+New test file `crates/persistant-sqlx/tests/rel_leaf_faults.rs`: a test-only wrapper over a real backend that alters one statement result per test (a hook), counts the faults that fired and the commits and rollbacks, and runs one leaf through it. Each fault test also states that the fault fired.
+
+Command: `python C:/Projects/tools/build-slot.py -- cargo mutants -p persistant-relational --all-features --file crates/persistant-relational/src/conformance.rs --re 'conformance.rs:(864|899|1379|1439|1473|1505|1700|1737|1758|2108):' -j1 --timeout-multiplier 3 --minimum-test-timeout 120 --output C:/cb/kill4-out`, with `RUST_TEST_THREADS=1` (the tests share one server's tables; a first run without it failed its unmutated baseline and tested nothing), a **throwaway shim, never committed** (`sqlite`, `postgres`, `mysql` features, `persistant-sqlx` as a dev-dependency, `[[test]]` entries for `rel_leaf_faults`, `rel_certify_server` and `rel_certify_sqlite`), **jobs=1, target dir C:/cb/kill4**, PostgreSQL 17 and MariaDB 11.4 (the pinned digests above) in containers of the run's own, removed afterwards. `--list` control 18; baseline 206 s build + 20 s test; limit 120 s. **18 tested: 18 caught, 0 missed, 0 unviable, 0 timeouts** (18 + 0 + 0 + 0 = 18). The red tests of each mutant, read from its cargo-mutants log:
+
+| Mutant (`conformance.rs`) | Killed red by |
+|---|---|
+| `1379:9: replace trigger::clean -> Result<(), RelError> with Ok(())` | `trigger_leaf_drops_what_it_made_and_what_an_earlier_run_left`, `trigger_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal` |
+| `1439:23: replace match guard e.to_string().contains(WHY) with true in trigger` | `trigger_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal` |
+| `1439:23: replace match guard e.to_string().contains(WHY) with false in trigger` | `every_leaf_is_decided_on_mysql`, `every_leaf_is_decided_on_postgres` |
+| `1473:9: delete match arm Dialect::Postgres in json` | `json_unconstrained_control_on_postgres_is_decided_not_unsupported` |
+| `1505:27: replace != with == in json` | `every_leaf_is_decided_on_mysql`, `every_leaf_is_decided_on_postgres` |
+| `1505:32: replace || with && in json` | `json_filter_that_finds_the_wrong_row_is_wrong` |
+| `1505:50: replace != with == in json` | `every_leaf_is_decided_on_mysql`, `every_leaf_is_decided_on_postgres` |
+| `1700:9: replace session_setting::clean -> Result<(), RelError> with Ok(())` | `session_setting_leaf_commits_one_transaction_and_rolls_back_the_other`, `session_setting_leaf_drops_what_it_made_and_what_an_earlier_run_left`, `session_setting_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal` |
+| `1737:23: replace match guard e.to_string().contains(WHY) with true in session_setting` | `session_setting_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal` |
+| `1737:23: replace match guard e.to_string().contains(WHY) with false in session_setting` | `every_leaf_is_decided_on_postgres` |
+| `1758:23: replace && with || in session_setting` | `session_setting_leaf_commits_one_transaction_and_rolls_back_the_other` |
+| `2108:38: replace && with || in certify_leaves` | `a_leaf_whose_controls_do_not_hold_is_not_enabled` |
+| `864:16: delete ! in serializable` | `every_leaf_is_decided_on_postgres` |
+| `864:20: replace && with || in serializable` | `every_leaf_is_decided_on_postgres` |
+| `864:23: delete ! in serializable` | `serializable_where_both_transactions_are_refused_is_wrong`, `serializable_where_one_transaction_is_refused_passes` |
+| `899:29: replace match guard rows.len() == 1 with true in serializable` | `serializable_where_the_row_vanishes_from_a_lock_probe_is_wrong` |
+| `899:29: replace match guard rows.len() == 1 with false in serializable` | `every_leaf_is_decided_on_mysql` |
+| `899:40: replace == with != in serializable` | `every_leaf_is_decided_on_mysql` |
+
+Mutants killed by `every_leaf_is_decided_on_*` were killed by the earlier whole-suite tests; the survivors of the first run among these lines are the ones whose killers are the `rel_leaf_faults` tests (`:864:23`, `:899:29` true, `:1379`, `:1439:23` true, `:1473`, `:1505:32`, `:1700`, `:1737:23` true, `:1758`, `:2108`). Not covered: the `Failure::Backend` arms of the same leaves on other dialects.
+
