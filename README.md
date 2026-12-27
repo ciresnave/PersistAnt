@@ -137,7 +137,7 @@ assert_eq!(store.read("greeting")?, b"hello");
 ```
 
 **Cost** (measured once by hand, not re-run by CI). Each call crosses to the worker and back: about 40 to 60 microseconds on the `memory` backend
-(median, 1 byte to 4 KiB, one Windows 11 machine, taken on the code of commit `e734735`; the facade and the example are unchanged on `0ceb7b1`, the 0.4.1 release). On `fs` the larger cost is OpenDAL's file path: for a
+(median, 1 byte to 4 KiB, one Windows 11 machine; run `cargo run --release --example blocking_cost` for your own). On `fs` the larger cost is OpenDAL's file path: for a
 4 KiB value a read took about 1.5 ms against 0.1 ms for `std::fs::read`, and an atomic replace about 5 ms
 against 0.7 ms for a plain, non-atomic `std::fs::write` (the sync before the rename). For multi-MiB values the
 ratio falls to roughly 1.2 to 1.7 times `std::fs`. `cargo run --release --example blocking_cost` measures it on
@@ -163,7 +163,7 @@ show that a program refuses a weaker production backend. Wrappers nest.
    atomic path checks then renames and two creators can both pass. So on `fs` a program cannot have
    both atomic replace and exclusive create from OpenDAL 0.60: declaring both is refused at open. (The blob driver
    behind the registry's `fs` backend, `persistant::opendal_driver`, does create exclusively under `atomic_write_dir`
-   itself, since 0.9.41; the matrix rows `blob.create_exclusive` for `opendal-fs` with `atomic_write_dir=set` are `yes`.)
+   itself (see [`CHANGELOG.md`](https://github.com/ciresnave/PersistAnt/blob/main/CHANGELOG.md)); the matrix rows `blob.create_exclusive` for `opendal-fs` with `atomic_write_dir=set` are `yes`.)
 2. **Atomic replace.** OpenDAL's `fs` service writes atomically only when `atomic_write_dir` is configured;
    PersistAnt refuses `fs` without it when atomic replace is declared, and tests the real service.
 3. **Typed records with schema versions**, and **test fakes**: in-memory, capability-masking and
@@ -183,7 +183,7 @@ locks. The kind crates have what can be given honestly:
 
 ## Direction
 
-**This crate is the blob and record-by-key part of a wider layer.** On 2026-10-11 the scope was widened:
+**This crate is the blob and record-by-key part of a wider layer.** The scope has been widened (see `CHANGELOG.md`):
 PersistAnt is to be the one persistence layer for every kind of persistence, relational databases
 included, organised as one capability vocabulary with a crate per kind. The design, with the evidence
 behind it and the decisions still open, is
@@ -235,8 +235,8 @@ unchanged; these features, all off by default, re-export the rest under one modu
   database, leases, contract tests.
 - `relational` as `persistant::relational`: a deliberately small database trait and typed errors.
 - `opendal-driver` as `persistant::opendal_driver`: the blob driver and `ProcessLock`.
-- `sqlx-driver` as `persistant::sqlx_driver`: SQLite, MySQL and MariaDB over sqlx. PostgreSQL is its own feature since
-  0.30.0: `registry-postgres` (or `persistant-sqlx/postgres`); see `docs/UPGRADING.md`. **Needs Rust 1.95**, as does every
+- `sqlx-driver` as `persistant::sqlx_driver`: SQLite, MySQL and MariaDB over sqlx. PostgreSQL is its own feature:
+  `registry-postgres` (or `persistant-sqlx/postgres`); see `docs/UPGRADING.md`. **Needs Rust 1.95**, as does every
   crate here (OpenDAL 0.60 is 1.95).
 - `registry-redis` (Redis and Valkey) and `registry-tokio-postgres` (PostgreSQL over `tokio-postgres`) add the
   `redis`, `valkey` and `tokio-postgres` backends to the registry; `all-backends` is every one.
@@ -261,7 +261,7 @@ A name whose backend cannot give a requested capability is refused at the open, 
 - **Endpoint:** `Endpoint::None` (`memory`), `Endpoint::path(dir_or_file)` (`fs`, `sqlite*`) or
   `Endpoint::url_env("VAR")` (`postgres`, `mysql`, `mariadb`: the URL is read from that environment
   variable when the backend opens, so it is never in your code or in a `Debug` print). `Endpoint::Url` is
-  deprecated since 0.17.0. A connection string with no TLS mode requires TLS.
+  deprecated (see `CHANGELOG.md`). A connection string with no TLS mode requires TLS.
 - **Atomic replace** on this route is the capability id `blob.replace_atomic`. The `fs` backend sets up its own scratch directory (`<dir>.persistant-atomic`, beside the directory you give), so you do not set `atomic_write_dir` here as you do for the `Store`.
 - **Durability** in `ProviderNeeds::new(ids, durability)`: `Volatile` (lost at exit), `Process` (survives
   the process exiting or crashing) or `Machine` (flushed to stable storage before it is acknowledged).
@@ -281,7 +281,7 @@ changed breaks the build instead of this page.
 
 ## Published versions
 
-Releases are on crates.io, and not every version number was published (0.4.5 to 0.4.7 were not). Check the registry, not this file, before depending on one.
+Releases are on crates.io, and not every version number was published. Check the registry, not this file, before depending on one.
 
 ## Licence
 
