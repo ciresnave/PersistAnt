@@ -33,12 +33,21 @@ fn main() {
 }
 ```
 
-Run it with `cargo run`: it prints nothing, and exit code 0 means the assert passed. The `registry` feature alone offers the `memory` and `fs` backends; the SQL and server ones are separate features (see below).
+Needs Rust 1.95 or newer (every crate here does). Run it with `cargo run`: it prints nothing, and exit code 0 means the assert passed. The `registry` feature alone offers the `memory` and `fs` backends; the SQL and server ones are separate features (see below).
 
 It states what the program needs (`kv.get`, `kv.put`; `Volatile` means losing the data at exit is fine), asks the
 registry for the backend named `memory`, and uses it. A backend that cannot give what was asked is refused at the
 open, by name. This block is the file `examples/hello.rs` (shown as plain text because it needs the `registry` feature, which a doc test of the default build does not have): CI builds and runs that file, and `tests/readme_hello.rs`
 fails if the two differ.
+
+**What a failure looks like.** Asking the `memory` backend for something it cannot give is refused at the open, naming the backend and the need (printed by a run of the same call with `lock.lease` added to the ids, and again with `Durability::Process`):
+
+```text
+no provider satisfies the need: [memory: lock.lease off(missing)]
+no provider satisfies the need: [memory: durability volatile]
+```
+
+A wrong value fails the `assert_eq!` as an ordinary Rust panic (`assertion `left == right` failed`, then the two values; a stored value prints as its bytes, `Some([119, 111, 114, 108, 100])` for `world`).
 
 ## Terms used in this file
 
@@ -53,7 +62,7 @@ fails if the two differ.
 - **Fencing token** (`lock.fencing`): a number that is strictly greater for each later holder of the same lease, so a resource can refuse a holder that has been replaced.
 - **`unverified(no row)`**: the backend and version that was opened has no recorded row in the matrix, so it is refused rather than guessed at.
 - **Canary**: a distinctive value written on purpose and then searched for as raw bytes in the files, to show whether a delete left it behind. A **known-bad control** is a variant that must fail the test, run to show the test can fail.
-- **`sqlite`, `sqlite-full`, `sqlite-secure`**: three registry names for a SQLite file. `sqlite` survives a process crash but not necessarily a power cut; `sqlite-full` sets `synchronous=FULL` so acknowledged writes are flushed; `sqlite-secure` also zeroes freed content on delete.
+- **`sqlite`, `sqlite-full`, `sqlite-secure`**: three registry names for a SQLite file. `sqlite` survives a process crash but not necessarily a power cut; `sqlite-full` sets `synchronous=FULL` so acknowledged writes are flushed; `sqlite-secure` has `sqlite`'s default durability (not `sqlite-full`'s) and also zeroes freed content on delete; none of the three has both.
 
 ## Records and the `Store`
 
@@ -178,7 +187,7 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
 
 ## What it does not do
 
-- **No SQL, queries, joins or secondary indexes, yet.** This crate is blob and record-by-key only.
+- **No SQL, queries, joins or secondary indexes on this `Store`.** It is blob and record-by-key only.
   OpenDAL's `postgresql`, `sqlite` and `redis` services are key/value tables, not SQL. Relational
   support is a separate part of this workspace (`persistant-relational`, `persistant-sqlx`), reached through
   the `relational` re-export; the `Store` here does not use it.
@@ -188,7 +197,7 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
 ## Limits
 
 - **Maximum value size cannot be refused on `memory` or `fs`.** OpenDAL reports `write_total_max_size: None`
-  for them, meaning unlimited, not unknown. `Need::MaxValueSize(n)` is refused only by a backend that
+  (its field for the largest total size one write may have) for them, meaning unlimited, not unknown. `Need::MaxValueSize(n)` is refused only by a backend that
   advertises a smaller ceiling (for example Cloudflare D1, 1 MB). The `blob.max_value_size` leaf (0.16.0) is tested on a capped in-memory store; `memory` and `fs` record it off as missing.
 - **`atomic_write_dir` must be on the same filesystem as the root and outside it.** PersistAnt checks that it
   is set, not where it is.
@@ -243,7 +252,7 @@ recorded test says so (`matrix/*.tsv`).
 ### Which backend, endpoint and example (the registry)
 
 Backend names for `registry::open_named(name, &endpoint, &needs)`: `memory` and `fs` (blob and key-value
-over blob; no locks, no leases), `fs-durable` (Unix and Windows: `fs` with directories synced; Machine for the blob and key-value leaves, scoped as in
+over blob; no locks, no leases; both in the `registry` feature, as is `fs-durable` on Unix and Windows), `fs-durable` (Unix and Windows: `fs` with directories synced; Machine for the blob and key-value leaves, scoped as in
 `docs/REGISTRY-FOR-STORE-USERS.md`), `sqlite`, `sqlite-full` and `sqlite-secure`, `postgres`, `tokio-postgres`, `mysql`,
 `mariadb` (relational, and key-value and leases over it), and `redis` and `valkey` (key-value and leases). A name whose backend cannot give a requested
 capability is refused at the open, with the unmet ids.
@@ -252,6 +261,7 @@ capability is refused at the open, with the unmet ids.
   `Endpoint::url_env("VAR")` (`postgres`, `mysql`, `mariadb`: the URL is read from that environment
   variable when the backend opens, so it is never in your code or in a `Debug` print). `Endpoint::Url` is
   deprecated since 0.17.0. A connection string with no TLS mode requires TLS.
+- **Atomic replace** on this route is the capability id `blob.replace_atomic`. The `fs` backend sets up its own scratch directory (`<dir>.persistant-atomic`, beside the directory you give), so you do not set `atomic_write_dir` here as you do for the `Store`.
 - **Durability** in `ProviderNeeds::new(ids, durability)`: `Volatile` (lost at exit), `Process` (survives
   the process exiting or crashing) or `Machine` (flushed to stable storage before it is acknowledged).
 - **Async or blocking:** `persistant::registry::open_named(..).await` and
