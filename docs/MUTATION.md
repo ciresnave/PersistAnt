@@ -316,11 +316,11 @@ Command: `python C:/Projects/tools/build-slot.py -- cargo mutants -p persistant-
 | `:369` `DefectiveTx::commit` to `Ok(())` | `a_real_transaction_commits_and_rolls_back_through_the_wrapper` |
 | `:417`, `:418`, `:419` `Sql::p` (empty, `xyzzy`, the Postgres and the SQLite arm); `:440`, `:441` `Sql::tail` | `placeholders_and_table_options_follow_the_dialect` |
 | `:453` `supported` to `Ok(())` | `only_the_four_known_dialects_are_supported` |
-| `:425` `Sql::ty` to `""` / `"xyzzy"` | **missed in this run**: SQLite accepts any column type name. New unit test `column_types_follow_the_dialect` pins all twelve (dialect, type) strings; it passes on unmutated code and **its effect is not re-measured**. |
+| `:425` `Sql::ty` to `""` / `"xyzzy"` | **missed in this run**: SQLite accepts any column type name. New unit test `column_types_follow_the_dialect` pins all twelve (dialect, type) strings; it passes on unmutated code; **re-measured** (second run below): both mutants caught, red by `column_types_follow_the_dialect`. |
 
-Not killed by these tests: `:376` `DefectiveTx::rollback` to `Ok(())`: **equivalent, reasoned, not proven**: on a real transaction the mutant skips the call, and the transaction is then dropped, which rolls it back (the same effect); the test `a_real_transaction_commits_and_rolls_back_through_the_wrapper` does check the rolled-back row is absent. The two timeouts, `:348:20` (guard to `false`) and `:349:21` (`||` to `&&`, both in `DefectiveTx::execute`), are **unconfirmed** and counted neither caught nor missed: with the guard off a `SAVEPOINT` runs on the pool and leaks a transaction, which most likely blocks the next statement, but one sample at a 120 s limit against an 80 s baseline is not a baseline that never hangs.
+Not killed by these tests: `:376` `DefectiveTx::rollback` to `Ok(())`: **equivalent, reasoned, not proven**: on a real transaction the mutant skips the call, and the transaction is then dropped, which rolls it back (the same effect); the test `a_real_transaction_commits_and_rolls_back_through_the_wrapper` does check the rolled-back row is absent. The two timeouts, `:348:20` (guard to `false`) and `:349:21` (`||` to `&&`, both in `DefectiveTx::execute`): with the guard off a `SAVEPOINT` runs on the pool and leaks a transaction, which blocks the next statement. **Counted as detected by timeout**, on the same-command baseline measured three times (second run below): 4.6 s, 4.3 s and 4.4 s of test, each exit 0 and none hanging, against a limit of 120 s (ratio 120 / 4.4 = 27); both mutants timed out at that limit again in the second run.
 
-Still open from the 29: the leaf-internal survivors `serializable` (`:864`, `:899`), `trigger` (`:1379` `clean`, `:1439` guard), `json` (`:1473`, `:1505`), `session_setting` (`:1700` `clean`, `:1737`, `:1758` guards) and `certify_leaves` (`:2108`): they need a server, or a backend that misbehaves in a named way; killers not yet written.
+The leaf-internal survivors `serializable` (`:864`, `:899`), `trigger` (`:1379`, `:1439`), `json` (`:1473`, `:1505`), `session_setting` (`:1700`, `:1737`, `:1758`) and `certify_leaves` (`:2108`) are killed in the next section.
 
 ### Killers for the leaf-internal survivors of `conformance.rs` (lane/mutation-kill-1)
 
@@ -351,3 +351,8 @@ Command: `python C:/Projects/tools/build-slot.py -- cargo mutants -p persistant-
 
 Mutants killed by `every_leaf_is_decided_on_*` were killed by the earlier whole-suite tests; the survivors of the first run among these lines are the ones whose killers are the `rel_leaf_faults` tests (`:864:23`, `:899:29` true, `:1379`, `:1439:23` true, `:1473`, `:1505:32`, `:1700`, `:1737:23` true, `:1758`, `:2108`). Not covered: the `Failure::Backend` arms of the same leaves on other dialects.
 
+#### Second run: `Sql::ty` and the two timeouts
+
+Same throwaway shim (SQLite, never committed; `rel_certify_sqlite`, `rel_defective_sqlite`), **jobs=1, target dir C:/cb/kill5**, `--re 'conformance.rs:(348|349|425):'`, `--list` control 5, limit 120 s. The same test command as the mutation run (`cargo test -p persistant-relational --all-features`), unmutated, three timed runs: **4.6 s, 4.3 s, 4.4 s**, all exit 0. **5 tested: 3 caught, 0 missed, 0 unviable, 2 timeouts** (3 + 0 + 0 + 2 = 5): `:348:20` guard to `true` red by `without_transactions_statements_run_at_once_and_savepoints_are_no_ops`; `:425` `Sql::ty` to `""` and to `"xyzzy"` red by `column_types_follow_the_dialect`; `:348:20` guard to `false` and `:349:21` timed out (ratio 27, above), detected by timeout.
+
+All 29 survivors of the `conformance.rs` rerun are now killed by a named test or reasoned: 28 killed (the 2 timeouts by the timeout), 1 equivalent, reasoned, not proven (`:376`).
