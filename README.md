@@ -14,6 +14,8 @@ give them, instead of silently doing something weaker.
 
 ## Hello
 
+To run it from a checkout of this repository: `cargo run --features registry --example hello`. To use it in your own project, add the crate and paste the block below into `main.rs`:
+
 ```sh
 cargo add persistant --features registry
 ```
@@ -105,7 +107,7 @@ assert_eq!(store.read("greeting")?, b"hello");
 # Ok::<(), persistant::Error>(())
 ```
 
-**Cost.** Each call crosses to the worker and back: about 40 to 60 microseconds on the `memory` backend
+**Cost** (measured once by hand, not re-run by CI). Each call crosses to the worker and back: about 40 to 60 microseconds on the `memory` backend
 (median, 1 byte to 4 KiB, one Windows 11 machine, taken on the code of commit `e734735`; the facade and the example are unchanged on `0ceb7b1`, the 0.4.1 release). On `fs` the larger cost is OpenDAL's file path: for a
 4 KiB value a read took about 1.5 ms against 0.1 ms for `std::fs::read`, and an atomic replace about 5 ms
 against 0.7 ms for a plain, non-atomic `std::fs::write` (the sync before the rename). For multi-MiB values the
@@ -146,7 +148,7 @@ locks. The kind crates have what can be given honestly:
 - on blob stores (`persistant::blob`): `ledger::Ledger`, a migration ledger (an exclusive claim, then a done
   marker; a migrator that died leaves a claim that names it), and `retention::purge_prefix_older_than`, for
   keys that carry their own time;
-- on key-value backends: leases and expiry (`kv.lease`, `kv.purge_expired`). Blob stores refuse them, having
+- on key-value backends: leases and expiry (`lock.lease`, `kv.purge_expired`). Blob stores refuse them, having
   no compare-and-delete (see `docs/DESIGN-NONSQL-HELPERS.md`);
 - a process lock (`persistant::opendal_driver`).
 
@@ -180,7 +182,7 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
   OpenDAL syncs the file, not the parent directory, before the rename.
 - **Atomic multi-key batches (`kv.batch_atomic`) are on SQLite, PostgreSQL, MySQL and MariaDB only.** A blob
   store (`memory` or `fs` through `KvOnBlob`) has no multi-key atomicity, so `KvOnBlob` refuses them at open and
-  the matrix has no `kv.batch_atomic.*` rows for it; where an embedded backend must batch atomically, use SQLite.
+  the matrix records every `kv.batch_atomic.*` leaf as `no` (missing) for it; where an embedded backend must batch atomically, use SQLite.
 - **Erased delete (`blob.delete_erased`, `kv.delete_erased`) says "contents overwritten", not "gone from the
   disk".** On `fs` the file is overwritten with zeros, synced, then unlinked; on SQLite `secure_delete` is turned on
   for the statement and the write-ahead log is truncated (a value an earlier plain `put` overwrote may still sit in free
