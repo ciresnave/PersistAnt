@@ -847,4 +847,4 @@ jobs:
   portfolio:
     permissions:
       contents: read
-    uses: ciresnave/coderipper/.github/workflows/portfolio.yml@c03f53c0705871580796691d966076fd03515e29 # 0.48.20
+    uses: ciresnave/coderipper/.github/workflows/portfolio.yml@28e8dec6ee5376835ad7f76ca94dec315a8232a7 # CodeRipper 0.52.7
