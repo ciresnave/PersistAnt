@@ -9,8 +9,28 @@ give them, instead of silently doing something weaker.
 > fault-injecting fakes, and a blocking facade (`persistant::blocking`) for synchronous code. The same crate
 > re-exports the wider layer behind features (key-value, relational on SQLite, PostgreSQL, MySQL and MariaDB,
 > migrations, compile-time SQL): see
-> [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md) and `ROADMAP.md`.
+> [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md) and [`ROADMAP.md`](https://github.com/ciresnave/PersistAnt/blob/main/ROADMAP.md).
 > The main API is async.
+
+## Terms used in this file
+
+The words below recur from the first example on; each is defined once, here.
+
+- **Capability** and **capability id**: one named thing a backend can do, written as a string such as `kv.get` or `rel.transaction`. A program lists the ids it needs; a backend that cannot give every one is refused at open.
+- **Leaf**: one capability's own test, naming a single behaviour and never a backend. A capability is **on** for a backend and version only where its leaf passed there.
+- **OpenDAL**: the Apache library of one interface over many storage services (local files, memory, S3, ...); this crate's blob driver sits on it.
+- **`Store`**: this crate's own OpenDAL-based type for blobs and typed records (`fs`, `memory`), described under "Records and the `Store`".
+- **`KvOnBlob`**: the key-value store built on a blob store; it refuses at open the capabilities a blob store cannot give, such as multi-key atomic batches.
+- **Kind**: a family of storage, with a crate each: blob (bytes by key), key-value, relational (SQL), and so on.
+- **Matrix** (`matrix/*.tsv`): the checked-in file of recorded test results, one row per (capability, backend, version): `yes`, or `no` with a reason (`missing`: the backend lacks it; `wrong`: it has it and gets it wrong).
+- **Registry**: the list of named backends (`memory`, `fs`, `sqlite`, ...). `registry::open_named(name, &endpoint, &needs)` opens one if it can meet the needs.
+- **`Endpoint`**: where the backend lives: nothing (`memory`), a path (`fs`, `sqlite*`), or the name of an environment variable that holds a server URL.
+- **`ProviderNeeds`**: the capability ids a program needs plus the least **durability** it accepts.
+- **Durability**: `Volatile` (lost at exit), `Process` (survives the process exiting or crashing) or `Machine` (flushed to stable storage before it is acknowledged).
+- **Fencing token** (`lock.fencing`): a number that is strictly greater for each later holder of the same lease, so a resource can refuse a holder that has been replaced.
+- **`unverified(no row)`**: the backend and version that was opened has no recorded row in the matrix, so it is refused rather than guessed at.
+- **Canary**: a distinctive value written on purpose and then searched for as raw bytes in the files, to show whether a delete left it behind. A **known-bad control** is a variant that must fail the test, run to show the test can fail.
+- **`sqlite`, `sqlite-full`, `sqlite-secure`**: three registry names for a SQLite file. `sqlite` survives a process crash but not necessarily a power cut; `sqlite-full` sets `synchronous=FULL` so acknowledged writes are flushed; `sqlite-secure` has `sqlite`'s default durability (not `sqlite-full`'s) and also zeroes freed content on delete; none of the three has both.
 
 ## Hello
 
@@ -48,21 +68,6 @@ no provider satisfies the need: [memory: durability volatile]
 ```
 
 A wrong value fails the `assert_eq!` as an ordinary Rust panic (`assertion `left == right` failed`, then the two values; a stored value prints as its bytes, `Some([119, 111, 114, 108, 100])` for `world`).
-
-## Terms used in this file
-
-- **Capability** and **capability id**: one named thing a backend can do, written as a string such as `kv.get` or `rel.transaction`. A program lists the ids it needs; a backend that cannot give every one is refused at open.
-- **Leaf**: one capability's own test, naming a single behaviour and never a backend. A capability is **on** for a backend and version only where its leaf passed there.
-- **Kind**: a family of storage, with a crate each: blob (bytes by key), key-value, relational (SQL), and so on.
-- **Matrix** (`matrix/*.tsv`): the checked-in file of recorded test results, one row per (capability, backend, version): `yes`, or `no` with a reason (`missing`: the backend lacks it; `wrong`: it has it and gets it wrong).
-- **Registry**: the list of named backends (`memory`, `fs`, `sqlite`, ...). `registry::open_named(name, &endpoint, &needs)` opens one if it can meet the needs.
-- **`Endpoint`**: where the backend lives: nothing (`memory`), a path (`fs`, `sqlite*`), or the name of an environment variable that holds a server URL.
-- **`ProviderNeeds`**: the capability ids a program needs plus the least **durability** it accepts.
-- **Durability**: `Volatile` (lost at exit), `Process` (survives the process exiting or crashing) or `Machine` (flushed to stable storage before it is acknowledged).
-- **Fencing token** (`lock.fencing`): a number that is strictly greater for each later holder of the same lease, so a resource can refuse a holder that has been replaced.
-- **`unverified(no row)`**: the backend and version that was opened has no recorded row in the matrix, so it is refused rather than guessed at.
-- **Canary**: a distinctive value written on purpose and then searched for as raw bytes in the files, to show whether a delete left it behind. A **known-bad control** is a variant that must fail the test, run to show the test can fail.
-- **`sqlite`, `sqlite-full`, `sqlite-secure`**: three registry names for a SQLite file. `sqlite` survives a process crash but not necessarily a power cut; `sqlite-full` sets `synchronous=FULL` so acknowledged writes are flushed; `sqlite-secure` has `sqlite`'s default durability (not `sqlite-full`'s) and also zeroes freed content on delete; none of the three has both.
 
 ## Records and the `Store`
 
@@ -173,7 +178,7 @@ locks. The kind crates have what can be given honestly:
   marker; a migrator that died leaves a claim that names it), and `retention::purge_prefix_older_than`, for
   keys that carry their own time;
 - on key-value backends: leases and expiry (`lock.lease`, `kv.purge_expired`). Blob stores refuse them, having
-  no compare-and-delete (see `docs/DESIGN-NONSQL-HELPERS.md`);
+  no compare-and-delete (see [`docs/DESIGN-NONSQL-HELPERS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-NONSQL-HELPERS.md));
 - a process lock (`persistant::opendal_driver`).
 
 ## Direction
@@ -183,7 +188,7 @@ PersistAnt is to be the one persistence layer for every kind of persistence, rel
 included, organised as one capability vocabulary with a crate per kind. The design, with the evidence
 behind it and the decisions still open, is
 [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md).
-Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, MySQL and MariaDB, migrations, compile-time SQL; `ROADMAP.md` says what is and is not); the list under "What it does not do" describes **the OpenDAL `Store` of this crate**.
+Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, MySQL and MariaDB, migrations, compile-time SQL; [`ROADMAP.md`](https://github.com/ciresnave/PersistAnt/blob/main/ROADMAP.md) says what is and is not); the list under "What it does not do" describes **the OpenDAL `Store` of this crate**.
 
 ## What it does not do
 
@@ -198,7 +203,7 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
 
 - **Maximum value size cannot be refused on `memory` or `fs`.** OpenDAL reports `write_total_max_size: None`
   (its field for the largest total size one write may have) for them, meaning unlimited, not unknown. `Need::MaxValueSize(n)` is refused only by a backend that
-  advertises a smaller ceiling (for example Cloudflare D1, 1 MB). The `blob.max_value_size` leaf (0.16.0) is tested on a capped in-memory store; `memory` and `fs` record it off as missing.
+  advertises a smaller ceiling (for example Cloudflare D1, 1 MB). The `blob.max_value_size` capability is tested on a capped in-memory store; `memory` and `fs` record it off as missing.
 - **`atomic_write_dir` must be on the same filesystem as the root and outside it.** PersistAnt checks that it
   is set, not where it is.
 - **An abandoned replace leaves its temporary file** in `atomic_write_dir` on `fs`; the old value is intact
@@ -214,14 +219,7 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
   `sqlite` and `sqlite-full` profiles still hold stale in-page fragments; only `sqlite-secure` holds none. The
   measurements, the per-backend rows and the cost are in
   [`docs/ERASED-DELETE.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/ERASED-DELETE.md).
-- **A backend version nobody recorded is refused, not guessed at.** `open_named` matches the recorded rows on the
-  version the opened backend reports at run time: the bundled SQLite of the resolved `libsqlite3-sys`, the resolved
-  OpenDAL, the server's own version for PostgreSQL, MySQL and MariaDB. A newer one is refused at open with
-  `unverified(no row)` for the needs and a message naming what was opened and the nearest recorded version, until rows
-  for it are recorded. A scheduled job re-resolves the lockfile weekly and records the SQLite rows on Linux, Windows and
-  macOS, so the rows follow the bundled SQLite; between a new SQLite landing and the release that carries its rows, a
-  consumer on a fresh lockfile is refused (pin `libsqlite3-sys` to a recorded version meanwhile). Server and OpenDAL
-  versions are recorded as tested (`matrix/`), not as ranges.
+- **A backend version nobody recorded is refused, not guessed at.** `open_named` compares the version the opened backend reports (bundled SQLite, OpenDAL, or the server's own) with the matrix rows. A newer one is refused with `unverified(no row)` and a message naming the nearest recorded version, until its rows are recorded. A weekly scheduled job records the SQLite rows; until then, pin `libsqlite3-sys` to a recorded version. Server and OpenDAL versions are recorded as tested, not as ranges.
 - **`memory` counts as atomic** because a value becomes visible in one map insert on close.
 
 ## The other kinds (opt-in features)
@@ -251,11 +249,14 @@ recorded test says so (`matrix/*.tsv`).
 
 ### Which backend, endpoint and example (the registry)
 
-Backend names for `registry::open_named(name, &endpoint, &needs)`: `memory` and `fs` (blob and key-value
-over blob; no locks, no leases; both in the `registry` feature, as is `fs-durable` on Unix and Windows), `fs-durable` (Unix and Windows: `fs` with directories synced; Machine for the blob and key-value leaves, scoped as in
-`docs/REGISTRY-FOR-STORE-USERS.md`), `sqlite`, `sqlite-full` and `sqlite-secure`, `postgres`, `tokio-postgres`, `mysql`,
-`mariadb` (relational, and key-value and leases over it), and `redis` and `valkey` (key-value and leases). A name whose backend cannot give a requested
-capability is refused at the open, with the unmet ids.
+Backend names for `registry::open_named(name, &endpoint, &needs)`:
+
+- `memory`, `fs`: blob and key-value over blob; no locks or leases. Both are in the `registry` feature.
+- `fs-durable` (Unix and Windows, also in `registry`): `fs` with directories synced; `Machine` durability for the blob and key-value leaves, scoped as in [`docs/REGISTRY-FOR-STORE-USERS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/REGISTRY-FOR-STORE-USERS.md).
+- `sqlite`, `sqlite-full`, `sqlite-secure`, `postgres`, `tokio-postgres`, `mysql`, `mariadb`: relational, and key-value and leases over it.
+- `redis`, `valkey`: key-value and leases.
+
+A name whose backend cannot give a requested capability is refused at the open, with the unmet ids.
 
 - **Endpoint:** `Endpoint::None` (`memory`), `Endpoint::path(dir_or_file)` (`fs`, `sqlite*`) or
   `Endpoint::url_env("VAR")` (`postgres`, `mysql`, `mariadb`: the URL is read from that environment
