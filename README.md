@@ -40,6 +40,21 @@ registry for the backend named `memory`, and uses it. A backend that cannot give
 open, by name. This block is the file `examples/hello.rs` (shown as plain text because it needs the `registry` feature, which a doc test of the default build does not have): CI builds and runs that file, and `tests/readme_hello.rs`
 fails if the two differ.
 
+## Terms used in this file
+
+- **Capability** and **capability id**: one named thing a backend can do, written as a string such as `kv.get` or `rel.transaction`. A program lists the ids it needs; a backend that cannot give every one is refused at open.
+- **Leaf**: one capability's own test, naming a single behaviour and never a backend. A capability is **on** for a backend and version only where its leaf passed there.
+- **Kind**: a family of storage, with a crate each: blob (bytes by key), key-value, relational (SQL), and so on.
+- **Matrix** (`matrix/*.tsv`): the checked-in file of recorded test results, one row per (capability, backend, version): `yes`, or `no` with a reason (`missing`: the backend lacks it; `wrong`: it has it and gets it wrong).
+- **Registry**: the list of named backends (`memory`, `fs`, `sqlite`, ...). `registry::open_named(name, &endpoint, &needs)` opens one if it can meet the needs.
+- **`Endpoint`**: where the backend lives: nothing (`memory`), a path (`fs`, `sqlite*`), or the name of an environment variable that holds a server URL.
+- **`ProviderNeeds`**: the capability ids a program needs plus the least **durability** it accepts.
+- **Durability**: `Volatile` (lost at exit), `Process` (survives the process exiting or crashing) or `Machine` (flushed to stable storage before it is acknowledged).
+- **Fencing token** (`lock.fencing`): a number that is strictly greater for each later holder of the same lease, so a resource can refuse a holder that has been replaced.
+- **`unverified(no row)`**: the backend and version that was opened has no recorded row in the matrix, so it is refused rather than guessed at.
+- **Canary**: a distinctive value written on purpose and then searched for as raw bytes in the files, to show whether a delete left it behind. A **known-bad control** is a variant that must fail the test, run to show the test can fail.
+- **`sqlite`, `sqlite-full`, `sqlite-secure`**: three registry names for a SQLite file. `sqlite` survives a process crash but not necessarily a power cut; `sqlite-full` sets `synchronous=FULL` so acknowledged writes are flushed; `sqlite-secure` also zeroes freed content on delete.
+
 ## Records and the `Store`
 
 ```rust
@@ -178,25 +193,18 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
 - **`atomic_write_dir` must be on the same filesystem as the root and outside it.** PersistAnt checks that it
   is set, not where it is.
 - **An abandoned replace leaves its temporary file** in `atomic_write_dir` on `fs`; the old value is intact
-  but the scratch directory should be swept at startup. **Durability across power loss is not claimed**:
-  OpenDAL syncs the file, not the parent directory, before the rename.
+  but the scratch directory should be swept at startup. **Durability across power loss is not claimed for this `Store`**:
+  OpenDAL syncs the file, not the parent directory, before the rename. (The registry's `fs-durable` backend does sync the
+  directories; see "Which backend, endpoint and example" below.)
 - **Atomic multi-key batches (`kv.batch_atomic`) are on SQLite, PostgreSQL, MySQL and MariaDB only.** A blob
   store (`memory` or `fs` through `KvOnBlob`) has no multi-key atomicity, so `KvOnBlob` refuses them at open and
   the matrix records every `kv.batch_atomic.*` leaf as `no` (missing) for it; where an embedded backend must batch atomically, use SQLite.
-- **Erased delete (`blob.delete_erased`, `kv.delete_erased`) says "contents overwritten", not "gone from the
-  disk".** On `fs` the file is overwritten with zeros, synced, then unlinked; on SQLite `secure_delete` is turned on
-  for the statement and the write-ahead log is truncated (a value an earlier plain `put` overwrote may still sit in free
-  space inside a page). **Measured limit (30 records of ~700 bytes, raw-file read-back):** after erased deletes of all of them, `sqlite` and `sqlite-full` still hold some of the forgotten text, stale in-page fragments of earlier writes (left by page splits and rebalancing while `secure_delete` was off) stay in the file; only `sqlite-secure` (`secure_delete` on for every connection) holds none, so the matrix records `kv.delete_erased` and `text.index.erased` off (wrong) on the first two and on on the secure profile. Journaling and copy-on-write file systems, SSD wear levelling, snapshots and backups can keep
-  copies. The memory service and PostgreSQL, MySQL and MariaDB record it off as missing: a deleted tuple stays until
-  vacuum or purge, and the log and backups keep it. Each recorded row was read back from the files with a canary and a
-  known-bad control. For a value an earlier plain `put` or `delete` left behind on SQLite, open the registry id
-  `sqlite-secure` (`SqliteBackend::open_secure`: `secure_delete` on for every connection, rollback journal): a plain
-  overwrite or delete then leaves no old bytes in the file (`storage.secure_delete`, read back from the files). It is not
-  WAL (`secure_delete` does not reach a WAL file's earlier page images), so `sqlite-full` does not claim it.
-  `SqliteBackend::open_secure_wal` is the opt-in WAL form (not in the registry): `secure_delete` plus a truncating
-  checkpoint after every write, so a plain delete leaves no bytes in the `-wal` either (tested, with the default WAL
-  profile as the control). Cost, measured once on a loaded box: about a third of plain WAL's write rate
-  (`bench/secure-wal-cost.txt`). A reader holding the log defers the truncation to the next write.
+- **Erased delete (`blob.delete_erased`, `kv.delete_erased`) says "contents overwritten", not "gone from the disk".**
+  Journaling and copy-on-write file systems, SSD wear levelling, snapshots and backups can keep copies. On `fs` the
+  file is overwritten with zeros, synced, then unlinked; SQLite and the server databases differ, and the plain
+  `sqlite` and `sqlite-full` profiles still hold stale in-page fragments; only `sqlite-secure` holds none. The
+  measurements, the per-backend rows and the cost are in
+  [`docs/ERASED-DELETE.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/ERASED-DELETE.md).
 - **A backend version nobody recorded is refused, not guessed at.** `open_named` matches the recorded rows on the
   version the opened backend reports at run time: the bundled SQLite of the resolved `libsqlite3-sys`, the resolved
   OpenDAL, the server's own version for PostgreSQL, MySQL and MariaDB. A newer one is refused at open with

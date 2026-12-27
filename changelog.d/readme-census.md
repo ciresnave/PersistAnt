@@ -1,3 +1,4 @@
-kind: docs: README corrections from a claims census and a cold-reader trial
+kind: docs: README corrections from a claims census, a glossary of its undefined terms, the erased-delete detail moved to docs/ERASED-DELETE.md
 ---
 In 0.20.0 to 0.30.21 the README said the key-value leases are `kv.lease`; that was incorrect: the capability id is `lock.lease`. In 0.18.12 to 0.30.21 it said the matrix has no `kv.batch_atomic.*` rows for `KvOnBlob`; that was incorrect: the matrix records every one as `no` (missing). It now says both correctly. It also tells how to run the Hello example from a checkout, and says the blocking-facade cost figures were measured once by hand and are not re-run by CI.
+A cold reader of the README could not tell what a capability, leaf, kind, matrix, `Endpoint`, `ProviderNeeds`, fencing token, `unverified(no row)`, canary or `sqlite-full` is. A "Terms used in this file" section now says. The 300-word erased-delete bullet is in `docs/ERASED-DELETE.md` with the wording unchanged; the README keeps a short bullet and a link. The power-loss sentence now says it is about this `Store` and points to `fs-durable`.
