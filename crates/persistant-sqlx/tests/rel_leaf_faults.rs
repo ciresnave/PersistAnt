@@ -203,6 +203,10 @@ fn nth(
     }
 }
 
+/// The tests here share one server's tables (`persistant_rel_trigger` and the like), so they run one at a
+/// time: each takes this lock first and holds it to its end.
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[cfg(feature = "postgres")]
 async fn pg() -> Option<persistant_sqlx::PgBackend> {
     let Ok(url) = std::env::var("PERSISTANT_TEST_DATABASE_URL") else {
@@ -238,6 +242,7 @@ fn is_update(c: &Call<'_>) -> bool {
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn serializable_where_both_transactions_are_refused_is_wrong() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     let f = Fault::new(&db, |c| {
         (c.tx == Some(Isolation::Serializable) && is_update(c))
@@ -253,6 +258,7 @@ async fn serializable_where_both_transactions_are_refused_is_wrong() {
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn serializable_where_one_transaction_is_refused_passes() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     let f = Fault::new(
         &db,
@@ -274,6 +280,7 @@ async fn serializable_where_one_transaction_is_refused_passes() {
 #[cfg(feature = "mysql")]
 #[tokio::test]
 async fn serializable_where_the_row_vanishes_from_a_lock_probe_is_wrong() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = my().await else { return };
     // The third `FOR UPDATE NOWAIT` read outside a transaction is the one after the serializable
     // transaction ended; it answers "no rows" instead of the one row.
@@ -297,6 +304,7 @@ async fn serializable_where_the_row_vanishes_from_a_lock_probe_is_wrong() {
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn trigger_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     let f = Fault::new(
         &db,
@@ -318,6 +326,7 @@ async fn trigger_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refu
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn trigger_leaf_drops_what_it_made_and_what_an_earlier_run_left() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     // Leftovers of an earlier run, with a different shape, so that CREATE TABLE would fail on them.
     db.execute("DROP TABLE IF EXISTS persistant_rel_trigger", &[])
@@ -355,6 +364,7 @@ async fn trigger_leaf_drops_what_it_made_and_what_an_earlier_run_left() {
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn json_unconstrained_control_on_postgres_is_decided_not_unsupported() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     wrong_with(
         run_leaf(Leaf::Json, &db, false).await,
@@ -365,6 +375,7 @@ async fn json_unconstrained_control_on_postgres_is_decided_not_unsupported() {
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn json_filter_that_finds_the_wrong_row_is_wrong() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     // The first filter probe answers exactly one row, but not the row asked for.
     let f = Fault::new(
@@ -387,6 +398,7 @@ async fn json_filter_that_finds_the_wrong_row_is_wrong() {
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn session_setting_leaf_reports_an_unrelated_error_instead_of_taking_it_for_a_refusal() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     let f = Fault::new(
         &db,
@@ -408,6 +420,7 @@ async fn session_setting_leaf_reports_an_unrelated_error_instead_of_taking_it_fo
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn session_setting_leaf_commits_one_transaction_and_rolls_back_the_other() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     // A hook that never fires: the wrapper only counts commits and rollbacks.
     let f = Fault::new(&db, |_| None);
@@ -419,6 +432,7 @@ async fn session_setting_leaf_commits_one_transaction_and_rolls_back_the_other()
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn session_setting_leaf_drops_what_it_made_and_what_an_earlier_run_left() {
+    let _serial = SERIAL.lock().await;
     let Some(db) = pg().await else { return };
     db.execute("DROP TABLE IF EXISTS persistant_rel_setting", &[])
         .await
@@ -455,6 +469,7 @@ async fn session_setting_leaf_drops_what_it_made_and_what_an_earlier_run_left() 
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn a_leaf_whose_controls_do_not_hold_is_not_enabled() {
+    let _serial = SERIAL.lock().await;
     use persistant_core::Config;
     use persistant_sqlx::SqliteBackend;
     let path = std::env::temp_dir().join(format!("persistant-relfault-{}.db", std::process::id()));
