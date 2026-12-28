@@ -2128,3 +2128,119 @@ pub async fn certify_leaves<R: RelationalBackend>(
     }
     out
 }
+
+#[cfg(test)]
+mod mutation_survivor_tests {
+    //! Which known-bad controls each leaf runs, pinned leaf by leaf: a leaf with no control stays
+    //! on whatever the backend does, so an emptied list is invisible to `certify` itself.
+    use super::{Defect, Leaf};
+
+    #[test]
+    fn each_leaf_names_the_defects_it_must_catch() {
+        for leaf in Leaf::ALL {
+            let want: &[Defect] = match leaf {
+                Leaf::Values => &[Defect::LossyBytes],
+                Leaf::Transaction
+                | Leaf::IsolationNoDirtyRead
+                | Leaf::IsolationRepeatableRead
+                | Leaf::IsolationSerializable
+                | Leaf::Savepoint
+                | Leaf::RowLock
+                | Leaf::SkipLocked
+                | Leaf::AdvisoryLock
+                | Leaf::SessionSetting => &[Defect::NoTransactions],
+                Leaf::DeadlockClassified => &[Defect::NoTransactions, Defect::UnclassifiedErrors],
+                Leaf::UniqueClassified
+                | Leaf::ConstraintName
+                | Leaf::NotNullClassified
+                | Leaf::UnavailableClassified => &[Defect::UnclassifiedErrors],
+                _ => &[],
+            };
+            assert_eq!(leaf.defects(), want, "{}", leaf.id());
+        }
+    }
+
+    #[test]
+    fn the_constraint_leaves_run_an_unconstrained_control() {
+        let with: Vec<&str> = Leaf::ALL
+            .iter()
+            .filter(|l| l.has_unconstrained_control())
+            .map(|l| l.id())
+            .collect();
+        assert_eq!(
+            with,
+            [
+                "rel.foreign_key",
+                "rel.check_constraint",
+                "rel.upsert_where",
+                "rel.trigger",
+                "rel.unique_index.partial",
+                "rel.unique_index.expression",
+                "rel.json",
+                "rel.array",
+                "rel.catalog",
+                "rel.error.constraint_name",
+                "rel.error.not_null",
+            ]
+        );
+    }
+
+    #[test]
+    fn placeholders_and_table_options_follow_the_dialect() {
+        use super::Sql;
+        use crate::Dialect;
+        assert_eq!(Sql(Dialect::Postgres).p(2), "$2");
+        assert_eq!(Sql(Dialect::Sqlite).p(2), "?2");
+        assert_eq!(Sql(Dialect::MySql).p(2), "?");
+        assert_eq!(Sql(Dialect::MariaDb).p(3), "?");
+        assert_eq!(Sql(Dialect::MySql).tail(), " ENGINE=InnoDB");
+        assert_eq!(Sql(Dialect::MariaDb).tail(), " ENGINE=InnoDB");
+        assert_eq!(Sql(Dialect::Postgres).tail(), "");
+        assert_eq!(Sql(Dialect::Sqlite).tail(), "");
+    }
+
+    #[test]
+    fn only_the_four_known_dialects_are_supported() {
+        use super::{Failure, supported};
+        use crate::{Dialect, RelError};
+        for d in [
+            Dialect::Postgres,
+            Dialect::Sqlite,
+            Dialect::MySql,
+            Dialect::MariaDb,
+        ] {
+            assert!(supported(&d).is_ok(), "{d}");
+        }
+        assert!(matches!(
+            supported(&Dialect::Other("duckdb".into())),
+            Err(Failure::Backend(RelError::Unsupported(_)))
+        ));
+    }
+
+    #[test]
+    fn column_types_follow_the_dialect() {
+        use super::{Sql, Ty};
+        use crate::Dialect;
+        let all = [
+            Dialect::Postgres,
+            Dialect::Sqlite,
+            Dialect::MySql,
+            Dialect::MariaDb,
+        ];
+        for d in &all {
+            assert_eq!(Sql(d.clone()).ty(Ty::Int), "BIGINT", "{d}");
+        }
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Text), "TEXT");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Text), "TEXT");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Text), "VARCHAR(255)");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Text), "VARCHAR(255)");
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Bytes), "BYTEA");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Bytes), "BLOB");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Bytes), "LONGBLOB");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Bytes), "LONGBLOB");
+        assert_eq!(Sql(Dialect::Postgres).ty(Ty::Float), "DOUBLE PRECISION");
+        assert_eq!(Sql(Dialect::Sqlite).ty(Ty::Float), "DOUBLE");
+        assert_eq!(Sql(Dialect::MySql).ty(Ty::Float), "DOUBLE");
+        assert_eq!(Sql(Dialect::MariaDb).ty(Ty::Float), "DOUBLE");
+    }
+}

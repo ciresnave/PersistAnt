@@ -9,10 +9,32 @@ give them, instead of silently doing something weaker.
 > fault-injecting fakes, and a blocking facade (`persistant::blocking`) for synchronous code. The same crate
 > re-exports the wider layer behind features (key-value, relational on SQLite, PostgreSQL, MySQL and MariaDB,
 > migrations, compile-time SQL): see
-> [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md) and `ROADMAP.md`.
+> [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md) and [`ROADMAP.md`](https://github.com/ciresnave/PersistAnt/blob/main/ROADMAP.md).
 > The main API is async.
 
+## Terms used in this file
+
+The words below recur from the first example on; each is defined once, here.
+
+- **Capability** and **capability id**: one named thing a backend can do, written as a string such as `kv.get` or `rel.transaction`. A program lists the ids it needs; a backend that cannot give every one is refused at open.
+- **Leaf**: one capability's own test, naming a single behaviour and never a backend. A capability is **on** for a backend and version only where its leaf passed there.
+- **OpenDAL**: the Apache library of one interface over many storage services (local files, memory, S3, ...); this crate's blob driver sits on it.
+- **`Store`**: this crate's own OpenDAL-based type for blobs and typed records (`fs`, `memory`), described under "Records and the `Store`".
+- **`KvOnBlob`**: the key-value store built on a blob store; it refuses at open the capabilities a blob store cannot give, such as multi-key atomic batches.
+- **Kind**: a family of storage, with a crate each: blob (bytes by key), key-value, relational (SQL), and so on.
+- **Matrix** (`matrix/*.tsv`): the checked-in file of recorded test results, one row per (capability, backend, version): `yes`, or `no` with a reason (`missing`: the backend lacks it; `wrong`: it has it and gets it wrong).
+- **Registry**: the list of named backends (`memory`, `fs`, `sqlite`, ...). `registry::open_named(name, &endpoint, &needs)` opens one if it can meet the needs.
+- **`Endpoint`**: where the backend lives: nothing (`memory`), a path (`fs`, `sqlite*`), or the name of an environment variable that holds a server URL.
+- **`ProviderNeeds`**: the capability ids a program needs plus the least **durability** it accepts.
+- **Durability**: `Volatile` (lost at exit), `Process` (survives the process exiting or crashing) or `Machine` (flushed to stable storage before it is acknowledged).
+- **Fencing token** (`lock.fencing`): a number that is strictly greater for each later holder of the same lease, so a resource can refuse a holder that has been replaced.
+- **`unverified(no row)`**: the backend and version that was opened has no recorded row in the matrix, so it is refused rather than guessed at.
+- **Canary**: a distinctive value written on purpose and then searched for as raw bytes in the files, to show whether a delete left it behind. A **known-bad control** is a variant that must fail the test, run to show the test can fail.
+- **`sqlite`, `sqlite-full`, `sqlite-secure`**: three registry names for a SQLite file. `sqlite` survives a process crash but not necessarily a power cut; `sqlite-full` sets `synchronous=FULL` so acknowledged writes are flushed; `sqlite-secure` has `sqlite`'s default durability (not `sqlite-full`'s) and also zeroes freed content on delete; none of the three has both.
+
 ## Hello
+
+To run it from a checkout of this repository: `cargo run --features registry --example hello`. To use it in your own project, add the crate and paste the block below into `main.rs`:
 
 ```sh
 cargo add persistant --features registry
@@ -23,7 +45,7 @@ use persistant::blocking::registry;
 use persistant::capability::{CapabilityId, choose::Durability, provider::ProviderNeeds};
 use persistant::registry::Endpoint;
 fn main() {
-    let ids = ["kv.get", "kv.put"].map(|s| CapabilityId::new(s).unwrap());
+    let ids = ["kv.get", "kv.put"].map(|s| CapabilityId::new(s).unwrap()); // capabilities: operations needed
     let needs = ProviderNeeds::new(ids.to_vec(), Durability::Volatile); // lost at exit is fine
     let kv = registry::open_named("memory", &Endpoint::None, &needs).unwrap(); // None: no path
     kv.put("hello", b"world".to_vec(), None).unwrap(); // None: never expires
@@ -31,12 +53,21 @@ fn main() {
 }
 ```
 
-Run it with `cargo run`: it prints nothing, and exit code 0 means the assert passed. The `registry` feature alone offers the `memory` and `fs` backends; the SQL and server ones are separate features (see below).
+Needs Rust 1.95 or newer (every crate here does). Run it with `cargo run`: it prints nothing, and exit code 0 means the assert passed. The `registry` feature alone offers the `memory` and `fs` backends; the SQL and server ones are separate features (see below).
 
 It states what the program needs (`kv.get`, `kv.put`; `Volatile` means losing the data at exit is fine), asks the
 registry for the backend named `memory`, and uses it. A backend that cannot give what was asked is refused at the
 open, by name. This block is the file `examples/hello.rs` (shown as plain text because it needs the `registry` feature, which a doc test of the default build does not have): CI builds and runs that file, and `tests/readme_hello.rs`
 fails if the two differ.
+
+**What a failure looks like.** Asking the `memory` backend for something it cannot give is refused at the open, naming the backend and the need (printed by a run of the same call with `lock.lease` added to the ids, and again with `Durability::Process`):
+
+```text
+no provider satisfies the need: [memory: lock.lease off(missing)]
+no provider satisfies the need: [memory: durability volatile]
+```
+
+A wrong value fails the `assert_eq!` as an ordinary Rust panic (`assertion `left == right` failed`, then the two values; a stored value prints as its bytes, `Some([119, 111, 114, 108, 100])` for `world`).
 
 ## Records and the `Store`
 
@@ -105,8 +136,8 @@ assert_eq!(store.read("greeting")?, b"hello");
 # Ok::<(), persistant::Error>(())
 ```
 
-**Cost.** Each call crosses to the worker and back: about 40 to 60 microseconds on the `memory` backend
-(median, 1 byte to 4 KiB, one Windows 11 machine, taken on the code of commit `e734735`; the facade and the example are unchanged on `0ceb7b1`, the 0.4.1 release). On `fs` the larger cost is OpenDAL's file path: for a
+**Cost** (measured once by hand, not re-run by CI). Each call crosses to the worker and back: about 40 to 60 microseconds on the `memory` backend
+(median, 1 byte to 4 KiB, one Windows 11 machine; run `cargo run --release --example blocking_cost` for your own). On `fs` the larger cost is OpenDAL's file path: for a
 4 KiB value a read took about 1.5 ms against 0.1 ms for `std::fs::read`, and an atomic replace about 5 ms
 against 0.7 ms for a plain, non-atomic `std::fs::write` (the sync before the rename). For multi-MiB values the
 ratio falls to roughly 1.2 to 1.7 times `std::fs`. `cargo run --release --example blocking_cost` measures it on
@@ -132,7 +163,7 @@ show that a program refuses a weaker production backend. Wrappers nest.
    atomic path checks then renames and two creators can both pass. So on `fs` a program cannot have
    both atomic replace and exclusive create from OpenDAL 0.60: declaring both is refused at open. (The blob driver
    behind the registry's `fs` backend, `persistant::opendal_driver`, does create exclusively under `atomic_write_dir`
-   itself, since 0.9.41; the matrix rows `blob.create_exclusive` for `opendal-fs` with `atomic_write_dir=set` are `yes`.)
+   itself (see [`CHANGELOG.md`](https://github.com/ciresnave/PersistAnt/blob/main/CHANGELOG.md)); the matrix rows `blob.create_exclusive` for `opendal-fs` with `atomic_write_dir=set` are `yes`.)
 2. **Atomic replace.** OpenDAL's `fs` service writes atomically only when `atomic_write_dir` is configured;
    PersistAnt refuses `fs` without it when atomic replace is declared, and tests the real service.
 3. **Typed records with schema versions**, and **test fakes**: in-memory, capability-masking and
@@ -146,22 +177,22 @@ locks. The kind crates have what can be given honestly:
 - on blob stores (`persistant::blob`): `ledger::Ledger`, a migration ledger (an exclusive claim, then a done
   marker; a migrator that died leaves a claim that names it), and `retention::purge_prefix_older_than`, for
   keys that carry their own time;
-- on key-value backends: leases and expiry (`kv.lease`, `kv.purge_expired`). Blob stores refuse them, having
-  no compare-and-delete (see `docs/DESIGN-NONSQL-HELPERS.md`);
+- on key-value backends: leases and expiry (`lock.lease`, `kv.purge_expired`). Blob stores refuse them, having
+  no compare-and-delete (see [`docs/DESIGN-NONSQL-HELPERS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-NONSQL-HELPERS.md));
 - a process lock (`persistant::opendal_driver`).
 
 ## Direction
 
-**This crate is the blob and record-by-key part of a wider layer.** On 2026-10-11 the scope was widened:
+**This crate is the blob and record-by-key part of a wider layer.** The scope has been widened (see `CHANGELOG.md`):
 PersistAnt is to be the one persistence layer for every kind of persistence, relational databases
 included, organised as one capability vocabulary with a crate per kind. The design, with the evidence
 behind it and the decisions still open, is
 [`docs/DESIGN-KINDS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/DESIGN-KINDS.md).
-Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, MySQL and MariaDB, migrations, compile-time SQL; `ROADMAP.md` says what is and is not); the list under "What it does not do" describes **the OpenDAL `Store` of this crate**.
+Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, MySQL and MariaDB, migrations, compile-time SQL; [`ROADMAP.md`](https://github.com/ciresnave/PersistAnt/blob/main/ROADMAP.md) says what is and is not); the list under "What it does not do" describes **the OpenDAL `Store` of this crate**.
 
 ## What it does not do
 
-- **No SQL, queries, joins or secondary indexes, yet.** This crate is blob and record-by-key only.
+- **No SQL, queries, joins or secondary indexes on this `Store`.** It is blob and record-by-key only.
   OpenDAL's `postgresql`, `sqlite` and `redis` services are key/value tables, not SQL. Relational
   support is a separate part of this workspace (`persistant-relational`, `persistant-sqlx`), reached through
   the `relational` re-export; the `Store` here does not use it.
@@ -171,38 +202,24 @@ Much of it is built since (key-value and relational kinds, SQLite, PostgreSQL, M
 ## Limits
 
 - **Maximum value size cannot be refused on `memory` or `fs`.** OpenDAL reports `write_total_max_size: None`
-  for them, meaning unlimited, not unknown. `Need::MaxValueSize(n)` is refused only by a backend that
-  advertises a smaller ceiling (for example Cloudflare D1, 1 MB). The `blob.max_value_size` leaf (0.16.0) is tested on a capped in-memory store; `memory` and `fs` record it off as missing.
+  (its field for the largest total size one write may have) for them, meaning unlimited, not unknown. `Need::MaxValueSize(n)` is refused only by a backend that
+  advertises a smaller ceiling (for example Cloudflare D1, 1 MB). The `blob.max_value_size` capability is tested on a capped in-memory store; `memory` and `fs` record it off as missing.
 - **`atomic_write_dir` must be on the same filesystem as the root and outside it.** PersistAnt checks that it
   is set, not where it is.
 - **An abandoned replace leaves its temporary file** in `atomic_write_dir` on `fs`; the old value is intact
-  but the scratch directory should be swept at startup. **Durability across power loss is not claimed**:
-  OpenDAL syncs the file, not the parent directory, before the rename.
+  but the scratch directory should be swept at startup. **Durability across power loss is not claimed for this `Store`**:
+  OpenDAL syncs the file, not the parent directory, before the rename. (The registry's `fs-durable` backend does sync the
+  directories; see "Which backend, endpoint and example" below.)
 - **Atomic multi-key batches (`kv.batch_atomic`) are on SQLite, PostgreSQL, MySQL and MariaDB only.** A blob
   store (`memory` or `fs` through `KvOnBlob`) has no multi-key atomicity, so `KvOnBlob` refuses them at open and
-  the matrix has no `kv.batch_atomic.*` rows for it; where an embedded backend must batch atomically, use SQLite.
-- **Erased delete (`blob.delete_erased`, `kv.delete_erased`) says "contents overwritten", not "gone from the
-  disk".** On `fs` the file is overwritten with zeros, synced, then unlinked; on SQLite `secure_delete` is turned on
-  for the statement and the write-ahead log is truncated (a value an earlier plain `put` overwrote may still sit in free
-  space inside a page). **Measured limit (30 records of ~700 bytes, raw-file read-back):** after erased deletes of all of them, `sqlite` and `sqlite-full` still hold some of the forgotten text, stale in-page fragments of earlier writes (left by page splits and rebalancing while `secure_delete` was off) stay in the file; only `sqlite-secure` (`secure_delete` on for every connection) holds none, so the matrix records `kv.delete_erased` and `text.index.erased` off (wrong) on the first two and on on the secure profile. Journaling and copy-on-write file systems, SSD wear levelling, snapshots and backups can keep
-  copies. The memory service and PostgreSQL, MySQL and MariaDB record it off as missing: a deleted tuple stays until
-  vacuum or purge, and the log and backups keep it. Each recorded row was read back from the files with a canary and a
-  known-bad control. For a value an earlier plain `put` or `delete` left behind on SQLite, open the registry id
-  `sqlite-secure` (`SqliteBackend::open_secure`: `secure_delete` on for every connection, rollback journal): a plain
-  overwrite or delete then leaves no old bytes in the file (`storage.secure_delete`, read back from the files). It is not
-  WAL (`secure_delete` does not reach a WAL file's earlier page images), so `sqlite-full` does not claim it.
-  `SqliteBackend::open_secure_wal` is the opt-in WAL form (not in the registry): `secure_delete` plus a truncating
-  checkpoint after every write, so a plain delete leaves no bytes in the `-wal` either (tested, with the default WAL
-  profile as the control). Cost, measured once on a loaded box: about a third of plain WAL's write rate
-  (`bench/secure-wal-cost.txt`). A reader holding the log defers the truncation to the next write.
-- **A backend version nobody recorded is refused, not guessed at.** `open_named` matches the recorded rows on the
-  version the opened backend reports at run time: the bundled SQLite of the resolved `libsqlite3-sys`, the resolved
-  OpenDAL, the server's own version for PostgreSQL, MySQL and MariaDB. A newer one is refused at open with
-  `unverified(no row)` for the needs and a message naming what was opened and the nearest recorded version, until rows
-  for it are recorded. A scheduled job re-resolves the lockfile weekly and records the SQLite rows on Linux, Windows and
-  macOS, so the rows follow the bundled SQLite; between a new SQLite landing and the release that carries its rows, a
-  consumer on a fresh lockfile is refused (pin `libsqlite3-sys` to a recorded version meanwhile). Server and OpenDAL
-  versions are recorded as tested (`matrix/`), not as ranges.
+  the matrix records every `kv.batch_atomic.*` leaf as `no` (missing) for it; where an embedded backend must batch atomically, use SQLite.
+- **Erased delete (`blob.delete_erased`, `kv.delete_erased`) says "contents overwritten", not "gone from the disk".**
+  Journaling and copy-on-write file systems, SSD wear levelling, snapshots and backups can keep copies. On `fs` the
+  file is overwritten with zeros, synced, then unlinked; SQLite and the server databases differ, and the plain
+  `sqlite` and `sqlite-full` profiles still hold stale in-page fragments; only `sqlite-secure` holds none. The
+  measurements, the per-backend rows and the cost are in
+  [`docs/ERASED-DELETE.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/ERASED-DELETE.md).
+- **A backend version nobody recorded is refused, not guessed at.** `open_named` compares the version the opened backend reports (bundled SQLite, OpenDAL, or the server's own) with the matrix rows. A newer one is refused with `unverified(no row)` and a message naming the nearest recorded version, until its rows are recorded. A weekly scheduled job records the SQLite rows; until then, pin `libsqlite3-sys` to a recorded version. Server and OpenDAL versions are recorded as tested, not as ranges.
 - **`memory` counts as atomic** because a value becomes visible in one map insert on close.
 
 ## The other kinds (opt-in features)
@@ -218,8 +235,8 @@ unchanged; these features, all off by default, re-export the rest under one modu
   database, leases, contract tests.
 - `relational` as `persistant::relational`: a deliberately small database trait and typed errors.
 - `opendal-driver` as `persistant::opendal_driver`: the blob driver and `ProcessLock`.
-- `sqlx-driver` as `persistant::sqlx_driver`: SQLite, MySQL and MariaDB over sqlx. PostgreSQL is its own feature since
-  0.30.0: `registry-postgres` (or `persistant-sqlx/postgres`); see `docs/UPGRADING.md`. **Needs Rust 1.95**, as does every
+- `sqlx-driver` as `persistant::sqlx_driver`: SQLite, MySQL and MariaDB over sqlx. PostgreSQL is its own feature:
+  `registry-postgres` (or `persistant-sqlx/postgres`); see `docs/UPGRADING.md`. **Needs Rust 1.95**, as does every
   crate here (OpenDAL 0.60 is 1.95).
 - `registry-redis` (Redis and Valkey) and `registry-tokio-postgres` (PostgreSQL over `tokio-postgres`) add the
   `redis`, `valkey` and `tokio-postgres` backends to the registry; `all-backends` is every one.
@@ -232,16 +249,20 @@ recorded test says so (`matrix/*.tsv`).
 
 ### Which backend, endpoint and example (the registry)
 
-Backend names for `registry::open_named(name, &endpoint, &needs)`: `memory` and `fs` (blob and key-value
-over blob; no locks, no leases), `fs-durable` (Unix and Windows: `fs` with directories synced; Machine for the blob and key-value leaves, scoped as in
-`docs/REGISTRY-FOR-STORE-USERS.md`), `sqlite`, `sqlite-full` and `sqlite-secure`, `postgres`, `tokio-postgres`, `mysql`,
-`mariadb` (relational, and key-value and leases over it), and `redis` and `valkey` (key-value and leases). A name whose backend cannot give a requested
-capability is refused at the open, with the unmet ids.
+Backend names for `registry::open_named(name, &endpoint, &needs)`:
+
+- `memory`, `fs`: blob and key-value over blob; no locks or leases. Both are in the `registry` feature.
+- `fs-durable` (Unix and Windows, also in `registry`): `fs` with directories synced; `Machine` durability for the blob and key-value leaves, scoped as in [`docs/REGISTRY-FOR-STORE-USERS.md`](https://github.com/ciresnave/PersistAnt/blob/main/docs/REGISTRY-FOR-STORE-USERS.md).
+- `sqlite`, `sqlite-full`, `sqlite-secure`, `postgres`, `tokio-postgres`, `mysql`, `mariadb`: relational, and key-value and leases over it.
+- `redis`, `valkey`: key-value and leases.
+
+A name whose backend cannot give a requested capability is refused at the open, with the unmet ids.
 
 - **Endpoint:** `Endpoint::None` (`memory`), `Endpoint::path(dir_or_file)` (`fs`, `sqlite*`) or
   `Endpoint::url_env("VAR")` (`postgres`, `mysql`, `mariadb`: the URL is read from that environment
   variable when the backend opens, so it is never in your code or in a `Debug` print). `Endpoint::Url` is
-  deprecated since 0.17.0. A connection string with no TLS mode requires TLS.
+  deprecated (see `CHANGELOG.md`). A connection string with no TLS mode requires TLS.
+- **Atomic replace** on this route is the capability id `blob.replace_atomic`. The `fs` backend sets up its own scratch directory (`<dir>.persistant-atomic`, beside the directory you give), so you do not set `atomic_write_dir` here as you do for the `Store`.
 - **Durability** in `ProviderNeeds::new(ids, durability)`: `Volatile` (lost at exit), `Process` (survives
   the process exiting or crashing) or `Machine` (flushed to stable storage before it is acknowledged).
 - **Async or blocking:** `persistant::registry::open_named(..).await` and
@@ -260,7 +281,7 @@ changed breaks the build instead of this page.
 
 ## Published versions
 
-Releases are on crates.io, and not every version number was published (0.4.5 to 0.4.7 were not). Check the registry, not this file, before depending on one.
+Releases are on crates.io, and not every version number was published. Check the registry, not this file, before depending on one.
 
 ## Licence
 
