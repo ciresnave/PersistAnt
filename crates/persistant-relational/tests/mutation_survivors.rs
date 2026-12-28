@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tests written for survivors of the first `cargo mutants` run on this crate (see
 //! `docs/MUTATION.md`): the `Row` accessors and the `RelError` readers. Each asserts the value a
 //! caller reads, and the `None` for every other column kind.
