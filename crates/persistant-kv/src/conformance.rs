@@ -2660,6 +2660,467 @@ mod mutation_survivor_tests {
         }
     }
 
+    /// A backend whose blocked-call probe reports a chosen elapsed time against a 10 s bound; everything
+    /// else is a correct `MemoryKv`.
+    struct ProbeTakes {
+        inner: MemoryKv,
+        elapsed: Duration,
+    }
+
+    impl KvBackend for ProbeTakes {
+        fn backend(&self) -> &str {
+            self.inner.backend()
+        }
+        fn version(&self) -> &str {
+            self.inner.version()
+        }
+        fn call_bound(&self) -> Option<Duration> {
+            Some(Duration::from_secs(10))
+        }
+        async fn bounded_call_probe(&self) -> Result<crate::BoundedProbe, KvError> {
+            Ok(crate::BoundedProbe {
+                bound: Duration::from_secs(10),
+                elapsed: self.elapsed,
+                finished: true,
+                error: Some(KvError::TimedOut(Duration::from_secs(10))),
+                applied_after: false,
+                recovered: true,
+            })
+        }
+        async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
+            self.inner.get(key).await
+        }
+        async fn put(
+            &self,
+            key: &str,
+            value: Vec<u8>,
+            ttl: Option<Duration>,
+        ) -> Result<(), KvError> {
+            self.inner.put(key, value, ttl).await
+        }
+        async fn delete(&self, key: &str) -> Result<(), KvError> {
+            self.inner.delete(key).await
+        }
+        async fn prefix_list(
+            &self,
+            prefix: &str,
+            after: Option<&str>,
+            limit: usize,
+        ) -> Result<crate::KeyPage, KvError> {
+            self.inner.prefix_list(prefix, after, limit).await
+        }
+    }
+
+    /// The blocked call may take up to three bounds and two seconds (32 s for a 10 s bound): 30 s and
+    /// exactly 32 s pass, 33 s is wrong. Kills the arithmetic and the comparison on the limit.
+    #[tokio::test]
+    async fn a_blocked_call_is_wrong_only_past_three_bounds_and_two_seconds() {
+        for (secs, ok) in [(30_u64, true), (32, true), (33, false)] {
+            let b = ProbeTakes {
+                inner: MemoryKv::new(),
+                elapsed: Duration::from_secs(secs),
+            };
+            let r = run_leaf_once(Leaf::BoundedCall, &b).await;
+            if ok {
+                assert_eq!(r, Ok(()), "{secs} s");
+            } else {
+                match r {
+                    Err(Failure::Wrong(m)) => assert!(m.contains("took"), "{m}"),
+                    other => panic!("{secs} s: {other:?}"),
+                }
+            }
+        }
+    }
+
+    /// A `MemoryKv` whose first `refuse` batches are answered `false` and not applied, and (if
+    /// `torn_from` is set) whose scans from that call on show the first batch key without the second.
+    struct Refuses {
+        inner: MemoryKv,
+        refuse: AtomicU32,
+        scans: AtomicU32,
+        torn_from: Option<u32>,
+    }
+
+    impl Refuses {
+        fn new(refuse: u32) -> Self {
+            Self {
+                inner: MemoryKv::new(),
+                refuse: AtomicU32::new(refuse),
+                scans: AtomicU32::new(0),
+                torn_from: None,
+            }
+        }
+    }
+
+    impl KvBackend for Refuses {
+        fn backend(&self) -> &str {
+            self.inner.backend()
+        }
+        fn version(&self) -> &str {
+            self.inner.version()
+        }
+        async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
+            self.inner.get(key).await
+        }
+        async fn put(
+            &self,
+            key: &str,
+            value: Vec<u8>,
+            ttl: Option<Duration>,
+        ) -> Result<(), KvError> {
+            self.inner.put(key, value, ttl).await
+        }
+        async fn delete(&self, key: &str) -> Result<(), KvError> {
+            self.inner.delete(key).await
+        }
+        async fn prefix_list(
+            &self,
+            prefix: &str,
+            after: Option<&str>,
+            limit: usize,
+        ) -> Result<crate::KeyPage, KvError> {
+            self.inner.prefix_list(prefix, after, limit).await
+        }
+        async fn batch(&self, ops: &[BatchOp]) -> Result<bool, KvError> {
+            let left = self.refuse.load(Ordering::SeqCst);
+            if left > 0 {
+                self.refuse.store(left - 1, Ordering::SeqCst);
+                return Ok(false);
+            }
+            self.inner.batch(ops).await
+        }
+        async fn ordered_scan_values(
+            &self,
+            prefix: &str,
+            after: Option<&str>,
+            limit: usize,
+        ) -> Result<crate::ValuePage, KvError> {
+            let n = self.scans.fetch_add(1, Ordering::SeqCst);
+            let mut page = self.inner.ordered_scan_values(prefix, after, limit).await?;
+            if self.torn_from.is_some_and(|from| n >= from) {
+                page.entries.retain(|(k, _)| !k.ends_with("k2"));
+            }
+            Ok(page)
+        }
+    }
+
+    /// A commit that is refused every time is reported after 10000 tries, not retried for ever: with
+    /// 200000 refusals the leaf must end wrong (kills `attempts *= 1`, a count that never grows).
+    #[tokio::test]
+    async fn a_commit_refused_for_ever_is_wrong_after_ten_thousand_tries() {
+        for leaf in [Leaf::AbsentRace, Leaf::OptimisticSequence] {
+            match run_leaf_once(leaf, &Refuses::new(200_000)).await {
+                Err(Failure::Wrong(m)) => assert!(m.contains("10000 times"), "{}: {m}", leaf.id()),
+                other => panic!("{}: {other:?}", leaf.id()),
+            }
+        }
+    }
+
+    /// A scan that shows a batch partly, but only from its 40th call on, is still caught: the readers
+    /// keep scanning until the writer is done (kills `BATCHES * 20` to `BATCHES / 20`).
+    #[tokio::test]
+    async fn a_scan_that_tears_a_batch_late_is_still_caught() {
+        let mut b = Refuses::new(0);
+        b.torn_from = Some(40);
+        match run_leaf_once(Leaf::BatchConcurrentRead, &b).await {
+            Err(Failure::Wrong(m)) => assert!(m.contains("partly"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        // Control: the same wrapper with no tear passes.
+        assert_eq!(
+            run_leaf_once(Leaf::BatchConcurrentRead, &Refuses::new(0)).await,
+            Ok(())
+        );
+    }
+
+    /// Only the bounded-call leaf records whether a call bound is configured in its row.
+    #[tokio::test]
+    async fn only_the_bounded_call_row_carries_the_call_bound() {
+        let rows = certify_leaves(
+            &MemoryKv::bounded(),
+            &Config::new(),
+            &Config::new(),
+            &[Leaf::Get, Leaf::BoundedCall],
+        )
+        .await;
+        let cfg = |id: &str| {
+            rows.iter()
+                .find(|c| c.leaf.id() == id)
+                .expect("row")
+                .row
+                .config
+                .get("call_bound")
+                .map(str::to_string)
+        };
+        assert_eq!(cfg("kv.get"), None);
+        assert_eq!(cfg("kv.bounded_call"), Some("set".to_string()));
+    }
+
+    /// One way a correct `MemoryKv` can be made to lie about a rate window, a read-modify-write
+    /// record or an indexed record. Each lie is aimed at one check, so the message of the leaf's
+    /// failure says which check caught it.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Tamper {
+        /// A sliding-window read shows its last request twice (and a swap on that shown value acts on
+        /// the real one): a request is allowed with one slot fewer left than it should say.
+        WindowShowsLastRequestTwice,
+        /// The first record of the read-modify-write leaf reads as present with a stranger's value.
+        AbsentRecordReadsAsPresent,
+        /// The sixth read of that record returns a stranger's value (the read after a declined update).
+        RecordReadsWrongAfterDeclinedUpdate,
+        /// A replace expecting a stale value is refused, and has already deleted an index entry.
+        RefusedReplaceDeletesAnEntry,
+        /// A remove that was applied puts the record back.
+        RemoveKeepsTheRecord,
+        /// An index entry that was never written (`at:B`) reads as pointing at the first record.
+        AbsentEntryReadsAsPresent,
+        /// A renew that changes nothing (the swap replaces a value with itself) is refused.
+        RenewRefused,
+        /// After a renew, the holder reads back with the right owner and a token one too high.
+        HolderTokenWrongAfterRenew,
+    }
+
+    struct Tampers {
+        inner: MemoryKv,
+        tamper: Tamper,
+        reads: AtomicU32,
+        renewed: std::sync::atomic::AtomicBool,
+    }
+
+    impl Tampers {
+        fn new(tamper: Tamper) -> Self {
+            Self {
+                inner: MemoryKv::new(),
+                tamper,
+                reads: AtomicU32::new(0),
+                renewed: std::sync::atomic::AtomicBool::new(false),
+            }
+        }
+    }
+
+    fn shown_twice(raw: &[u8]) -> Vec<u8> {
+        let last = raw.rsplit(|b| *b == b',').next().unwrap_or(raw);
+        [raw, b",", last].concat()
+    }
+
+    impl KvBackend for Tampers {
+        fn backend(&self) -> &str {
+            self.inner.backend()
+        }
+        fn version(&self) -> &str {
+            self.inner.version()
+        }
+        async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
+            let real = self.inner.get(key).await?;
+            match self.tamper {
+                Tamper::WindowShowsLastRequestTwice if key.ends_with("sliding") => {
+                    Ok(real.map(|r| shown_twice(&r)))
+                }
+                Tamper::AbsentRecordReadsAsPresent if key.ends_with("first") => {
+                    Ok(Some(b"stranger".to_vec()))
+                }
+                Tamper::RecordReadsWrongAfterDeclinedUpdate
+                    if key.ends_with("first") && self.reads.fetch_add(1, Ordering::SeqCst) == 5 =>
+                {
+                    Ok(Some(b"stranger".to_vec()))
+                }
+                Tamper::AbsentEntryReadsAsPresent if real.is_none() && key.ends_with("at:B") => {
+                    let base = key.strip_suffix("at:B").unwrap_or_default();
+                    Ok(Some(format!("{base}rec:1").into_bytes()))
+                }
+                Tamper::HolderTokenWrongAfterRenew
+                    if self.renewed.load(Ordering::SeqCst) && key.ends_with("seq") =>
+                {
+                    Ok(real.map(|raw| {
+                        let text = String::from_utf8_lossy(&raw).into_owned();
+                        match text.rsplit_once("\0#") {
+                            Some((owner, t)) => {
+                                let t: u64 = t.parse().unwrap_or(0);
+                                format!("{owner}\0#{}", t + 1).into_bytes()
+                            }
+                            None => raw,
+                        }
+                    }))
+                }
+                _ => Ok(real),
+            }
+        }
+        async fn put(
+            &self,
+            key: &str,
+            value: Vec<u8>,
+            ttl: Option<Duration>,
+        ) -> Result<(), KvError> {
+            self.inner.put(key, value, ttl).await
+        }
+        async fn delete(&self, key: &str) -> Result<(), KvError> {
+            self.inner.delete(key).await
+        }
+        async fn compare_and_delete(&self, key: &str, expected: &[u8]) -> Result<bool, KvError> {
+            self.inner.compare_and_delete(key, expected).await
+        }
+        async fn prefix_list(
+            &self,
+            prefix: &str,
+            after: Option<&str>,
+            limit: usize,
+        ) -> Result<crate::KeyPage, KvError> {
+            self.inner.prefix_list(prefix, after, limit).await
+        }
+        async fn ordered_scan_values(
+            &self,
+            prefix: &str,
+            after: Option<&str>,
+            limit: usize,
+        ) -> Result<crate::ValuePage, KvError> {
+            self.inner.ordered_scan_values(prefix, after, limit).await
+        }
+        async fn put_if_absent(
+            &self,
+            key: &str,
+            value: Vec<u8>,
+            ttl: Option<Duration>,
+        ) -> Result<bool, KvError> {
+            self.inner.put_if_absent(key, value, ttl).await
+        }
+        async fn compare_and_swap(
+            &self,
+            key: &str,
+            expected: &[u8],
+            new: Vec<u8>,
+            ttl: Option<Duration>,
+        ) -> Result<bool, KvError> {
+            if self.tamper == Tamper::WindowShowsLastRequestTwice && key.ends_with("sliding") {
+                let real = self.inner.get(key).await?.unwrap_or_default();
+                if shown_twice(&real) == expected {
+                    return self.inner.compare_and_swap(key, &real, new, ttl).await;
+                }
+            }
+            if key.ends_with("seq") && expected == new.as_slice() {
+                match self.tamper {
+                    Tamper::RenewRefused => return Ok(false),
+                    Tamper::HolderTokenWrongAfterRenew => {
+                        self.renewed.store(true, Ordering::SeqCst);
+                    }
+                    _ => {}
+                }
+            }
+            if self.tamper == Tamper::AbsentRecordReadsAsPresent
+                && key.ends_with("first")
+                && expected == b"stranger"
+            {
+                self.inner.put(key, new, ttl).await?;
+                return Ok(true);
+            }
+            self.inner.compare_and_swap(key, expected, new, ttl).await
+        }
+        async fn batch(&self, ops: &[BatchOp]) -> Result<bool, KvError> {
+            let applied = self.inner.batch(ops).await?;
+            let expects = |want: &[u8]| {
+                ops.iter().any(|o| {
+                    matches!(o, BatchOp::Require { expected: Some(e), .. } if e.as_slice() == want)
+                })
+            };
+            match self.tamper {
+                Tamper::RefusedReplaceDeletesAnEntry if !applied && expects(b"stale") => {
+                    for op in ops {
+                        if let BatchOp::Delete { key } = op
+                            && key.ends_with("at:A")
+                        {
+                            self.inner.delete(key).await?;
+                        }
+                    }
+                }
+                Tamper::RemoveKeepsTheRecord if applied && expects(b"v1b") => {
+                    if let Some(BatchOp::Require { key, .. }) = ops.first() {
+                        self.inner.put(key, b"v1b".to_vec(), None).await?;
+                    }
+                }
+                _ => {}
+            }
+            Ok(applied)
+        }
+    }
+
+    async fn wrong_saying(leaf: Leaf, tamper: Tamper) -> String {
+        match run_leaf_once(leaf, &Tampers::new(tamper)).await {
+            Err(Failure::Wrong(m)) => m,
+            other => panic!("{}: {other:?}", leaf.id()),
+        }
+    }
+
+    /// Positive control: with the tamper aimed at a leaf it does not touch, the wrapper passes.
+    #[tokio::test]
+    async fn the_tampering_wrapper_is_correct_until_it_tampers() {
+        for (leaf, tamper) in [
+            (Leaf::RateWindow, Tamper::RemoveKeepsTheRecord),
+            (Leaf::CasRecord, Tamper::RemoveKeepsTheRecord),
+            (Leaf::Index, Tamper::WindowShowsLastRequestTwice),
+            (Leaf::LockFencing, Tamper::RemoveKeepsTheRecord),
+        ] {
+            assert_eq!(
+                run_leaf_once(leaf, &Tampers::new(tamper)).await,
+                Ok(()),
+                "{}",
+                leaf.id()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_window_that_allows_with_the_wrong_count_left_is_wrong_at_that_request() {
+        let m = wrong_saying(Leaf::RateWindow, Tamper::WindowShowsLastRequestTwice).await;
+        assert!(m.contains("window request 1 was"), "{m}");
+    }
+
+    #[tokio::test]
+    async fn an_update_whose_absent_key_reads_as_present_is_wrong_at_the_first_update() {
+        let m = wrong_saying(Leaf::CasRecord, Tamper::AbsentRecordReadsAsPresent).await;
+        assert!(m.contains("did not see None"), "{m}");
+    }
+
+    #[tokio::test]
+    async fn a_declined_update_after_which_the_key_reads_wrong_is_reported_as_such() {
+        let m = wrong_saying(Leaf::CasRecord, Tamper::RecordReadsWrongAfterDeclinedUpdate).await;
+        assert!(m.contains("declined update changed the key"), "{m}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_replace_that_took_an_entry_with_it_is_reported_as_such() {
+        let m = wrong_saying(Leaf::Index, Tamper::RefusedReplaceDeletesAnEntry).await;
+        assert!(m.contains("a refused replace moved an index entry"), "{m}");
+    }
+
+    #[tokio::test]
+    async fn an_absent_index_entry_that_reads_as_present_is_reported_as_such() {
+        let m = wrong_saying(Leaf::Index, Tamper::AbsentEntryReadsAsPresent).await;
+        assert!(
+            m.contains("a lookup of an absent index returned something"),
+            "{m}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_renew_that_is_refused_is_reported_as_such() {
+        let m = wrong_saying(Leaf::LockFencing, Tamper::RenewRefused).await;
+        assert!(m.contains("a renew failed or changed the token"), "{m}");
+    }
+
+    #[tokio::test]
+    async fn a_holder_read_back_with_the_wrong_token_is_reported_as_such() {
+        let m = wrong_saying(Leaf::LockFencing, Tamper::HolderTokenWrongAfterRenew).await;
+        assert!(m.contains("holder read back as"), "{m}");
+    }
+
+    #[tokio::test]
+    async fn a_remove_that_leaves_the_record_is_reported_as_such() {
+        let m = wrong_saying(Leaf::Index, Tamper::RemoveKeepsTheRecord).await;
+        assert!(
+            m.contains("a remove left the record or an index entry behind"),
+            "{m}"
+        );
+    }
+
     #[tokio::test]
     async fn a_time_remaining_that_is_too_long_or_does_not_fall_is_wrong() {
         assert!(is_wrong(Leaf::TtlRemaining, Lie::FirstTtlRemainingTooLong).await);
