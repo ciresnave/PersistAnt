@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.35 — test: persistant-kv `conformance.rs` survivors of a scoped `cargo mutants` rerun have named killers (13 tests in `mutation_survivor_tests`), two survivors are recorded as not killed, the rest as equivalent by reasoning
+
+The rerun of `crates/persistant-kv/src/conformance.rs` at `c20ed9f` listed 47 mutants: 19 caught, 26 missed, 2 unviable, 0 timeouts. New tests for the survivors use a counted fault in a correct `MemoryKv` and assert the failure text; each was run red against its mutant by hand. `docs/MUTATION.md` has the record, including the one test that was wrong and was deleted before it was committed.
+
 ## 0.30.34 — test: persistant-relational mutation run recorded, with named killers for its survivors (wrapper, SQL helpers, leaf-internal faults on SQLite, PostgreSQL 17 and MariaDB 11.4); docs: the hello example says what a capability is; docs: README corrections from a claims census, a glossary of its undefined terms, the erased-delete detail moved to docs/ERASED-DELETE.md
 
 First `cargo mutants` pass over `persistant-relational` (815 mutants, 391 missed, most not exercised by that crate's own tests), recorded in `docs/MUTATION.md` with a scoped rerun of `conformance.rs` against SQLite, PostgreSQL 17 and MariaDB 11.4 (jobs=1; image digests in the record). New tests: `tests/mutation_survivors.rs` (`Row::bytes`, `int`, `text`; `RelError::constraint`, `server_error`), unit tests pinning each leaf's known-bad controls, `rel_certify_sqlite` and `rel_certify_server` (the conformance suite on a real backend, rows pinned; the server one fails instead of skipping when `PERSISTANT_REQUIRE_*` is 1).
